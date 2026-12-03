@@ -1,0 +1,287 @@
+package com.smartqa.service.controller;
+
+import com.smartqa.service.config.ChatClientConfig;
+import com.smartqa.service.config.SseProperties;
+import com.smartqa.service.config.ChatModelRouter;
+import com.smartqa.service.config.ChatModelRouter.Resolved;
+import com.smartqa.service.config.ChatRetryProperties;
+import com.smartqa.service.config.PromptTemplateRegistry;
+import com.smartqa.service.config.PromptTemplateRegistry.MissingVariableException;
+import com.smartqa.service.config.PromptTemplateRegistry.RenderedSection;
+import com.smartqa.service.config.PromptTemplateRegistry.RenderedTemplate;
+import com.smartqa.service.config.PromptTemplateRegistry.TemplateDefinition;
+import com.smartqa.service.config.PromptTemplateRegistry.TemplateNotFoundException;
+import com.smartqa.service.config.PromptTemplateRegistry.TemplateRenderException;
+import com.smartqa.service.support.ChatContentSupport;
+import com.smartqa.service.support.PromptSupport;
+import com.smartqa.service.support.SseChatSupport;
+import com.smartqa.service.support.StreamAnswerLogger;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.annotation.Resource;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.chat.messages.SystemMessage;
+import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * 提示词模板 —— 从 {@code classpath:prompts/*.st} 读模板,加模板 = 放文件,Java 不用动。
+ *
+ * <p>模板文件支持两个指令行(以 {@code #!} 开头,渲染前会被剥掉):{@code #!delimiters=<>} 自定义占位符定界符(默认 {}),{@code #!role=system|user|assistant} 分角色段;没有 {@code #!role=} 时整个文件就是一段用户角色模板。
+ * 保留参数({@code template} / {@code model} / {@code system})不会当成模板变量,其余 query 参数都是模板变量。
+ * <p>系统角色 = 「身份」+ 输出格式规则,身份按 {@code ?system=} → 模板的 {@code #!role=system} 段 → 默认身份 依次取,输出格式规则永远保留。
+ */
+@RestController
+@RequestMapping("/v7/ai")
+@Tag(name = "对话 · 提示词模板", description = "/v7/ai/** —— 从 .st 文件加载提示词模板,支持自定义占位符与多角色")
+public class PromptTemplateController {
+
+    /** SSE 超时配置(app.sse.timeout-ms) */
+    @Resource
+    private SseProperties sseProps;
+
+    /** 重试配置(app.chat-retry.*)—— 厂商挂起这一轮时自动重试 */
+    @Resource
+    private ChatRetryProperties retryProps;
+
+    private static final Logger log = LoggerFactory.getLogger(PromptTemplateController.class);
+
+    /**
+     * 保留参数 —— 这些是「接口自己的参数」,不能当成模板变量(真正填进占位符的只有其余 query 参数)。
+     */
+    private static final Set<String> RESERVED_PARAMS = Set.of("template", "model", "system");
+
+    /** 默认模板:不传 template 时用它 */
+    private static final String DEFAULT_TEMPLATE = "code-assistant";
+
+    /** 提示词模板仓库(启动时从 classpath:prompts/ 读进来) */
+    @Resource
+    private PromptTemplateRegistry registry;
+
+    /** 模型路由:把 {@code ?model=} 解析成 (provider, 模型 ID) */
+    @Resource
+    private ChatModelRouter router;
+
+
+    /**
+     * 模板化对话(流式)—— 除保留参数外的所有 query 参数都会当作模板变量,
+     * 换模板只要改 {@code template},变量名跟着模板走(比如 translator 模板要的是 sourceLang / targetLang / text)。
+     *
+     * @param model    模型标识,与其他路径同一套路由规则
+     */
+    @GetMapping(value = "/generateStream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public SseEmitter generateStream(
+            @RequestParam(value = "template", defaultValue = DEFAULT_TEMPLATE) String template,
+            @RequestParam(value = "model", defaultValue = "") String model,
+            @RequestParam(value = "system", defaultValue = "") String system,
+            @RequestParam Map<String, String> params) {
+        Map<String, Object> variables = variablesOf(params);
+        RenderedTemplate rendered = render(template, variables);
+
+        Resolved r = router.resolve(model);
+        log.info("[v7-stream] template={} provider={} model={} variables={}",
+                template, r.provider(), r.model(), variables.keySet());
+        ChatModel chatModel = router.chatModelOf(r);
+
+        // 整条流的总时限(app.sse.timeout-ms,默认 5 分钟)
+        return SseChatSupport.stream(chatModel, buildPrompt(rendered, system), sseProps.getTimeoutMs(),
+                retryProps.getPauseTurnAttempts(),
+                answer -> {
+                    // 本路径无状态,不需要写回记忆
+                },
+                (reason, attempts) -> log.warn("[v7-stream] 没有正文输出,template={} finishReason={} 试了 {} 次 → {}",
+                        template, reason, attempts, ChatContentSupport.emptyAnswerTip(reason, attempts)));
+    }
+
+    /**
+     * 从请求体里取模板变量。
+     *
+     * <p>⚠️ 不能直接强转 {@code (Map<String, Object>) body.getOrDefault("variables", Map.of())}:
+     * 显式传 {@code null} → NPE,传成数组 → ClassCastException。现在类型不对就当没传,并给出明确提示。
+     */
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> variablesFromBody(Map<String, Object> body) {
+        Object raw = body.get("variables");
+        if (raw == null) {
+            return Map.of();
+        }
+        if (raw instanceof Map<?, ?> map) {
+            return (Map<String, Object>) map;
+        }
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                "variables 必须是一个对象(键值对),现在收到的是 " + raw.getClass().getSimpleName());
+    }
+
+    /**
+     * 同步版 —— 变量放 JSON body,适合多行文本 / 带引号的内容。
+     */
+    @PostMapping("/generate")
+    public String generate(@RequestBody Map<String, Object> body) {
+        String template = String.valueOf(body.getOrDefault("template", DEFAULT_TEMPLATE));
+        Map<String, Object> variables = variablesFromBody(body);
+        String model = String.valueOf(body.getOrDefault("model", ""));
+        String system = String.valueOf(body.getOrDefault("system", ""));
+
+        RenderedTemplate rendered = render(template, variables);
+
+        Resolved r = router.resolve(model);
+        log.info("[v7-sync] template={} provider={} model={} variables={}",
+                template, r.provider(), r.model(), variables.keySet());
+        ChatModel chatModel = router.chatModelOf(r);
+
+        ChatResponse response = chatModel.call(buildPrompt(rendered, system));
+        StreamAnswerLogger.logComplete(response);
+        // ⚠️ 取正文要取最后一个 Generation(见 ChatContentSupport),getResult() 拿到的是思考草稿
+        String answer = ChatContentSupport.requireAnswer(response);
+        return answer;
+    }
+
+    /**
+     * 只渲染、不调模型 —— 预览这次会发给模型的完整提示词。
+     *
+     * <p>返回模板原文(按角色分段)、渲染后的每段文本,以及最终 Prompt 的消息结构(和 {@code /v3/ai/prompt} 一个口径)。
+     */
+    @GetMapping("/template")
+    public Map<String, Object> template(
+            @RequestParam(value = "template", defaultValue = DEFAULT_TEMPLATE) String name,
+            @RequestParam(value = "system", defaultValue = "") String system,
+            @RequestParam Map<String, String> params) {
+        Map<String, Object> variables = variablesOf(params);
+        RenderedTemplate rendered = render(name, variables);
+        TemplateDefinition definition = registry.get(name);
+
+        List<Map<String, Object>> sections = new ArrayList<>();
+        for (RenderedSection section : rendered.sections()) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("role", section.role());
+            item.put("content", section.text());
+            sections.add(item);
+        }
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("template", name);
+        out.put("delimiters", delimiterLabel(definition));
+        out.put("roles", definition.sections().stream().map(TemplateDefinition.Section::role).toList());
+        out.put("requiredVariables", definition.variables());
+        out.put("variables", variables);
+        // 归一化后的变量表:别名补齐之后,模板里每个变量都有值了
+        out.put("resolvedVariables", registry.resolve(name, variables));
+        out.put("sections", sections);
+        out.put("rendered", rendered.sections().isEmpty() ? "" : rendered.sections().get(0).text());
+        // 最终 Prompt 的消息结构(系统角色 + 各角色段)
+        out.put("prompt", PromptSupport.describe(buildPrompt(rendered, system)));
+        return out;
+    }
+
+    /**
+     * 模板清单 —— 每个模板的名字、定界符、角色、占位符、原文。
+     *
+     * <p>「加模板 = 放文件」:往 {@code src/main/resources/prompts/} 丢一个 {@code xxx.st},重启后这里就会多一条。
+     */
+    @GetMapping("/templates")
+    public List<Map<String, Object>> templates() {
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (String name : registry.names()) {
+            TemplateDefinition definition = registry.get(name);
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("name", definition.name());
+            item.put("delimiters", delimiterLabel(definition));
+            item.put("roles", definition.sections().stream().map(TemplateDefinition.Section::role).toList());
+            item.put("variables", definition.variables());
+            item.put("content", definition.sections().stream()
+                    .map(TemplateDefinition.Section::content).toList());
+            out.add(item);
+        }
+        return out;
+    }
+
+    // ────────────────────────── 内部方法 ──────────────────────────
+
+    /**
+     * 组装 Prompt:系统角色 + 模板的其它角色段。
+     *
+     * <p>身份按 {@code ?system=} → 模板里的 {@code #!role=system} 段 → 默认身份({@link ChatClientConfig#DEFAULT_ROLE})依次取;
+     * 输出格式规则({@link ChatClientConfig#FORMAT_RULES})永远保留 —— 那几条是跟前端渲染器对着写的。
+     * 其它角色段(user / assistant)按模板里的顺序原样带上。
+     */
+    private Prompt buildPrompt(RenderedTemplate rendered, String system) {
+        List<Message> messages = new ArrayList<>();
+
+        String identity = null;
+        if (system != null && !system.isBlank()) {
+            identity = system.trim();
+        } else {
+            for (RenderedSection section : rendered.sections()) {
+                if ("system".equals(section.role())) {
+                    identity = section.text();
+                    break;
+                }
+            }
+        }
+        if (identity == null) {
+            // 没有自定义身份 → 用全局默认身份(已经是「身份 + 格式规则」拼好的)
+            messages.add(new SystemMessage(ChatClientConfig.DEFAULT_SYSTEM));
+        } else {
+            messages.add(new SystemMessage(identity + "\n\n" + ChatClientConfig.FORMAT_RULES));
+        }
+
+        // 模板的其它角色段:user / assistant 原样带上(系统段已经作为身份消费掉了)
+        for (RenderedSection section : rendered.sections()) {
+            if ("system".equals(section.role())) {
+                continue;
+            }
+            messages.add(section.message());
+        }
+        return new Prompt(messages);
+    }
+
+    private Map<String, Object> variablesOf(Map<String, String> params) {
+        Map<String, Object> variables = new LinkedHashMap<>();
+        params.forEach((key, value) -> {
+            if (!RESERVED_PARAMS.contains(key)) {
+                variables.put(key, value);
+            }
+        });
+        return variables;
+    }
+
+    /**
+     * 渲染模板,顺便把「模板不存在 / 缺变量」翻译成对调用方友好的 HTTP 错误。
+     *
+     * <p>走 {@code ResponseStatusException} 的话,错误体会带上 message,前端能直接看到「缺少变量: lang」这种提示,而不是 500 + 一坨堆栈。
+     */
+    private RenderedTemplate render(String name, Map<String, Object> variables) {
+        try {
+            return registry.render(name, variables);
+        } catch (TemplateNotFoundException e) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, e.getMessage(), e);
+        } catch (MissingVariableException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage(), e);
+        } catch (TemplateRenderException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage(), e);
+        }
+    }
+
+    private static String delimiterLabel(TemplateDefinition definition) {
+        char[] delimiters = definition.delimiters();
+        return String.valueOf(delimiters[0]) + delimiters[1];
+    }
+}
