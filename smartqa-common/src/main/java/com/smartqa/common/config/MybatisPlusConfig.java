@@ -1,6 +1,5 @@
 package com.smartqa.common.config;
 
-import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.context.annotation.Configuration;
 
 /**
@@ -17,6 +16,5 @@ import org.springframework.context.annotation.Configuration;
  * 真要加「页码式」的分页接口时,再把插件装回来。
  */
 @Configuration
-@MapperScan("com.smartqa.service.domain.mapper")
 public class MybatisPlusConfig {
 }

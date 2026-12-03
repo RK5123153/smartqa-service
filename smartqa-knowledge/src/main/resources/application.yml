@@ -1,9 +1,15 @@
 # ============================================================
-# smartqa-knowledge —— 服务专属配置
+# smartqa-knowledge —— 知识库服务(文件上传 / 切块 / 异步向量化)
 #
-# 公共部分(app.* / spring.ai.* / 日志)在 application-common.yml,
-# 由下面 spring.config.import 引入 —— 别把公共的东西复制到这儿。
+# ⚠️ 本服务有**两个角色**,同一个 jar 换主类启动:
+#   api   :接上传请求 → 落库 → 发 RocketMQ 消息(默认)
+#   worker:消费 RocketMQ 消息 → 切块 → 调检索服务写投影
+#   启动方式见 smartqa-knowledge/pom.xml 里的注释
 # ============================================================
+server:
+  port: ${SERVER_PORT:8084}
+  shutdown: graceful
+
 spring:
   application:
     name: smartqa-knowledge
@@ -20,7 +26,7 @@ spring:
         namespace: ${NACOS_NAMESPACE:smartqa}
         group: ${NACOS_GROUP:SMARTQA_GROUP}
         # ⚠️ 必须显式指定本机 IP:Nacos 探测到的是「它自己容器里的 172.x 网段」,
-        #    网关按那个地址回连会失败。改成 0.0.0.0 会让 Nacos 注册 0.0.0.0 —— 更糟。
+        #    网关按那个地址回连会失败。
         ip: ${NACOS_DISCOVERY_IP:127.0.0.1}
   data:
     redis:
@@ -33,26 +39,31 @@ spring:
     password: ${POSTGRES_PASSWORD:postgres}
     driver-class-name: org.postgresql.Driver
 
-  # RocketMQ —— 知识入库的异步通道(方案 D 的事件驱动入口)
-  rocketmq:
-    name-server: ${ROCKETMQ_NAMESRV:192.168.100.101:9876}
-    producer-group: ${ROCKETMQ_PRODUCER_GROUP:smartqa-knowledge-producer}
-    consumer-group: ${ROCKETMQ_CONSUMER_GROUP:smartqa-knowledge-worker}
-    topic: ${ROCKETMQ_TOPIC:smartqa-knowledge-md-ready}
-    send-timeout: 3000
-
-server:
-  port: ${SERVER_PORT:8084}
-  shutdown: graceful
-
 management:
   endpoints:
     web:
       exposure:
-        include: health,info,metrics,prometheus
+        include: health,info,metrics,prometheus,configprops
   tracing:
     sampling:
       probability: 1.0
   zipkin:
     tracing:
       endpoint: ${ZIPKIN_URL:http://192.168.100.101:9411/api/v2/spans}
+
+app:
+  chat-model:
+    # 本服务不调聊天模型(切块、向量化都走检索服务那边)——
+    # 关掉,省得建一堆用不上的 Bean,还省内存
+    enabled: false
+  knowledge:
+    # ⚠️ 角色:api(接上传、落库、发消息) / worker(消费消息、做切块向量化)
+    role: ${KNOWLEDGE_ROLE:api}
+  rocketmq:
+    # RocketMQ —— 知识入库的异步通道(方案 D 的事件驱动入口)
+    name-server: ${ROCKETMQ_NAMESRV:192.168.100.101:9876}
+    producer-group: ${ROCKETMQ_PRODUCER_GROUP:smartqa-knowledge-producer}
+    consumer-group: ${ROCKETMQ_CONSUMER_GROUP:smartqa-knowledge-worker}
+    topic: ${ROCKETMQ_TOPIC:smartqa-knowledge-md-ready}
+    tag: ${ROCKETMQ_TAG:md-ready}
+    send-timeout: 3000

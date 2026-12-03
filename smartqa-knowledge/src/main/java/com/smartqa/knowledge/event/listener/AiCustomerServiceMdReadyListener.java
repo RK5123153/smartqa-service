@@ -2,9 +2,11 @@ package com.smartqa.knowledge.event.listener;
 
 import com.smartqa.common.config.TaskExecutorConfig;
 import com.smartqa.knowledge.event.AiCustomerServiceMdReadyEvent;
-import com.smartqa.knowledge.service.MdVectorizeService;
+import com.smartqa.knowledge.mq.MdReadyMessage;
+import com.smartqa.knowledge.mq.MdReadyProducer;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Async;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
@@ -29,14 +31,21 @@ import org.springframework.transaction.event.TransactionalEventListener;
  * 池子满了就把任务丢掉(见 {@link TaskExecutorConfig} 里的拒绝策略),
  * 文件在库里还是「待处理」,轮询线程下一轮自然会把它领走 —— 事件只是快车道,不是唯一通路。
  */
+/**
+ * ⚠️ <b>只在 api 角色存在</b>:发消息是「上传那边」的活,
+ * worker 角色是「消费消息」的活,两边职责正好相反。
+ */
+@ConditionalOnProperty(prefix = "app.knowledge", name = "role",
+        havingValue = "api", matchIfMissing = true)
 @Component
 @Slf4j
 public class AiCustomerServiceMdReadyListener {
 
-    private final MdVectorizeService vectorizeService;
+    /** 消息生产者 —— 把「该干活了」这件事发到消息队列 */
+    private final MdReadyProducer producer;
 
-    public AiCustomerServiceMdReadyListener(MdVectorizeService vectorizeService) {
-        this.vectorizeService = vectorizeService;
+    public AiCustomerServiceMdReadyListener(MdReadyProducer producer) {
+        this.producer = producer;
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
@@ -44,6 +53,12 @@ public class AiCustomerServiceMdReadyListener {
     public void onMdReady(AiCustomerServiceMdReadyEvent event) {
         log.info("[md-event] 收到就绪事件: id={}, 文件={}, 路径={}",
                 event.mdStorageId(), event.originalFileName(), event.filePath());
-        vectorizeService.vectorizeById(event.mdStorageId());
+        // ⚠️ 这里**只发消息,不干活** —— 真正的向量化由 worker 进程消费消息去做。
+        //    拆成两个进程的理由:向量化要几十秒(调 embedding 接口),
+        //    放在 API 进程里会占着它的线程和内存;
+        //    而且 API 进程重启时,消息还在队列里,worker 接着干,活不会丢。
+        // ⚠️ 知识库 ID 这里传 null:消费者只拿文件 ID 去处理,
+        //    归属是「处理时从文件表里读」的,消息里不必冗余一份(省得两份数据不一致)
+        producer.send(new MdReadyMessage(event.mdStorageId(), null, event.originalFileName()));
     }
 }

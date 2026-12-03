@@ -46,10 +46,16 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info,metrics,prometheus
+        include: health,info,metrics,prometheus,configprops
   tracing:
     sampling:
       probability: 1.0
   zipkin:
     tracing:
       endpoint: ${ZIPKIN_URL:http://192.168.100.101:9411/api/v2/spans}
+
+app:
+  chat-model:
+    # 本服务不调聊天模型(检索/入库/记忆/目录都不需要)——
+    # 关掉,省得建一堆用不上的 Bean,还省内存
+    enabled: false

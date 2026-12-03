@@ -89,10 +89,6 @@
             <version>${guava.version}</version>
         </dependency>
         <dependency>
-            <groupId>org.springframework.cloud</groupId>
-            <artifactId>spring-cloud-starter-loadbalancer</artifactId>
-        </dependency>
-        <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-validation</artifactId>
         </dependency>
@@ -111,10 +107,8 @@
 
     <build>
         <plugins>
-            <plugin>
-                <groupId>org.springframework.boot</groupId>
-                <artifactId>spring-boot-maven-plugin</artifactId>
-            </plugin>
+            <!-- ⚠️ common 是**库**,不是可执行应用 —— 不挂 spring-boot-maven-plugin。
+                 挂了它会在打包时去找主类,找不到就报 "Unable to find main class"。 -->
             <!--
                 打出 test-jar:测试辅助类(LogCapture 等)要给别的模块用。
                 ⚠️ 没有它的话,每个模块都要抄一份 LogCapture,抄着抄着就漂了。

@@ -63,18 +63,29 @@ public class MdVectorizeService {
 
     private final CustomerServiceProperties.Vectorize config;
 
+    /**
+     * 本进程的角色 —— {@code api}(接上传、落库、发消息)还是 {@code worker}(消费消息做向量化)。
+     *
+     * <p>⚠️ <b>兜底轮询只在 api 角色跑</b>:正常路径是「上传 → 发消息 → worker 消费 → 向量化」。
+     * 轮询是「消息丢了」的兜底 —— 万一 MQ 发送失败,文件还停在「待处理」,
+     * api 这边扫一遍把它捡起来。worker 角色不需要它(它就是干活的)。
+     */
+    private final String role;
+
     public MdVectorizeService(AiCustomerServiceMdStorageMapper mdMapper,
                               MarkdownFileStore fileStore,
                               KnowledgeDocumentReader reader,
                               MarkdownChunker chunker,
                               RetrievalClient retrievalClient,
-                              CustomerServiceProperties properties) {
+                              CustomerServiceProperties properties,
+                              @org.springframework.beans.factory.annotation.Value("${app.knowledge.role:api}") String role) {
         this.mdMapper = mdMapper;
         this.fileStore = fileStore;
         this.reader = reader;
         this.chunker = chunker;
         this.retrievalClient = retrievalClient;
         this.config = properties.getVectorize();
+        this.role = role;
         this.embeddingModel = properties.getEmbedding().getModel();
     }
 
@@ -140,6 +151,10 @@ public class MdVectorizeService {
             initialDelayString = "${app.customer-service.vectorize.poll-interval-ms:15000}")
     public void poll() {
         if (!config.isEnabled()) {
+            return;
+        }
+        // ⚠️ worker 角色不跑兜底轮询:它专职消费消息,再扫一遍库是白干
+        if (!"api".equalsIgnoreCase(role)) {
             return;
         }
         // ⚠️ 先回收「卡住」的任务,再领新的:

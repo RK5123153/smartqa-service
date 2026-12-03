@@ -214,6 +214,7 @@ class MdVectorizeServiceTests {
                 new KnowledgeDocumentReader(new MarkdownReader()),
                 new MarkdownChunker(properties),
                 retrievalClient,
-                properties);
+                properties,
+                "api");
     }
 }

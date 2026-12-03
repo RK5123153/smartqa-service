@@ -23,13 +23,33 @@
             <groupId>org.springframework.cloud</groupId>
             <artifactId>spring-cloud-starter-gateway-server-webflux</artifactId>
         </dependency>
+        <!--
+            ⚠️ **必须有它**:`lb://smartqa-chat` 这种写法要靠 LoadBalancerClient
+            把服务名解析成实例地址。少了它,网关不报错,只是每个请求都 503:
+            "Unable to find instance for smartqa-chat"。
+        -->
+        <dependency>
+            <groupId>org.springframework.cloud</groupId>
+            <artifactId>spring-cloud-starter-loadbalancer</artifactId>
+        </dependency>
     </dependencies>
 
     <build>
         <plugins>
+            <!--
+                ⚠️ **classifier=exec 不能省**:Spring Boot 重新打包后,jar 里的类在
+                BOOT-INF/classes/ 下面,**别的模块没法把它当依赖用** ——
+                集成测试模块就编不过了(「程序包 com.smartqa.catalog.domain.dos 不存在」)。
+                加了 classifier 之后:
+                  - 主 jar 是普通 jar → 可以被别人依赖
+                  - 带 -exec 后缀的那个才是能 java -jar 启动的可执行 jar
+            -->
             <plugin>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
+                <configuration>
+                    <classifier>exec</classifier>
+                </configuration>
             </plugin>
         </plugins>
     </build>

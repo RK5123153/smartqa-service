@@ -117,9 +117,20 @@
 
     <build>
         <plugins>
+            <!--
+                ⚠️ **classifier=exec 不能省**:Spring Boot 重新打包后,jar 里的类在
+                BOOT-INF/classes/ 下面,**别的模块没法把它当依赖用** ——
+                集成测试模块就编不过了(「程序包 com.smartqa.catalog.domain.dos 不存在」)。
+                加了 classifier 之后:
+                  - 主 jar 是普通 jar → 可以被别人依赖
+                  - 带 -exec 后缀的那个才是能 java -jar 启动的可执行 jar
+            -->
             <plugin>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
+                <configuration>
+                    <classifier>exec</classifier>
+                </configuration>
             </plugin>
         </plugins>
     </build>

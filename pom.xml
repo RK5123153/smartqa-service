@@ -74,6 +74,31 @@
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>
+            <!--
+                ⚠️ **必须排除 spring-boot-starter-logging**:
+                Spring Cloud 那几个 starter 会把 spring-boot-starter-logging 带进来,
+                里面是 logback + log4j-to-slf4j,和项目用的 log4j2 打架。
+
+                症状很隐蔽:Tomcat 打日志时抛
+                "NoClassDefFoundError: ParameterizedNoReferenceMessageFactory$StatusMessage",
+                **异常本身被吞掉**(Log4jBridgeHandler 只记一条 WARN)——
+                结果就是接口报 500,而日志里什么都看不到,只能靠猜。
+
+                ⚠️ 只在 webmvc 那条依赖上排除不够:Spring Cloud 那条是另一条路径。
+            -->
+            <dependency>
+                <groupId>com.alibaba.cloud</groupId>
+                <artifactId>spring-cloud-starter-alibaba-nacos-discovery</artifactId>
+                <version>${spring-cloud-alibaba.version}</version>
+
+                <exclusions>
+                    <exclusion>
+                        <groupId>org.springframework.boot</groupId>
+                        <artifactId>spring-boot-starter-logging</artifactId>
+                    </exclusion>
+                </exclusions>
+            </dependency>
+
             <!-- 本项目内部模块 -->
             <dependency>
                 <groupId>com.smartqa</groupId>

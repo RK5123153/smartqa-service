@@ -48,3 +48,10 @@ management:
   zipkin:
     tracing:
       endpoint: ${ZIPKIN_URL:http://192.168.100.101:9411/api/v2/spans}
+
+app:
+  chat-model:
+    # 本服务要调聊天模型 —— 打开模型相关的 Bean
+    enabled: true
+    # 模型清单在 catalog 服务那边,这里走 HTTP 拿(本地缓存 30 秒)
+    catalog-remote-enabled: true

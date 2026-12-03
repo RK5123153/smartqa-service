@@ -13,6 +13,7 @@ import org.springframework.ai.chat.client.advisor.SimpleLoggerAdvisor;
 import org.springframework.ai.chat.client.advisor.api.Advisor;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.context.annotation.Bean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Configuration;
 
 /**
@@ -21,6 +22,13 @@ import org.springframework.context.annotation.Configuration;
  * <p>⚠️ 不挂 MessageChatMemoryAdvisor:它的 {@code after()} 会把所有 Generation(含思考)写进记忆,
  * 导致后续轮次跟着英文推理流说话;记忆改由 {@code ChatClientController} 显式管理(只回写正文)。
  */
+/**
+ * ⚠️ <b>只在「本服务真的要调聊天模型」时才建</b>:它依赖 {@code ChatModelRouter},
+ * 而路由依赖模型清单(在 catalog 服务手里)。
+ * 关掉的方式:本服务的 application.yml 里设 {@code app.models.enabled: false}。
+ */
+@ConditionalOnProperty(prefix = "app.chat-model", name = "enabled",
+        havingValue = "true", matchIfMissing = true)
 @Configuration
 public class ChatClientConfig {
 

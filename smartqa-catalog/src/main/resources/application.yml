@@ -41,10 +41,19 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info,metrics,prometheus
+        include: health,info,metrics,prometheus,configprops
   tracing:
     sampling:
       probability: 1.0
   zipkin:
     tracing:
       endpoint: ${ZIPKIN_URL:http://192.168.100.101:9411/api/v2/spans}
+
+app:
+  chat-model:
+    # ⚠️ 本服务要调聊天模型(提示词模板接口会真的跑一次模型)—— 打开
+    enabled: true
+    # ⚠️ 但「远端清单」不开:本服务**就是**清单的来源,
+    #    开了会同时存在「本地库查的」和「HTTP 拿的」两个 ModelCatalog,
+    #    注入时就不知道该用哪个了
+    catalog-remote-enabled: false

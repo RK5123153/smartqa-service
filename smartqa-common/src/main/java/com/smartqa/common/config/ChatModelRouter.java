@@ -11,6 +11,7 @@ import java.util.Optional;
 import java.util.function.Function;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.http.HttpStatus;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -30,6 +31,8 @@ import org.springframework.web.server.ResponseStatusException;
  *    真正要调的是 code(比如「deepseek-chat」)。只认 code 的话,用户手输展示名会一路兜底到默认 provider,
  *    最后拿到厂商一句「unknown model 'DeepSeek-V3'」—— 错误发生在错误的厂商身上,极难排查。
  */
+@ConditionalOnProperty(prefix = "app.chat-model", name = "enabled",
+        havingValue = "true", matchIfMissing = true)
 @Component
 public class ChatModelRouter {
 

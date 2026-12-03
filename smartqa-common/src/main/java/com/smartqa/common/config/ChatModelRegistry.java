@@ -17,6 +17,7 @@ import org.springframework.ai.ollama.api.OllamaChatOptions;
 import org.springframework.ai.openai.OpenAiChatModel;
 import org.springframework.ai.openai.OpenAiChatOptions;
 import org.springframework.http.HttpStatus;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -26,6 +27,8 @@ import org.springframework.web.server.ResponseStatusException;
  * <p>每个 (provider, model) 一个独立 ChatModel,用 ConcurrentHashMap 缓存以便运行时动态构建;
  * 加新 provider 只需在 {@link #buildChatModel} 的 switch 里加一个 case。
  */
+@ConditionalOnProperty(prefix = "app.chat-model", name = "enabled",
+        havingValue = "true", matchIfMissing = true)
 @Component
 public class ChatModelRegistry {
 

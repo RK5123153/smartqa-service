@@ -1,0 +1,123 @@
+# ============================================================
+# api-gateway —— 唯一对外入口
+#
+# 职责:
+#   1. 按路径把请求路由到对应的微服务(服务名从 Nacos 拿)
+#   2. 挡住 /internal/** —— 那是服务之间的内部接口,不该暴露到公网
+#   3. SSE 流式透传(AI 对话的核心交互)
+#
+# ⚠️ 路由顺序 = 匹配顺序,**第一条命中的生效**。
+#    所以「更具体的那条」必须排在「更宽泛的那条」前面:
+#      /customer-service/chat  → chat     (聊天)
+#      /customer-service/**     → knowledge (文件管理)
+#    顺序反了,聊天请求就会被文件管理服务接走。
+#
+# ⚠️ **配置在 spring.cloud.gateway.server.webflux 下面**:
+#    Spring Cloud Gateway 5.x 把配置挪到了这一层。
+#    写老版本的 spring.cloud.gateway.routes 在 5.x 里**不生效** ——
+#    路由全不加载,所有请求都变成 404 "No static resource"。
+# ============================================================
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+
+spring:
+  application:
+    name: smartqa-gateway
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:local}
+  config:
+    import:
+      - optional:classpath:application-local.yml
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${NACOS_ADDR:192.168.100.101:8848}
+        namespace: ${NACOS_NAMESPACE:smartqa}
+        group: ${NACOS_GROUP:SMARTQA_GROUP}
+        # ⚠️ 必须显式指定本机 IP:Nacos 探测到的是「它自己容器里的 172.x 网段」,
+        #    网关按那个地址回连会失败。
+        ip: ${NACOS_DISCOVERY_IP:127.0.0.1}
+    gateway:
+      server:
+        webflux:
+          # ⚠️ SSE 流式透传的关键:响应式客户端不能缓冲
+          httpclient:
+            reactive:
+              connect-timeout: 5000
+              # ⚠️ 读超时必须够长:AI 流式回答可能几十秒才结束
+              #    (默认 5s 会把正常的长回答掐断)
+              read-timeout: 300s
+          # 路由发现:从 Nacos 按服务名解析实例
+          discovery:
+            locator:
+              # ⚠️ 别开这个:开了之后任何路径都会被当成服务名去 Nacos 里查,
+              #    未匹配到的路径会得到 503 而不是 404,排障时很误导
+              enabled: false
+          routes:
+            # ── 内部接口:直接拒掉 ────────────────────────────────
+            # ⚠️ /internal/** 是服务之间调用的(检索、记忆、清单),
+            #    暴露到公网等于把别人的内部 API 敞开
+            - id: block-internal
+              uri: no://op
+              predicates:
+                - Path=/internal/**
+              filters:
+                - SetStatus=403
+
+            # ── AI 客服问答:聊天服务 ───────────────────────────
+            - id: customer-service-chat
+              uri: lb://smartqa-chat
+              predicates:
+                - Path=/customer-service/chat,/customer-service/md/search
+
+            # ── 知识库文件管理:知识库服务 ──────────────────────
+            - id: customer-service-knowledge
+              uri: lb://smartqa-knowledge
+              predicates:
+                - Path=/customer-service/**
+
+            # ── 模型清单 + 提示词模板:模型目录服务 ─────────────
+            - id: catalog-models
+              uri: lb://smartqa-catalog
+              predicates:
+                - Path=/v13/models,/v3/ai/**,/v7/ai/**
+
+            # ── 会话管理 + 记忆:记忆服务 ──────────────────────
+            - id: memory-chats
+              uri: lb://smartqa-memory
+              predicates:
+                - Path=/v13/**,/chat/**,/admin/**
+
+            # ── 多模态:媒体服务 ────────────────────────────────
+            # ⚠️ /v2/ai/speech 在这里,/v2/ai/** 的其余部分在聊天服务 ——
+            #    所以这条必须排在 chat-rest 前面
+            - id: media-speech
+              uri: lb://smartqa-media
+              predicates:
+                - Path=/v2/ai/speech,/v9/ai/**,/v10/ai/**,/v11/ai/**,/v12/ai/**
+
+            # ── 其余对话接口:聊天服务 ──────────────────────────
+            - id: chat-rest
+              uri: lb://smartqa-chat
+              predicates:
+                - Path=/ai/**,/v2/ai/**,/v4/ai/**,/v8/ai/**,/mcp/ai/**
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus,gateway
+  tracing:
+    sampling:
+      probability: 1.0
+  zipkin:
+    tracing:
+      endpoint: ${ZIPKIN_URL:http://192.168.100.101:9411/api/v2/spans}
+
+logging:
+  level:
+    com.smartqa: INFO
+    # ⚠️ 网关的路由日志开到 DEBUG 才看得见「这个请求被路由到哪了」
+    #    生产环境别开 —— 每请求一行,日志会被刷爆
+    org.springframework.cloud.gateway: INFO

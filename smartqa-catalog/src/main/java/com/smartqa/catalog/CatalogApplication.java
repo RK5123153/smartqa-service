@@ -1,6 +1,7 @@
 package com.smartqa.catalog;
 
 import org.springframework.boot.SpringApplication;
+import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 
 /**
@@ -18,6 +19,11 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
  * 本服务就会去创建别人的 Bean(数据源、Mapper 全乱)。
  */
 @SpringBootApplication(scanBasePackages = {"com.smartqa.catalog", "com.smartqa.common"})
+/**
+ * ⚠️ <b>只扫本服务自己的 mapper 包</b>:扫宽了会把包里的<b>接口</b>也注册成 bean,
+ *    Spring AI 的 PgVectorStore 自动装配就找不到「唯一的 EmbeddingModel」,启动直接失败。
+ */
+@MapperScan("com.smartqa.catalog.domain.mapper")
 public class CatalogApplication {
 
     public static void main(String[] args) {
