@@ -1,0 +1,50 @@
+# ============================================================
+# smartqa-catalog —— 服务专属配置
+#
+# 公共部分(app.* / spring.ai.* / 日志)在 application-common.yml,
+# 由下面 spring.config.import 引入 —— 别把公共的东西复制到这儿。
+# ============================================================
+spring:
+  application:
+    name: smartqa-catalog
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:local}
+  config:
+    import:
+      - classpath:application-common.yml
+      - optional:classpath:application-local.yml
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${NACOS_ADDR:192.168.100.101:8848}
+        namespace: ${NACOS_NAMESPACE:smartqa}
+        group: ${NACOS_GROUP:SMARTQA_GROUP}
+        # ⚠️ 必须显式指定本机 IP:Nacos 探测到的是「它自己容器里的 172.x 网段」,
+        #    网关按那个地址回连会失败。改成 0.0.0.0 会让 Nacos 注册 0.0.0.0 —— 更糟。
+        ip: ${NACOS_DISCOVERY_IP:127.0.0.1}
+  data:
+    redis:
+      host: ${REDIS_HOST:192.168.100.101}
+      port: ${REDIS_PORT:6379}
+      database: ${REDIS_DATABASE:0}
+  datasource:
+    url: jdbc:p6spy:postgresql://192.168.100.101:5432/pg_catalog
+    username: ${POSTGRES_USERNAME:postgres}
+    password: ${POSTGRES_PASSWORD:postgres}
+    driver-class-name: org.postgresql.Driver
+
+server:
+  port: ${SERVER_PORT:8086}
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  tracing:
+    sampling:
+      probability: 1.0
+  zipkin:
+    tracing:
+      endpoint: ${ZIPKIN_URL:http://192.168.100.101:9411/api/v2/spans}

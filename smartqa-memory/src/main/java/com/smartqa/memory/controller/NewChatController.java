@@ -1,0 +1,38 @@
+package com.smartqa.memory.controller;
+
+import com.smartqa.common.aspect.ApiOperationLog;
+import com.smartqa.common.utils.Response;
+import com.smartqa.memory.model.vo.chat.NewChatReqVO;
+import com.smartqa.memory.model.vo.chat.NewChatRspVO;
+import com.smartqa.memory.service.ChatService;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.annotation.Resource;
+import jakarta.validation.Valid;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * 新建对话接口 —— 前端点「开启新对话」后发出第一条提问时调它。
+ *
+ * <p>返回的 {@code uuid} 就是这个对话的唯一标识:前端把它当 {@code ?chatId=} 传给聊天接口,
+ * 之后每条消息都挂在它下面(Cassandra 的上下文窗口 + PostgreSQL 的完整归档)。
+ */
+@RestController
+@RequestMapping("/chat")
+@Tag(name = "对话 · 新建会话", description = "/chat/** —— 新建对话(分配会话 uuid + 摘要)")
+public class NewChatController {
+
+    @Resource
+    private ChatService chatService;
+
+    /**
+     * @param newChatReqVO 入参(首条提问;空串会被参数校验拦下 → 400)
+     */
+    @PostMapping("/new")
+    @ApiOperationLog(description = "新建对话")
+    public Response<NewChatRspVO> newChat(@RequestBody @Valid NewChatReqVO newChatReqVO) {
+        return Response.success(chatService.newChat(newChatReqVO));
+    }
+}

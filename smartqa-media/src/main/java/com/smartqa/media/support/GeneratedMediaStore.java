@@ -1,0 +1,228 @@
+package com.smartqa.media.support;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.core.io.Resource;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClient;
+
+/**
+ * 生成产物(图 / 音频 / 视频)的落盘仓库。
+ *
+ * <p>厂商返回的是 OSS 签名链接,实测只有 24 小时有效期,所以生成完立刻下载存本地;目录按类型分子目录({@code app.media.storage-path} 下)。
+ */
+@Component
+public class GeneratedMediaStore {
+
+    private static final Logger log = LoggerFactory.getLogger(GeneratedMediaStore.class);
+
+    private static final DateTimeFormatter FILE_TS = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");
+
+    /** 允许的文件名字符 —— 用来挡路径穿越(../../etc/passwd 之类) */
+    private static final String SAFE_NAME = "^[A-Za-z0-9._-]+$";
+
+    /**
+     * 产物的类型 —— 决定子目录、默认扩展名和日志前缀。
+     */
+    public enum Kind {
+        /** 图片(文生图、多模态的图) */
+        IMAGE("images", "jpg", "[image]"),
+        /** 音频(TTS) */
+        AUDIO("audio", "mp3", "[audio]"),
+        /** 视频(图生视频) */
+        VIDEO("video", "mp4", "[video]");
+
+        private final String dir;
+        private final String defaultExtension;
+        private final String logTag;
+
+        Kind(String dir, String defaultExtension, String logTag) {
+            this.dir = dir;
+            this.defaultExtension = defaultExtension;
+            this.logTag = logTag;
+        }
+
+        /** 子目录名 */
+        public String dir() {
+            return dir;
+        }
+
+        /** 默认扩展名(不含点) */
+        public String defaultExtension() {
+            return defaultExtension;
+        }
+
+        public String logTag() {
+            return logTag;
+        }
+    }
+
+    private final Path root;
+
+    /** 下载厂商产物的客户端(带超时,免得厂商 OSS 卡住时把线程挂死) */
+    private final RestClient downloadClient;
+
+    public GeneratedMediaStore(@Value("${app.media.storage-path:./data/media}") String storagePath) {
+        this.root = Paths.get(storagePath).toAbsolutePath().normalize();
+        HttpClient httpClient = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(10))
+                .followRedirects(HttpClient.Redirect.NORMAL)
+                .build();
+        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(httpClient);
+        factory.setReadTimeout(Duration.ofSeconds(120));
+        this.downloadClient = RestClient.builder().requestFactory(factory).build();
+    }
+
+    /**
+     * 存一份产物。
+     *
+     * @param kind      产物类型(图 / 音频 / 视频),决定落哪个子目录
+     * @param bytes     产物内容
+     * @param extension 扩展名(不含点);null / 空 = 用该类型的默认扩展名
+     */
+    public String save(Kind kind, byte[] bytes, String extension) {
+        String ext = normalizeExtension(extension, kind.defaultExtension());
+        // 文件名里加一段随机数:同一毫秒内并发保存也不会撞名
+        String name = FILE_TS.format(LocalDateTime.now()) + "-"
+                + Long.toHexString(System.nanoTime() & 0xFFFFFFL)
+                + "-" + Integer.toHexString((int) (java.util.UUID.randomUUID().getLeastSignificantBits() & 0xFFFF))
+                + "." + ext;
+        Path dir = dirOf(kind);
+        try {
+            Files.createDirectories(dir);
+            Files.write(dir.resolve(name), bytes);
+        }
+        catch (IOException e) {
+            throw new UncheckedIOException("写" + kind.logTag() + "产物失败:" + name, e);
+        }
+        log.info("{} 产物已保存:{}/{} ({} 字节)", kind.logTag(), dir, name, bytes.length);
+        return name;
+    }
+
+    /**
+     * 存一份产物(用该类型的默认扩展名)。
+     */
+    public String save(Kind kind, byte[] bytes) {
+        return save(kind, bytes, null);
+    }
+
+    /**
+     * 下载厂商给的产物并落盘。
+     *
+     * <p>⚠️ <b>必须用 {@code URI.create(url)} 而不是把 url 当字符串模板传</b>:URL 模板展开会改写签名里的转义(如 {@code +} → {@code %2B}),签名对不上 → 403 {@code SignatureDoesNotMatch}。
+     *
+     * @param kind      产物类型(图 / 音频 / 视频),决定落哪个子目录
+     * @param url       厂商返回的下载地址(带签名,24 小时有效)
+     * @param extension 落盘时用的扩展名(不含点);null / 空 = 用该类型的默认扩展名
+     * @return 落盘后的文件名;下载失败返回 null(厂商链接仍然有效,别让整个生成失败)
+     */
+    public String downloadAndSave(Kind kind, String url, String extension) {
+        if (url == null || url.isBlank()) {
+            return null;
+        }
+        byte[] bytes;
+        try {
+            bytes = downloadClient.get()
+                    .uri(URI.create(url))
+                    .retrieve()
+                    .body(byte[].class);
+        }
+        catch (RuntimeException e) {
+            log.warn("{} 下载产物失败(厂商链接仍然有效): {}", kind.logTag(), e.getMessage());
+            return null;
+        }
+        if (bytes == null || bytes.length == 0) {
+            log.warn("{} 下载产物失败:响应体为空", kind.logTag());
+            return null;
+        }
+        // 图片的扩展名按文件头 magic 判断(厂商可能返回 PNG/WebP)
+        String ext = extension;
+        if (kind == Kind.IMAGE && (ext == null || ext.isBlank())) {
+            ext = detectImageExtension(bytes);
+        }
+        return save(kind, bytes, ext);
+    }
+
+    /**
+     * 读回一份产物。
+     *
+     * @return 文件内容;不存在 / 文件名不合法返回 null
+     */
+    public Resource load(Kind kind, String name) {
+        if (name == null || !name.matches(SAFE_NAME)) {
+            // 文件名不合法 —— 挡掉路径穿越
+            return null;
+        }
+        Path dir = dirOf(kind);
+        Path path = dir.resolve(name).normalize();
+        if (!path.startsWith(dir) || !Files.isRegularFile(path)) {
+            return null;
+        }
+        try {
+            return new ByteArrayResource(Files.readAllBytes(path));
+        }
+        catch (IOException e) {
+            log.warn("{} 读取产物失败:{} {}", kind.logTag(), name, e.getMessage());
+            return null;
+        }
+    }
+
+    public Path dirOf(Kind kind) {
+        return root.resolve(kind.dir());
+    }
+
+    /** 根目录(给日志/接口展示用) */
+    public String storageDir() {
+        return root.toString();
+    }
+
+    /**
+     * 猜图片的真实扩展名 —— 看文件头 magic,不靠调用方传字符串。
+     *
+     * <p>厂商可能返回 PNG/WebP,后缀写死 jpg 会按 {@code Content-Type: image/jpeg} 发出去 → 坏图。
+     *
+     * @return 扩展名(不含点);认不出来返回 null(调用方决定用默认扩展名)
+     */
+    public static String detectImageExtension(byte[] bytes) {
+        if (bytes == null || bytes.length < 12) {
+            return null;
+        }
+        if ((bytes[0] & 0xFF) == 0x89 && bytes[1] == 'P' && bytes[2] == 'N' && bytes[3] == 'G') {
+            return "png";
+        }
+        if ((bytes[0] & 0xFF) == 0xFF && (bytes[1] & 0xFF) == 0xD8 && (bytes[2] & 0xFF) == 0xFF) {
+            return "jpg";
+        }
+        if (bytes[0] == 'G' && bytes[1] == 'I' && bytes[2] == 'F') {
+            return "gif";
+        }
+        // RIFF....WEBP
+        if (bytes[0] == 'R' && bytes[1] == 'I' && bytes[2] == 'F' && bytes[3] == 'F'
+                && bytes[8] == 'W' && bytes[9] == 'E' && bytes[10] == 'B' && bytes[11] == 'P') {
+            return "webp";
+        }
+        return null;
+    }
+
+    /** 扩展名清洗:去掉路径分隔符和点,空则用默认值 */
+    private static String normalizeExtension(String extension, String fallback) {
+        if (extension == null || extension.isBlank()) {
+            return fallback;
+        }
+        String ext = extension.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9]", "");
+        return ext.isEmpty() ? fallback : ext;
+    }
+}

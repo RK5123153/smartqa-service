@@ -1,0 +1,723 @@
+# ============================================================
+# 公共配置 —— 所有服务共享
+#
+# 由各服务的 application.yml 通过 spring.config.import 引入:
+#   spring.config.import: classpath:application-common.yml
+#
+# ⚠️ 服务专属的东西(数据源 / cassandra / elasticsearch / 端口 / nacos)
+#    一律放各服务自己的 application.yml,别往这里塞 ——
+#    塞进来等于让所有服务都去连那个存储。
+# ============================================================
+
+spring:
+  ai:
+    model:
+      chat: ""
+      embedding: ""
+      image: ""
+      audio.speech: ""
+      audio.transcription: ""
+      moderation: ""
+
+    # ── 向量库(PGvector)──
+    # ⚠️ 表结构由 Spring AI 的 PgVectorStore 管(standard: id / content / metadata / embedding),
+    #    业务信息(文件 ID、块序号、文件名)都放在 metadata 里。
+    vectorstore:
+      type: pgvector
+      pgvector:
+        # 建表 + 建索引交给框架(幂等:CREATE ... IF NOT EXISTS)。
+        # ⚠️ 生产环境如果数据库账号没有建扩展的权限,把扩展预先建好,这里改成 false。
+        initialize-schema: true
+        # ⚠️ 不校验表结构:框架校验的是它自己那套列,本项目的 metadata 里多存了业务字段
+        schema-validation: false
+        table-name: t_vector_store
+        schema-name: public
+        # 主键用 UUID(和框架的 Document.id 对得上)
+        id-type: UUID
+        # HNSW 索引 + 余弦距离 —— 和检索侧用的距离度量保持一致
+        index-type: HNSW
+        distance-type: COSINE_DISTANCE
+        # ⚠️ 必须和 app.customer-service.embedding.dimensions 一致(启动时会核对)
+        dimensions: 1024
+        # 一批最多写多少个文档
+        max-document-batch-size: 100
+
+    # ── MCP Client(高德地图 / GitHub / QQ)──
+    # ⚠️ enabled 默认 **false**:客户端在启动期就要连 MCP Server,连不上 = 应用启动失败。
+    #    本机要开就在 application-local.yml 里改 true。
+    mcp:
+      client:
+        enabled: false
+        name: smartqa-service
+        version: 1.0.0
+        type: SYNC
+        # ⚠️ 必须关掉 Spring AI 自动装配里的 initialize():它是「一个 Server 连不上
+        #    → 整个 List<McpSyncClient> bean 创建失败 → 整个应用起不来」。
+        #    改成由 McpToolGroups 逐个连接:连不上的那一个只跳过它自己那一组工具,
+        #    其余功能照常(QQ 头像这种辅助服务挂了,不该把 AI 后端一起带走)。
+        #    代价:启动时没连上的 MCP,得重启后端才会被重新纳入。
+        initialized: false
+        # 单次 MCP 请求的超时(秒)—— **兜底**,不是真正起作用的那个。
+        # ⚠️ 它是一个值管所有 MCP Server:为了 GitHub(匿名调用被限流,偶尔跑到 60 秒以上)给宽了,
+        #    天气这种 1~3 秒就回的接口一旦碰上上游挂起,就是一次一百秒的静默等待
+        #    (那段时间后端一个字节都不往 SSE 发,用户那边看着像页面卡死)。
+        #    真正管用的是 app.tools.mcp-call-timeout-millis —— 按分组给,见那里。
+        request-timeout: 100s
+        # 把 MCP 的工具包装成 Spring AI 的 ToolCallback(模型才能调用)
+        toolcallback:
+          enabled: true
+        stdio:
+          connections:
+            # 连接名 = 工具分组名(?tools=amap)。改名的话 app.tools.mcp-labels 也要跟着改。
+            amap:
+              command: cmd
+              args:
+                - /c
+                - npx
+                - -y
+                # ⚠️ 必须加引号:@ 开头的值在 YAML 里是保留字符,不加引号直接解析报错
+                #    ("found character '@' that cannot start any token")
+                - "@amap/amap-maps-mcp-server"
+              env:
+                # 高德开放平台的 Key(本机放在 application-local.yml 里)
+                AMAP_MAPS_API_KEY: ${AMAP_MAPS_API_KEY:}
+
+            # ── GitHub MCP Server(官方版)── 官方文档:https://github.com/github/github-mcp-server
+            # 本机走官方 Releases 的预编译二进制,路径用 GITHUB_MCP_COMMAND 带出来;二进制不在的话,MCP 客户端启动期就起不来。
+
+            # ⚠️ --read-only:配了 PAT 之后模型是真能推代码的,「问一句」不该有这种权限;
+            #    --tools 只留搜索 / 读文件 / 看 issue(⚠️ 工具名写错会让服务启动即失败)。
+            github:
+              command: ${GITHUB_MCP_COMMAND:C:/Users/Administrator/AppData/Local/smartqa-mcp/github-mcp-server.exe}
+              args:
+                - stdio
+                - --read-only
+                - --tools
+                - search_repositories,search_code,get_file_contents,list_commits,search_issues,list_issues
+              env:
+                # ⚠️ 官方版没有 PAT 会走 OAuth 设备码流程 —— 无头环境跑不了(它得去连 github.com),
+                #    工具调用会失败。所以用官方版**必须**配 PAT:export GITHUB_PERSONAL_ACCESS_TOKEN=ghp_xxx
+                GITHUB_PERSONAL_ACCESS_TOKEN: ${GITHUB_PERSONAL_ACCESS_TOKEN:}
+            # ⚠️ 备选的归档 npm 版(@modelcontextprotocol/server-github,匿名也能搜但限流 60 次/小时)
+            #    和上面的 github **二选一** —— 两个都开工具会重名,Spring AI 抛 "Multiple tools with the same name"。
+
+        # ── Streamable-HTTP 传输 ──
+        # 与 stdio 可并存:stdio 接本地包,streamable-http 接独立部署的服务。
+        streamable-http:
+          connections:
+            # 连接名 = 工具分组名(?tools=qq)
+            qq:
+              # url = 服务根地址;后面的路径默认是 /mcp(endpoint 可以单独覆盖)
+              # ⚠️ 这个服务得先跑起来 —— MCP 客户端在启动期就要握手,连不上 = 应用启动失败
+              url: http://192.168.100.101:8000
+
+            # ⚠️ 官方 GitHub MCP Server 的**远程版**(api.githubcopilot.com/mcp/ + Bearer PAT)与上面的 stdio **二选一** ——
+            #    两个都开工具会重名,Spring AI 抛 "Multiple tools with the same name";PAT 头由 McpPatAuthCustomizer 自动加。
+
+    # ── 聊天记忆落 Cassandra ──
+    # /v2/ai/** 的多轮对话上下文存在 Cassandra,服务重启不丢;这里配「存储布局」,数据库地址在下面。
+
+    # ⚠️ 键空间/表名只能用小写字母、数字、下划线 —— 别用连接线(-),否则建表报错。
+    # ⚠️ 这套表是「每轮写一行快照」,靠 TTL 过期回收,所以 time-to-live 别设太大,否则磁盘会被历史快照吃满。
+    chat:
+      memory:
+        repository:
+          cassandra:
+            keyspace: smartqa_ai_robot # 相当于数据库名
+            table: t_ai_chat_memory
+            time-to-live: 1095d # ≈ 3 年
+            initialize-schema: true
+
+  # ── Elasticsearch(关键词召回那一路)──
+  # ⚠️ **连不上不会让应用起不来**:客户端是懒连接的,ES 挂了照样启动,
+  #    只是检索时关键词那一路拿不到结果(降级成「没命中」,见 EsChunkServiceImpl)。
+  #    要整体摘掉这一路,用 app.customer-service.elasticsearch.enabled。
+
+app:
+  # 不传 ?model 时使用哪个 provider
+  default-provider: minimax
+
+  # 聊天记忆策略(存储后端是 Cassandra)
+  chat-memory:
+    # 滑动窗口最多保留多少条消息(用户 + 助手算 2 条 → 50 条 ≈ 25 轮),超出的老消息淘汰。
+    max-messages: 50
+
+    # ⚠️ 旧版「文件版记忆」的目录,现在只作一次性迁移的数据源
+    #    (POST /admin/chats/migrate-from-files);迁移完这个目录就可以删了(新数据不再落文件)。
+    storage-path: ${DATA_DIR:/var/lib/smartqa}/chat-memory
+
+  # 点赞/点踩的落盘路径(JSONL,一行一条)
+  feedback:
+    storage-path: ${DATA_DIR:/var/lib/smartqa}/feedback/feedback.jsonl
+
+  # AI 智能客服 —— 知识库问答文件的上传
+  customer-service:
+    # 知识库问答文件的存储根目录(相对路径按进程工作目录解析)
+    # ⚠️ 名字还叫 md-storage-path:那是「只支持 Markdown」时代定的,现在这里也存
+    #    PDF / Word / TXT(见 KnowledgeFileType)。改名要连着配置和数据一起迁,不值当。
+    # ⚠️ 库里存的是相对这个目录的路径 —— 换机器、换部署目录时只要改这一处,库里的记录不用动。
+    md-storage-path: ./data/customer-service/md
+    # 分片文件的存储根目录 —— 大文件切出来的碎片存在这儿,合并成功后立刻清掉。
+    # ⚠️ 和 md-storage-path 分开放:合并好的知识文件是长期资产,分片是临时垃圾,
+    #    混在一个目录里,清理时容易把知识文件也删了。
+    chunk-storage-path: ./data/customer-service/chunks
+    # 上传会话多久算过期(小时)—— 超过这个时间没传完的会话会被清理任务回收(分片文件也一起删)。
+    # ⚠️ 别设太短:用户切好片排队等着传,中途离开电脑几小时,回来发现会话被清了 → 分片白传。
+    chunk-expire-hours: 24
+    # 清理过期上传会话的间隔(毫秒)—— 不用太频繁,清理只是删几个目录。
+    chunk-cleanup-interval-ms: 600000
+    # 孤儿分片目录的宽限期(分钟)—— 磁盘上有、库里没背书的目录,多久没动过才敢删。
+    # ⚠️ 会话行是在事务里写的、分片文件是在提交之前落盘的,那一刻目录已存在、行还没提交,
+    #    扫目录时会查不到这行 → 用这个宽限期兜一道,别把正在进行的上传误删了。
+    chunk-orphan-grace-minutes: 60
+    # 单个文件大小上限(字节,10MB)
+    # ⚠️ 这个值要比 spring.servlet.multipart.max-file-size 小:
+    #    容器先拦下来的话,用户只看到一句笼统的「上传失败」;留点余量让应用层的检查先命中,
+    #    提示才是「文件超过 10MB 上限」这种能照着改的。
+    max-file-size: 10485760
+    # 客服问答的温度值(默认 0)—— 客服要的是「同一个问题回答一致」,别让模型自由发挥。
+    # 前端可以在请求里单独指定,不传就用这个值。
+    temperature: 0.0
+
+    # ─── 向量化(embedding)───
+    # ⚠️ dimensions 必须和数据库 t_vector_store.embedding 列的真实维度一致,
+    #    对不上插入向量会报 "expected N dimensions, not M"。
+    #    应用启动时会核对一次,对不上直接启动失败(见 VectorStoreDimensionCheck)。
+    #    当前用的是阿里云百炼 text-embedding-v3 —— 1024 维。
+    embedding:
+      # 用哪个 provider 做向量化:bailian(阿里云百炼,默认) / minimax
+      # ⚠️ 换 provider 就得换数据库列的维度 —— 百炼 text-embedding-v3 是 1024 维,
+      #    MiniMax embo-01 是 1536 维(还不支持降维)。两个 provider 不能混用。
+      provider: bailian
+      # ⚠️ 和 chat 模型的 base-url 不是一回事:chat 走各自的兼容端点,embedding 走百炼的
+      #    /compatible-mode/v1/embeddings(完全按 OpenAI 的格式来)
+      base-url: https://dashscope.aliyuncs.com/compatible-mode/v1
+      # ⚠️ **没有默认值**:向量模型是 RAG 的必需品,缺了就启动失败(报「没有可用的 embedding API key」),
+      #    而不是等到上传文件时才报 401。本机把真 key 写在 application-local.yml 里。
+      # ⚠️ 这把 key 只调向量模型,聊天模型不碰它(聊天走 app.models.*.api-key)
+      api-key: ${DASHSCOPE_EMBEDDING_API_KEY:}
+      model: text-embedding-v3
+      # ⚠️ 百炼的 dimensions 只允许 64/128/256/512/768/1024(实测传 1536 会报错)
+      dimensions: 1024
+      # 一次最多送多少条文本去向量化
+      # ⚠️ 别超过厂商的单请求上限:百炼 text-embedding-v3 实测最多 10 条(11 条直接 400,
+      #    整份文件向量化失败)。配超了也不会炸 —— 客户端会按厂商上限自动切批。
+      batch-size: 10
+      timeout-seconds: 60
+
+    # ─── 切分 + 异步向量化 ───
+    vectorize:
+      # ⚠️ embedding 按量计费,而且每个文件都要等它跑完才进得了检索 —— 按需打开
+      enabled: true
+      # 多久去领一次待处理的文件
+      poll-interval-ms: 15000
+      # 一轮最多领几个任务
+      task-batch-size: 2
+      # 单个块的目标大小(按 token 算 —— embedding 模型的上限本来就是 token;
+      # 中文约 1 字 1 token,所以数值和以前的「500 字符」一样)
+      # ⚠️ 别只追求「块越小越好」:切得太碎,答案会被拦腰截断
+      #    (「Vite 4、Ant Design Vue、Tailwindcss…」这种清单被切一半,
+      #     那一半就不知道它说的是哪个项目)。而且块大小和检索效果不是单调关系 ——
+      #    800 / 400 / 250 三档实测,排第一的距离是 0.4892 / 0.5060 / 0.4925,
+      #    并没有随着块变小而持续下降。改之前先用自己的语料量一遍。
+      chunk-tokens: 500
+      # 要不要启用 Token 切分(把超长的一节按 token 拆开)。
+      # 关掉之后:一节 = 一块,只保留按标题 / --- 的结构化切分 ——
+      # 那是「不做 Token 切分」的对照组,拿它跟开着的时候比,才知道切分到底有没有帮上忙。
+      # ⚠️ 改这个开关(以及 chunk-tokens)要重新切分才生效:
+      #    已经入库的向量是按老参数切出来的,光改配置不管用 ——
+      #    走 POST /customer-service/file/re-vectorize 把新参数落到已有文件上。
+      token-split-enabled: true
+      # 块内按标点截断时,允许的最小块字符数(0 = 按 chunk-tokens 自动折半)。
+      # ⚠️ 这个值和块大小的单位对不上,是最容易踩的坑:
+      #    框架里块的大小按 token 算,这个阈值按字符算,默认值是 350 字符。
+      #    块比阈值还短的时候(比如把 chunk-tokens 调到 250),
+      #    框架根本不会在标点处断,只能按 token 的硬边界切开 —— 清单就被拦腰截断了。
+      #    所以默认让它跟着块大小走(折半);手动配的话最多只能让它更小
+      #    (代码里会夹到「半个块大小」——配得再大也不会生效,那样标点截断就静默失效了)。
+      min-chunk-size-chars: 0
+      # 相邻块的重叠字符数 —— 别设成 0:用户的问句常落在两块之间,重叠能明显提高召回
+      chunk-overlap-chars: 80
+      # 小于这个字符数的块会并回前一块(避免碎块)
+      min-chunk-chars: 50
+      # 检索时取几条
+      top-k: 5
+      # 余弦距离的绝对门槛 —— 超过它的命中直接丢掉,不喂给模型。
+      # ⚠️ 向量检索永远会返回 top-k,哪怕一条都不相关;不相关的块塞进提示词,
+      #    模型会拿它当依据编答案 —— 那种带「据知识库」样子的胡话比老实说「没查到」危险得多。
+      # ⚠️ 这个数【跟着 embedding 模型走】,别照抄:
+      #    实测(百炼 text-embedding-v3,本项目知识库):
+      #      问得对的那块   0.13 ~ 0.37
+      #      沾点边的(问的是爬虫,库里只有磁盘/排序)  0.46
+      #      完全无关的问题   0.64 起
+      #    0.4 落在中间的缝隙里(相似度 ≥ 0.6)。换模型/换语料都值得重新量一遍。
+      max-distance: 0.4
+      # 余弦距离的相对门槛 —— 比「这次最好的那条命中」差这么多的一律丢掉。
+      # ⚠️ 绝对门槛是固定值,可「相关」的距离在不同语料上差很多;拿最相关的当尺子,
+      #    门槛就跟着语料、跟着 embedding 模型自己适应了。
+      # ⚠️ 取值大了会漏内容(问得准的时候,0.12 会把 0.25 那条也相关的一起拦掉);
+      #    设成 0 = 关掉(只留绝对门槛)。
+      distance-margin: 0.12
+      # 同一个小节最多保留几条 —— 一节长内容切出来的几块面包屑一样,会把 top-k 占满,
+      #    别的知识点就没机会露头(表现就是「知识库里有答案,回答却漏了一截」)。
+      # ⚠️ 这是偏好不是硬上限:按它挑完还不够数时会放开限制补齐(宁可多给几条,也不能少给知识)。
+      max-chunks-per-section: 2
+      # 要不要启用关键词召回(型号/错误码这类「一个字都不能差」的查询,光靠语义不靠谱)
+      keyword-recall: true
+
+    # ─── 检索策略(混合检索的旋钮)───
+    # ⚠️ 这里放的是「融合」相关的旋钮 —— 混合检索的开关、每路捞多深、RRF 的常数。
+    #    检索链路的其余参数(距离门槛 / BM25 门槛 / 同节去重)留在各自那一路自己的配置里。
+    retrieval:
+      # 混合检索总开关 —— 关掉之后检索退回**纯向量**(关键词那两路整个不参与,连查都不查)。
+      # ⚠️ 这是「优化前 / 优化后」的对照组开关:改回 false 重启,
+      #    拿同一个问题对比两个版本的回答,才知道混合检索到底帮上了忙没有。
+      hybrid-enabled: true
+      # RRF 的平滑常数 k —— 名次换算成得分时的分母偏移:1/(k + 名次)。
+      # ⚠️ 60 是业界默认值(ES 内置 RRF 的 rank_constant 也是 60):名次靠后的贡献被压得很小,
+      #    免得「排第一」这件事本身盖过「两路都命中」这件事。
+      # ⚠️ 调小(如 10)= 放大名次差距,「谁第一」几乎决定胜负;调大(如 600)= 抹平差距,
+      #    「在几路里出现」比「名次高低」更重要。**别照抄别处的数**,要跟下面三路的深度一起看。
+      rrf-k: 60
+      # ── 每路捞多深的底线 ──
+      # ⚠️ 实际捞的数量 = max(这里的值, 最终要给的条数 × 4)。「×4」是过取倍数:
+      #    捞回来的候选后面还要筛(文件状态、距离门槛),不多取筛完可能不够填满 top-k。
+      # ⚠️ 捞得更深,同一个块才有机会**在两路里都出现** —— 而 RRF 的加分正是靠这个。
+      #    捞得不够深,融合就退化成「两堆结果拼在一起」,谁也不加分。
+      # ⚠️ 这三个值是一组,别只调一个:比例失衡了(比如向量 20 条、ES 5 条),
+      #    ES 那一路的第 6 名以后根本没机会参与融合。
+      vector-top-k: 20
+      keyword-top-k: 20
+      es-top-k: 20
+
+    # ─── Rerank 重排序(Cross-Encoder 精排)───
+    # ⚠️ 这一步解决的是「召回到了,但排错了」:融合只看得见名次,看不见正文,
+    #    「哪一条最能回答这个问题」得让模型把问题和候选放在一起看一遍才判断得出来。
+    # ⚠️ 它是「锦上添花」:接口挂了 / 余额不足,一律退回 RRF 融合顺序,检索链路照常。
+    rerank:
+      # 总开关 —— 关掉之后检索链路一个字都不变(还是 RRF 融合顺序 + 原来的 top-k)。
+      # ⚠️ 这是「优化前 / 优化后」的对照组开关(同上面的 hybrid-enabled)。
+      enabled: true
+      # 重排模型名(百炼的文本排序模型)
+      model: qwen3-rerank
+      # 百炼「文本排序」接口地址
+      # ⚠️ 用业务空间(key 是 sk-ws- 开头)时要换成业务空间自己的域名,
+      #    否则网关会拒收请求(报「Required body invalid」,看不出是地址不对)。
+      api-url: https://dashscope.aliyuncs.com/api/v1/services/rerank/text-rerank/text-rerank
+      # API key —— 留空就借 customer-service.embedding.api-key 的那把(同一把百炼 key 也能调重排)。
+      # ⚠️ 借用方向只有这一个:重排没配就借向量的,反过来绝不成立(两个模型的配额、计费是分开的)。
+      api-key: ${DASHSCOPE_RERANK_API_KEY:}
+      # 重排后最终喂给模型的条数 —— ⚠️ 这是「提示词里放几条知识」的开关,
+      #    调小 = 上下文更干净、更省 token(但可能漏掉「排第 4 的那条其实也答得上」的内容)。
+      # ⚠️ 它同时是**上限**:请求里显式给的 topK 更大也不作数(要更多就调大这个值)。
+      top-n: 3
+      # 送进重排的候选条数 —— ⚠️ 直接决定重排这一次花多少 token(厂商按输入 token 计费)。
+      #    5 条 × 每条 250 字,实测一次 ≈ 700 token(6 条 × 300 字实测是 1034 token)。
+      candidate-limit: 5
+      # 每条候选送进重排时正文截断到多少字符。
+      # ⚠️ 不截断会顶穿厂商的单请求上限(qwen3-rerank 单条最大输入 4000 token):
+      #    本项目的块是 500 token 一块,超了不是「截掉一点」,是**整次请求失败**。
+      max-doc-chars: 250
+      # 调用超时(秒)—— 重排是「小模型 + 短输入」,正常 1~2 秒就回
+      timeout-seconds: 15
+      # 重排结果的缓存时长(秒)—— ⚠️ 这是省钱的:重排按 token 计费,
+      #    同一个问题反复问时直接复用,不用再调一次厂商接口。
+      cache-ttl-seconds: 600
+      # 缓存最多留多少条结果
+      cache-max-size: 256
+
+    # ─── Elasticsearch(关键词召回的第二路)───
+    # ⚠️ 这一路是「加」上去的:向量管语义,ES 管字面,两路的结果用 RRF 融合(见 RagService)。
+    #    关掉它不影响向量召回 —— 只是退回纯向量。
+    elasticsearch:
+      # 总开关:关掉之后既不往 ES 写,也不从 ES 读
+      enabled: true
+      # 文档块索引名称(ES 里一个 chunk 一条文档)
+      index-name: rag_chunk
+      # 一次 bulk 写多少条(别太大:一次请求太大会被服务端拒收)
+      bulk-batch-size: 500
+      # 检索时用不用 ES 这一路(和「往 ES 写」分开:可以先灌数据、检索暂时不走它)
+      recall-enabled: true
+      # ES 命中的最低分(BM25)—— 低于它的丢掉,防止「不相关也硬凑」
+      # ⚠️ BM25 分数没有绝对值,跟着语料走,换语料得重量一遍。0 = 不设门槛。
+      # ⚠️ 实测(本项目 FAQ 语料):相关的问句最低 1.06 分,无关的问句最高 1.87 分 ——
+      #    两段是重叠的,固定门槛分不开,真正管用的是下面那个相对门槛。
+      min-score: 0.0
+      # ES 命中的相对门槛 —— 分数不到「这次最好的那条」的这个比例就丢掉(0.3 = 30%)
+      # ⚠️ 为什么要它:一次检索里的分数是有层次的。问「加入星球都能享受哪些服务」时,
+      #    服务清单那条 2.5 分、加入方式那条 1.8 分,而「退款政策」那条只有 0.05 分
+      #    (靠「服务」两个字蹭上的)—— 那个块进了提示词,模型可能拿它当依据编答案。
+      # ⚠️ BM25 的绝对分数换一批语料就全变了,但「最好的那条是它的几分之几」这个比例是稳的。
+      score-ratio: 0.3
+
+  # MCP 客户端的补充配置
+  mcp:
+    # GitHub PAT —— 用环境变量注入,别写进配置文件
+    # ⚠️ 不配的话官方 GitHub MCP Server 会走 OAuth 浏览器登录:模型一调 GitHub 工具就弹浏览器,
+    #    把用户正在看的窗口抢走(token 只存在内存里,服务重启后必再弹一次)。
+    #    配一个 read-only 的 fine-grained PAT 就行:https://github.com/settings/personal-access-tokens/new
+    github-pat: ${GITHUB_PERSONAL_ACCESS_TOKEN:}
+    # 哪些连接依赖 PAT(填连接名)
+    # ⚠️ 列表里的连接没 PAT 就不把这一组工具给模型(前端会显示成灰色并说明原因)——
+    #    见 McpToolGroups#skipped。
+    pat-connections:
+      - github
+      - github-remote
+
+  tools:
+    # 默认开启的工具(请求没带 ?tools= 时用这一组;?tools=none = 本次请求一个都不开);datetime 零成本(不调外部服务),让「今天几号」能直接答对。
+    # ⚠️ 默认工具是「尽力而为」:这台机器上不存在就跳过,不会让对话报错(如 MCP 没连上时 qq 这一项会被跳过)。
+
+    # qq / github / amap 三个 MCP 分组**默认全开**,但每条消息会多带 ~2.6k token 的工具 Schema(实测 1022 → 3643);
+    #    介意就改小这里,或者让前端那排开关按需勾(前端的选择会记住)。
+    default-tools:
+      - datetime
+      - qq
+      - github
+      - amap
+    # 一次请求里最多允许几次工具调用(所有 MCP 工具加起来);0 = 不限制
+    # ⚠️ 闸门:工具开始报错时(上游限流/接口挂了)模型往往不会停,会换个参数接着重试,一个请求能拖到把 SSE 的 5 分钟总时限耗光,前端只看到一个「超时」。
+    max-calls-per-request: 8
+    # 一次请求里工具调用的总时限(毫秒)—— 超时后不再发起**新**调用,让模型拿已有信息收尾。
+    # ⚠️ 它管不住「已经在跑的那一次」:调用是阻塞的,上游挂起时要等它自己超时。
+    #    那一次的单次上限看下面的 mcp-call-timeout-millis。
+    max-tool-call-millis: 60000
+    # 每个 MCP 分组**单次**工具调用的超时(毫秒);key = MCP 连接名(见 spring.ai.mcp.client.*.connections)。
+    # ⚠️ 为什么按分组给:各 MCP Server 的耗时差着数量级 —— 天气正常 1~3 秒,GitHub 偶尔 60 秒以上。
+    #    用一个「最宽的值」当全局默认,天气那边一碰上上游挂起就是 100 秒静默(用户看着像页面卡死)。
+    mcp-call-timeout-millis:
+      amap: 15000   # 地图/天气:正常 1~3 秒,15 秒还不回就是上游挂了
+      qq: 10000     # QQ 信息:也就查个头像/资料
+      github: 60000 # GitHub:官方版带 PAT 时很快,匿名调用被限流时会慢
+    # 上面没列出来的分组用这个(毫秒);0 = 不限制
+    default-mcp-call-timeout-millis: 20000
+    # 工具返回的数据要瘦身:数组最多留前 N 个元素、单段文本最多留 N 个字符(0 = 不限制)
+    # ⚠️ 工具一次可能返回巨量数据 —— 实测 GitHub 搜 20 个仓库就是 134 KB ≈ 3.3 万 token,会把上下文撑爆。
+    max-result-items: 5
+    max-result-chars: 20000
+    # MCP 服务器的中文标签:key = MCP 连接名(spring.ai.mcp.client.*.connections 里的名字)
+    # 前端拿它做按钮标签;没配的连接用连接名兜底。
+    mcp-labels:
+      amap: 高德地图
+      qq: QQ 信息
+      github: GitHub
+    # MCP 工具黑名单:key = MCP 连接名,value = 工具名前缀(命中的工具不会发给模型)
+    # ⚠️ GitHub 那个服务器有 26 个工具、每个都带一份完整 JSON Schema(全给要多花几千 token、首 token 也慢),且混着会改仓库的工具。
+    mcp-tool-deny:
+      github:
+        # 写操作:配了 PAT 之后模型是能推代码、建 issue 的 —— 「问一句」不该有这种权限
+        - create_
+        - update_
+        - push_
+        - merge_
+        - fork_
+        - add_
+        # PR 相关的这 6 个很少用得上,却各占一份 Schema(工具总数直接决定每条消息的 token 成本)
+        - get_pull_request
+        - list_pull_requests
+        - get_pull_request_files
+        - get_pull_request_status
+        - get_pull_request_comments
+        - get_pull_request_reviews
+
+  # 天气查询(工具调用 /v2/ai/**?tools=weather 用);数据源 wttr.in 不用申请 key,
+  # 换正式商用接口时改 base-url + WeatherClient 的解析逻辑即可,工具层不用动。
+  weather:
+    base-url: https://wttr.in
+    timeout-seconds: 15
+    # 用户没指定城市时的兜底(模型调工具时没传 city 就用这个)
+    default-city: 北京
+    lang: zh
+
+  # TTS 语音合成(可选功能:前端默认用浏览器内置 TTS;enabled=false 时 /v2/ai/speech 返回 501,前端退回浏览器 TTS)
+  # ⚠️ 按量计费 —— 每次点「朗读」都会真的调一次 MiniMax;默认关闭(本机要开就在 application-local.yml 里改)。
+  # ⚠️ api-key 留空就借 app.models.minimax.api-key 的那个。
+  tts:
+    enabled: false
+    api-key: ${MINIMAX_API_KEY:}
+    base-url: https://api.minimaxi.com
+    model: speech-02-hd
+    # 音色 id(MiniMax 的 voice_id,不是音色名字);⚠️ 是 presenter_female(带 e)——
+    #    写成 presentor_female(带 o)厂商不认,会返回 status=2054「voice id not exist」。
+    voice: female-shaonv
+    speed: 1.0
+    # 单次合成最多多少字(超了截断)
+    max-chars: 5000
+
+    # 可用音色清单 —— /v11/ai/voices 返回它,前端拿这个渲染「音色选择器」;每个 id 都是实测合成成功的。
+    # ⚠️ 厂商音色清单会变(有些要单独授权,比如 sweet_girl_2 当前 key 没权限 → status=2042),换 key 后建议重跑一遍校验。
+    voices:
+      - id: female-shaonv
+        name: 少女音
+        desc: 亲和清亮,通用场景
+      - id: male-qn-qingse
+        name: 青年男声
+        desc: 阳光亲和
+      - id: male-qn-jingying
+        name: 精英男声
+        desc: 低沉有力
+      - id: presenter_male
+        name: 主持人男声
+        desc: 沉稳专业
+      - id: presenter_female
+        name: 主持人女声
+        desc: 端庄清晰
+      - id: audiobook_male_1
+        name: 有声书男声1
+        desc: 旁白,长篇耐听
+      - id: audiobook_female_1
+        name: 有声书女声1
+        desc: 旁白,长篇耐听
+      - id: audiobook_male_2
+        name: 有声书男声2
+        desc: 旁白,偏成熟
+      - id: audiobook_female_2
+        name: 有声书女声2
+        desc: 旁白,偏温柔
+      - id: cute_boy
+        name: 萌系男声
+        desc: 年轻可爱
+      - id: cute_girl
+        name: 萌系女声
+        desc: 年轻可爱
+
+  # SSE 流式输出的超时(毫秒)—— 由 SseProperties 读取(6 个控制器共用这一份)。
+  # ⚠️ 这是**整条流**的总时限(不是空闲时限);MiniMax-M3 一次长回答实测 100s+,这里给 5 分钟。
+  sse:
+    timeout-ms: 300000
+
+  # ─── 模型「没答出来」时的自动重试 ───
+  # ⚠️ 现在只针对一种情况:finishReason=pause_turn —— 厂商把这一轮挂起了
+  #    (实测多发生在联网搜索之后:搜索结果已经拿到、模型正在组织答案时被打断)。
+  #    Anthropic 协议里 pause_turn 的标准处理就是「把同一个请求再发一次」,后端照做,
+  #    用户不用自己再问一遍(重试前会先给前端补一个 event: retry)。
+  chat-retry:
+    # 总共最多试几次(**含第一次**)。2 = 被挂起就自动重发一次;1 = 不重试(恢复旧行为)。
+    # ⚠️ 每多试一次都是真金白银:联网搜索按量计费,重试会把搜索再跑一遍。
+    pause-turn-attempts: 2
+
+  # 手写版聊天记忆(/v4/ai/**)的容量限制 —— 只作用于内存版;/v2/ai/** 用的是 Cassandra 版,不受这里限制。
+  # max-conversations:同时保留多少个会话,超了按 LRU 淘汰(chatId 客户端传,不设上限会被刷到 OOM);max-messages:单会话滑动窗口,每轮占 2 条(user + assistant),50 条 ≈ 25 轮。
+  manual-memory:
+    max-conversations: 200
+    max-messages: 50
+
+  # 生成产物(图 / 音频 / 视频)的落盘根目录 —— 由 GeneratedMediaStore 统一管,下面是 images/ audio/ video/ 三个子目录。
+  # ⚠️ 必须落盘:厂商给的下载地址都是 OSS 签名链接,实测**只有 24 小时有效期** —— 直接返回给前端,第二天产物全 404。
+  media:
+    storage-path: ./data/media
+
+  # 图生视频配置 —— /v12/ai/text2video
+  # ⚠️ 视频生成很慢:实测 5 秒的片子要 154~270 秒,max-poll-seconds 别设太短。
+  video:
+    default-provider: minimax
+    default-image: classpath:images/multimodal-test.jpg
+    poll-interval-seconds: 5
+    max-poll-seconds: 900
+
+  # 文生图配置 —— /v10/ai/text2img(default-provider 要在 app.models.<provider>.image 里配过)
+  # ⚠️ persist:false 就不落盘,只返回厂商的临时链接(省磁盘,但链接会过期)。
+  image-generation:
+    default-provider: minimax
+    persist: true
+
+  # 多模态(看图说话)配置 —— /v9/ai/**;default-model 走 app.models 的路由规则(alias / provider 名 / 完整模型 ID 都行)。
+  # ⚠️ default-model 不能留空走全局默认(全局默认是纯文本模型,发不了图片);这里默认 minimax:M3 是因为开箱即用、实测支持图片输入。
+
+  # ⚠️ 万一 default-model 配的 provider 没 key,后端会**自动兜底**到白名单里另一个(见 MultimodalController.resolveModel)。
+  # vision-providers:支持图片输入的 provider 白名单,选了不在名单里的模型会直接报 400(而不是把图片发给纯文本模型、再把厂商那句原始错误甩给前端)。留空 = 不校验。
+  multimodal:
+    default-model: m3
+    default-image: classpath:images/multimodal-test.jpg
+    vision-providers:
+      - bailian
+      - minimax
+
+  # 提示词模板的附属配置(/v7/ai/**):aliases = 模板变量名 → 别名(调用方实际传的参数名),同名参数优先。
+  # ⚠️ 别用 "*" 当 key —— Spring Boot 的宽松绑定不认,启动会报 ConverterNotFound。
+
+  # 加新模板 = 往 src/main/resources/prompts/ 放一个 .st 文件,需要别名映射时在这里加一段。
+  prompt-templates:
+    aliases:
+      default:
+        description: message
+
+  # 跨域(CORS)配置 —— 被 CorsConfig 读取
+  # ⚠️ 生产**收紧成具体域名**(别偷懒写 "*":生产开放跨域等于把接口暴露给任意站点);
+  #    本机开发要在 application-local.yml 里放开。
+  cors:
+    allowed-origin-patterns:
+      - ${CORS_ALLOWED_ORIGINS:https://app.example.com}
+    allowed-methods:
+      - GET
+      - POST
+      - PUT
+      - DELETE
+      - OPTIONS
+    allow-credentials: true
+    # 跨源响应里允许浏览器 JS 读取的头 —— X-Request-Id 是请求追踪 ID,
+    # 前端报错时把它带出来,后端拿它一 grep 就能定位那一次请求的日志(见 RequestTraceIdFilter)。
+    exposed-headers:
+      - X-Request-Id
+    # 预检请求缓存时长(秒),减少 OPTIONS 噪音
+    max-age-seconds: 3600
+
+  # ══════════════════════════════════════════════════════════════════════
+  # 模型清单 —— 多 AI provider 统一登记
+  # ══════════════════════════════════════════════════════════════════════
+  # 加 alias / 加 model 只需在 app.models.<provider>.aliases 加一行(Java 不动);
+  # 加全新 provider 还要在 ChatModelRegistry.buildChatModel 加一个 case(厂商 SDK 协议不同)。
+  # 模型 ID 必须与各厂商文档完全一致。
+  models:
+
+    # ─── provider: MiniMax (Anthropic 兼容协议) ───
+    minimax:
+      type: anthropic
+      base-url: https://api.minimaxi.com/anthropic
+      # ⚠️ 密钥在 application-local.yml / 环境变量里;留空时应用能起,但一发请求就报
+      #    「provider 'minimax' 没有配置 API key」(见 ChatModelRouter#chatModelOf)
+      api-key: ${MINIMAX_API_KEY:}
+      temperature: 0.8
+      # max_tokens 是「思考 + 正文」的**总**预算(硬上限);⚠️ 历史故障:max-tokens 和 thinking-budget-tokens 都写 4096 →
+      #    思考链把额度吃光,模型以 stop_reason=max_tokens 结束、正文一个字没输出。实测 M3 思考一次要 5k~8k tokens。
+      max-tokens: 32768
+      # 上游 HTTP 请求超时(秒);⚠️ Spring AI 的 Anthropic 客户端默认只有 60 秒,M3 长回答要 100s+ 会直接掐断连接;
+      #    这个值要小于 app.sse.timeout-ms,让上游先超时,SSE 还有时间把错误事件发给前端。
+      timeout-seconds: 240
+      # Anthropic extended thinking(M3.1-Flash 这类支持深度思考的模型会用,不支持的忽略);设 0 或删掉即关闭。
+      # ⚠️ minimax 把它当「软提示」(给 2048 也会思考 5k~8k tokens),且必须显著小于 max-tokens,否则正文被挤掉(启动期会校验)。
+      thinking-budget-tokens: 4096
+      default-model: MiniMax-M3
+      aliases:
+        m3: MiniMax-M3
+        m2.7: MiniMax-M2.7
+        m3.1-flash: MiniMax-M3.1-Flash-Preview
+
+      # ─── 联网搜索(POST /chat/completion 传 networkSearch=true 时用)──
+      # ⚠️ 早先这里写着「MiniMax 不支持联网搜索,套不上 AnthropicChatOptions」—— **那是错的**,已实测推翻:
+      #    MiniMax 的 Anthropic 兼容端点(/anthropic/v1/messages)原生支持 Anthropic 的 web search 服务端工具
+      #    ({"type":"web_search_20260209","name":"web_search"}),搜索在厂商服务端完成,返回的正文是「查过网」的答案,
+      #    还会附带来源列表(标题 + 链接 + 页面时间,见 ChatSource / SSE 的 event: source)。
+      #    实测(2026-11-25,MiniMax-M3):「LPL 2025 年第三赛段季后赛什么时候开始」→ 答「9 月 7 日正式开打」,附 18 条来源。
+      # ⚠️ 搜索是按量计费的,max-uses 别开太大(一次回答最多搜几次)。
+      web-search:
+        enabled: true
+        # 一次回答里最多允许搜索几次(不配 = 用厂商默认)
+        max-uses: 3
+
+      # ─── 图片生成(文生图 /v10/ai/text2img)──
+      # ⚠️ base-url 必须带 /v1(OpenAI Java SDK 自己拼 /images/generations,不带就 404);图片模型走 OpenAI 兼容协议,不用引 dashscope-sdk-java 那种厂商 SDK。
+      image:
+        base-url: https://api.minimaxi.com/v1
+        model: MiniMax-H3-Image        # 另一个可选:MiniMax-H3-Image-Highspeed(更快)
+        size: 1024x1024                # 宽x高
+        n: 1
+        # 图片模型自己的别名(和上面的聊天别名分开,避免两边撞名)
+        aliases:
+          h3-image: MiniMax-H3-Image
+          h3-image-fast: MiniMax-H3-Image-Highspeed
+
+      # ─── 视频生成(图生视频 /v12/ai/text2video)──
+      # ⚠️ 视频接口不是 OpenAI 兼容协议,Spring AI 没有封装,这里用 MiniMax 原生的 /v1/video_generation(提交)、/v1/query/video_generation(查状态)、/v1/files/retrieve(拿下载地址);base-url 不带 /v1。
+      video:
+        base-url: https://api.minimaxi.com
+        model: I2V-01
+        duration: 6                  # 秒
+        resolution: 1080P
+        poll-interval-seconds: 5     # 前端轮询 / SSE 推进度时用
+
+    # 临时试一个新模型 ID 又不想动 yml? 直接 ?model=<完整模型ID> 走 passthrough 兜底,
+    # 用 default-provider 的配置动态 build ChatModel;启动日志会打 [model-registry] 便于排查。
+
+    # ─── provider: DeepSeek (OpenAI 兼容协议)──
+    # ⚠️ key 要自己申请(https://platform.deepseek.com/api_keys):export DEEPSEEK_API_KEY=sk-xxx;base-url 要带 /v1(SDK 自己拼 /chat/completions)。
+    deepseek:
+      type: openai
+      base-url: https://api.deepseek.com/v1
+      api-key: ${DEEPSEEK_API_KEY:}
+      temperature: 0.7
+      max-tokens: 4096
+      default-model: deepseek-chat
+      aliases:
+        ds: deepseek-chat
+        ds-r1: deepseek-reasoner
+
+    # ─── provider: 阿里百炼 (OpenAI 兼容协议)—— 多模态 / 视觉模型 ───
+    # base-url 要带 /v1(SDK 自己往后拼 /chat/completions);密钥:export DASHSCOPE_API_KEY=sk-xxx;base-url 也可用环境变量换(走网关 / 代理 / 本地 mock 时用得上)。
+    # ⚠️ 这个 provider 是给 /v9/ai/**(多模态)用的:minimax:M3、deepseek 是**纯文本模型**,发图片过去会被厂商拒。
+    bailian:
+      type: openai
+      base-url: ${DASHSCOPE_BASE_URL:https://dashscope.aliyuncs.com/compatible-mode/v1}
+      api-key: ${DASHSCOPE_API_KEY:}
+      temperature: 0.7
+      max-tokens: 4096
+      # 多模态模型要先「看」图再回答,比纯文本慢;Spring AI 的 OpenAI 客户端默认只给 60 秒
+      timeout-seconds: 240
+      default-model: qwen3.5-omni-flash
+      aliases:
+        qwen-omni: qwen3.5-omni-flash
+        qwen3.5-omni: qwen3.5-omni-flash
+
+      # 联网搜索(POST /chat/completion 的 networkSearch=true 时)。
+      # ⚠️ 阿里百炼的联网搜索是「请求体里带 enable_search:true」,由厂商服务端去搜 —— 走 OpenAI 兼容协议,
+      #    所以这里配成 extraBody。不同厂商的开关名字不一样(百炼是 enable_search,别的平台各有各的写法),
+      #    换厂商时改 body 里的键名即可。
+      # ⚠️ 不是所有百炼模型都支持这个参数:模型不支持时厂商会直接报错(不会忽略)。用之前确认目标模型支持。
+      web-search:
+        enabled: true
+        body:
+          enable_search: true
+
+    # ─── provider: Ollama (本地大模型)──
+    # 跑在本地 http://localhost:11434,不需要真 api key,填个占位即可;模型名按 `ollama list` 里实际显示的填(含 tag)。
+    ollama:
+      type: ollama
+      base-url: http://localhost:11434
+      api-key: ollama                   # 占位,Ollama 不验证
+      temperature: 0.7
+      max-tokens: 4096
+      default-model: qwen3.5:9b
+      aliases:
+        qwen: qwen3.5:9b
+        qwen-9b: qwen3.5:9b
+
+# ── MyBatis Plus(持久层,操作 PostgreSQL)──
+# Mapper 接口在 domain/mapper 包下,由 config/MybatisPlusConfig 的 @MapperScan 扫描。
+
+logging:
+  # 用 Log4j2 自己的配置文件(见 resources/log4j2.xml)—— 排版、滚动策略、异步队列都在那儿配。
+  # ⚠️ 指定了它之后,Spring Boot 的 logging.pattern.* / logging.file.* / logging.structured.* 全部失效,
+  #    只有 logging.level.* 还能用(各环境的级别在 application-local.yml / application-test.yml 里覆盖)。
+  config: classpath:log4j2.xml
+  level:
+    # ⚠️ 日志文件落在哪儿由 log4j2.xml 决定(见 resources/log4j2.xml 的 LOG_PATH),
+    #    默认是进程工作目录下的 ./logs —— 容器部署时工作目录是临时的,重启就没了。
+    #    生产请显式指定:java -DLOG_DIR=/var/log/smartqa -jar app.jar
+    #    (归档文件保留 30 天、单个文件 100MB 滚动,规则同样在 log4j2.xml 里)
+    root: INFO
+    com.smartqa: INFO
+
+mybatis-plus:
+  global-config:
+    # 关掉启动横幅(每次启动刷一屏版本号,没别的信息量)
+    banner: false
+  configuration:
+    # Java 字段驼峰 → 数据库列下划线(chatUuid ↔ chat_uuid);MP 默认就是 true,写出来是为了让后来人知道这层映射靠它
+    map-underscore-to-camel-case: true
+
+# ── OpenAPI 接口文档(Springdoc + Scalar UI)──
+# UI http://localhost:8080/scalar(人看的),spec http://localhost:8080/v3/api-docs(OpenAPI 3.1 JSON)
+# ⚠️ 生产**关闭**:/v3/api-docs 会完整暴露接口清单、参数名、内部路径,本身就是一份攻击面地图。
+#    本机开发要在 application-local.yml 里打开。
+
+springdoc:
+  api-docs:
+    enabled: false
+    path: /v3/api-docs
+  # 别把 actuator 的端点混进接口文档
+  show-actuator: false
+
+scalar:
+  enabled: false
+  page-title: 小哈 AI 机器人 API
+  dark-mode: true

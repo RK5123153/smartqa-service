@@ -1,0 +1,437 @@
+package com.smartqa.common.config;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.chat.messages.SystemMessage;
+import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.ai.chat.prompt.PromptTemplate;
+import org.springframework.ai.chat.prompt.SystemPromptTemplate;
+import org.springframework.ai.template.TemplateRenderer;
+import org.springframework.ai.template.st.StTemplateRenderer;
+import org.springframework.core.io.Resource;
+import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
+import org.springframework.stereotype.Component;
+
+/**
+ * 提示词模板仓库 —— 启动时把 {@code classpath:prompts/*.st} 全量读进来;
+ * {@code #!delimiters=<>} 定界符、{@code #!role=system|user|assistant} 切分角色段(无 role 指令时默认整段为 user)。
+ *
+ * <p>⚠️ 定界符换了,模板正文里就不能出现裸的定界符(要字面量就加反斜杠转义);⚠️ ST 不支持起始符 == 结束符,
+ * {@code @@lang@@} 这类写法会直接报「template string is not valid」。
+ */
+@Component
+public class PromptTemplateRegistry {
+
+    private static final Logger log = LoggerFactory.getLogger(PromptTemplateRegistry.class);
+
+    private static final String LOCATION = "classpath*:prompts/*";
+
+    private static final String DIRECTIVE = "#!";
+
+    private static final String DEFAULT_ROLE = "user";
+
+    /** LinkedHashMap 保留扫描顺序,接口返回的列表顺序稳定 */
+    private final Map<String, TemplateDefinition> templates = new LinkedHashMap<>();
+
+    /** 变量别名配置(app.prompt-templates.aliases.*) */
+    private final PromptTemplateProperties properties;
+
+    public PromptTemplateRegistry(PromptTemplateProperties properties) {
+        this.properties = properties;
+        load();
+    }
+
+    private void load() {
+        Resource[] resources;
+        try {
+            resources = new PathMatchingResourcePatternResolver().getResources(LOCATION);
+        } catch (IOException e) {
+            throw new IllegalStateException("扫描提示词模板目录失败: " + LOCATION, e);
+        }
+        for (Resource resource : resources) {
+            String filename = resource.getFilename();
+            if (filename == null) {
+                continue;
+            }
+                if (!filename.endsWith(".st") && !filename.endsWith(".txt")) {
+                continue;
+            }
+            String name = filename.substring(0, filename.lastIndexOf('.'));
+            try {
+                String content = readUtf8(resource);
+                templates.put(name, parse(name, content));
+            } catch (IOException e) {
+                // 一个模板读不出来不该让整个服务起不来,记日志跳过即可
+                log.warn("[prompt-template] 读取模板失败,已跳过 name={} file={}", name, filename, e);
+            } catch (RuntimeException e) {
+                // 模板写错了(未知指令、未知定界符)要立刻暴露出来,不能带着半残的模板上线
+                throw new IllegalStateException("提示词模板 '" + name + "' 解析失败: " + e.getMessage(), e);
+            }
+        }
+        log.info("[prompt-template] 启动期共加载 {} 个提示词模板: {}", templates.size(), templates.keySet());
+    }
+
+    /**
+     * 读模板文件 —— 显式按 UTF-8 解码。
+     *
+     * <p>⚠️ Spring AI 的 {@code new PromptTemplate(Resource)} 用 {@code Charset.defaultCharset()}
+     * (中文 Windows 上是 GBK),模板里的中文会变乱码。
+     */
+    private static String readUtf8(Resource resource) throws IOException {
+        try (var in = resource.getInputStream()) {
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+    }
+
+    // ────────────────────────── 模板解析 ──────────────────────────
+
+    /**
+     * 解析一个模板文件:剥掉指令行、切分角色段、建好各自的 PromptTemplate。
+     */
+    private static TemplateDefinition parse(String name, String content) {
+        String[] lines = content.split("\n", -1);
+
+        // ── 第一遍:先找出「定界符」指令 ──
+        // 它对整个文件生效,必须先于分段解析拿到,否则写在中间的 #!delimiters= 只对后面的段落生效。
+        char[] delimiters = null;
+        for (String line : lines) {
+            String trimmed = line.trim();
+            if (!trimmed.startsWith(DIRECTIVE)) {
+                continue;
+            }
+            String[] parts = splitDirective(trimmed);
+            if ("delimiters".equals(parts[0])) {
+                delimiters = resolveDelimiters(parts[1]);
+            } else if (!"role".equals(parts[0])) {
+                throw new IllegalStateException("未知的模板指令 '" + DIRECTIVE + parts[0]
+                        + "',支持的指令: " + DIRECTIVE + "delimiters / " + DIRECTIVE + "role");
+            }
+        }
+
+        // ── 第二遍:按角色分段 ──
+        List<TemplateDefinition.Section> sections = new ArrayList<>();
+
+        // 没声明定界符 → 用默认的 {}。这里定死成「永远有值」,
+        // 后面拼错误提示、给接口返回时就不用到处判空。
+        char[] effectiveDelimiters = (delimiters == null) ? new char[]{'{', '}'} : delimiters;
+
+        String currentRole = DEFAULT_ROLE;
+        StringBuilder current = new StringBuilder();
+        boolean sectionStarted = false;
+
+        for (String line : lines) {
+            String trimmed = line.trim();
+            if (trimmed.startsWith(DIRECTIVE)) {
+                String[] parts = splitDirective(trimmed);
+                if ("role".equals(parts[0])) {
+                    if (sectionStarted) {
+                        sections.add(buildSection(currentRole, current.toString(), effectiveDelimiters));
+                    }
+                    current.setLength(0);
+                    sectionStarted = false;
+                    currentRole = parts[1].toLowerCase();
+                }
+                continue;
+            }
+            current.append(line).append('\n');
+            sectionStarted = true;
+        }
+        if (sectionStarted) {
+            sections.add(buildSection(currentRole, current.toString(), effectiveDelimiters));
+        }
+        if (sections.isEmpty()) {
+            throw new IllegalStateException("模板内容为空");
+        }
+
+        List<String> variables = new ArrayList<>();
+        for (TemplateDefinition.Section section : sections) {
+            for (String variable : section.variables()) {
+                if (!variables.contains(variable)) {
+                    variables.add(variable);
+                }
+            }
+        }
+        return new TemplateDefinition(name, effectiveDelimiters, sections, List.copyOf(variables));
+    }
+
+    private static String[] splitDirective(String trimmedLine) {
+        String directive = trimmedLine.substring(DIRECTIVE.length()).trim();
+        int eq = directive.indexOf('=');
+        if (eq < 0) {
+            return new String[]{directive.toLowerCase(), ""};
+        }
+        return new String[]{
+                directive.substring(0, eq).trim().toLowerCase(),
+                directive.substring(eq + 1).trim()};
+    }
+
+    /**
+     * 把定界符写法翻译成「起始符 + 结束符」两个字符(具名预设 curly / angle / square / hash,或任意两个不同的字符)。
+     *
+     * <p>⚠️ 起始符和结束符不能是同一个字符(理由见类注释)。
+     */
+    static char[] resolveDelimiters(String spec) {
+        return switch (spec) {
+            case "curly", "{}" -> new char[]{'{', '}'};
+            case "angle", "<>" -> new char[]{'<', '>'};
+            case "square", "[]" -> new char[]{'[', ']'};
+            case "hash", "#{}" -> new char[]{'#', '{'};
+            default -> {
+                if (spec.length() == 2) {
+                    char start = spec.charAt(0);
+                    char end = spec.charAt(1);
+                    if (start == end) {
+                        throw new IllegalStateException("占位符定界符 '" + spec
+                                + "' 无效:起始符和结束符不能是同一个字符 —— "
+                                + "StringTemplate 不支持 " + spec + "lang" + spec + " 这种写法,"
+                                + "请换成两个不同的字符(如 " + spec.charAt(0) + "x" + spec.charAt(0) + ")");
+                    }
+                    yield new char[]{start, end};
+                }
+                throw new IllegalStateException("未知的占位符定界符 '" + spec
+                        + "',可选: curly / angle / square / hash,或直接写两个不同的字符(如 <>)");
+            }
+        };
+    }
+
+    static TemplateDefinition.Section buildSection(String role, String content, char[] delimiters) {
+        char[] delims = (delimiters == null) ? new char[]{'{', '}'} : delimiters;
+        TemplateRenderer renderer = StTemplateRenderer.builder()
+                .startDelimiterToken(delims[0])
+                .endDelimiterToken(delims[1])
+                .build();
+
+        PromptTemplate promptTemplate = buildPromptTemplate(role, content, renderer);
+        // 启动期就验一遍语法:模板写坏了要立刻炸,而不是等请求打进来才 500
+        validateSyntax(role, content, delims, promptTemplate);
+        return new TemplateDefinition.Section(role, content, promptTemplate, extractVariables(content, delims));
+    }
+
+    /**
+     * 启动期校验一段模板的语法能不能被渲染器解析(用空变量表渲染一次)。
+     *
+     * <p>缺变量(IllegalStateException)→ 放过;解析不了(IllegalArgumentException)→ 正文里有裸的定界符
+     * (比如用 {@code <>} 定界符时写了 {@code i < n}、{@code List<String>}),直接让服务起不来。
+     */
+    static void validateSyntax(String role, String content, char[] delimiters, PromptTemplate template) {
+        try {
+            template.render(Map.of());
+        } catch (IllegalStateException e) {
+            // 缺变量 —— 正常情况(变量本来就是调用方填的),语法是好的
+            return;
+        } catch (IllegalArgumentException e) {
+            throw new IllegalStateException(String.format(
+                    "模板正文解析失败(role=%s):%s。该模板的占位符定界符是 '%c%c',"
+                            + "正文里不能出现裸的 '%c' / '%c'(比如 Java 代码里的 i < n、List<String>);"
+                            + "要输出字面量的定界符,在它前面加一个反斜杠转义即可",
+                    role, e.getMessage(), delimiters[0], delimiters[1], delimiters[0], delimiters[1]), e);
+        }
+    }
+
+    /**
+     * 按角色建 PromptTemplate;system 角色用 {@link SystemPromptTemplate}(它的 {@code createMessage()}
+     * 出来的是 {@code SystemMessage} 而不是 {@code UserMessage})。
+     *
+     * <p>⚠️ 不能写成链式调用:父类的 {@code renderer()} 返回父类 Builder,静态类型一断,
+     * 后面调到的就是父类的 {@code build()}。必须分步写。
+     */
+    private static PromptTemplate buildPromptTemplate(String role, String content, TemplateRenderer renderer) {
+        if ("system".equals(role)) {
+            SystemPromptTemplate.Builder builder = SystemPromptTemplate.builder();
+            builder.renderer(renderer);
+            builder.template(content);
+            return builder.build();
+        }
+        return PromptTemplate.builder().template(content).renderer(renderer).build();
+    }
+
+    /**
+     * 从一段内容里扫出占位符名 —— 用正则(ST 的变量扫描是私有的,拿不到),顺带排除了 ST 的列表表达式
+     * ({@code {items; separator=", "}})和转义写法({@code \{}})。
+     */
+    private static List<String> extractVariables(String content, char[] delimiters) {
+        Pattern pattern = Pattern.compile("(?<!\\\\)"
+                + Pattern.quote(String.valueOf(delimiters[0]))
+                + "([a-zA-Z_][a-zA-Z0-9_]*)"
+                + Pattern.quote(String.valueOf(delimiters[1])));
+
+        List<String> found = new ArrayList<>();
+        Matcher matcher = pattern.matcher(content);
+        while (matcher.find()) {
+            String variable = matcher.group(1);
+            if (!found.contains(variable)) {
+                found.add(variable);
+            }
+        }
+        return List.copyOf(found);
+    }
+
+    // ────────────────────────── 对外 API ──────────────────────────
+
+    public List<String> names() {
+        return List.copyOf(templates.keySet());
+    }
+
+    /** 取模板定义;不存在抛 {@link TemplateNotFoundException} */
+    public TemplateDefinition get(String name) {
+        TemplateDefinition definition = templates.get(name);
+        if (definition == null) {
+            throw new TemplateNotFoundException(name, names());
+        }
+        return definition;
+    }
+
+    /**
+     * 渲染模板:把变量填进占位符,得到最终要发给模型的消息。
+     *
+     * <p>先校验再渲染:ST 渲染器缺变量时抛的英文异常对调用方不友好,这里提前算出缺哪些变量并给中文提示。
+     * 变量别名:模板里叫 {@code description} 的变量,yml 里配了 {@code aliases.<模板名>.description: message}
+     * 时,调用方传 {@code ?message=xxx} 也能填上它(同名参数优先)。
+     *
+     * @throws TemplateNotFoundException  模板不存在
+     * @throws MissingVariableException   少了必填变量
+     */
+    public RenderedTemplate render(String name, Map<String, Object> variables) {
+        TemplateDefinition definition = get(name);
+        Map<String, Object> resolved = resolveVariables(name, definition, variables);
+
+        List<String> missing = new ArrayList<>();
+        for (String variable : definition.variables()) {
+            if (!resolved.containsKey(variable)) {
+                missing.add(variable);
+            }
+        }
+        if (!missing.isEmpty()) {
+            throw new MissingVariableException(name, missing, definition.delimiterHint());
+        }
+
+        List<RenderedSection> rendered = new ArrayList<>(definition.sections().size());
+        for (TemplateDefinition.Section section : definition.sections()) {
+            String text;
+            try {
+                text = section.promptTemplate().render(resolved);
+            } catch (IllegalArgumentException e) {
+                // 启动期已经验过一遍语法,这里还能炸,只可能是模板在运行期被改过(热替换之类)。
+                // 照样翻译成能看懂的错,别把 ST 的英文异常甩给前端。
+                throw new TemplateRenderException(name, definition.delimiterHint(), e);
+            }
+            rendered.add(new RenderedSection(section.role(), text, toMessage(section.role(), text)));
+        }
+        return new RenderedTemplate(name, List.copyOf(rendered), definition.variables());
+    }
+
+    private static Message toMessage(String role, String text) {
+        return switch (role) {
+            case "system" -> new SystemMessage(text);
+            case "assistant" -> new AssistantMessage(text);
+            default -> new UserMessage(text);
+        };
+    }
+
+    /**
+     * 把「调用方传的参数」归一化成「模板要的变量」——补上别名的值。
+     *
+     * @throws TemplateNotFoundException 模板不存在
+     */
+    public Map<String, Object> resolve(String name, Map<String, Object> variables) {
+        return resolveVariables(name, get(name), variables);
+    }
+
+    private Map<String, Object> resolveVariables(String name, TemplateDefinition definition,
+                                                 Map<String, Object> variables) {
+        Map<String, Object> resolved = new LinkedHashMap<>(variables);
+        Map<String, String> aliases = properties.aliasesOf(name);
+        for (Map.Entry<String, String> entry : aliases.entrySet()) {
+            String variable = entry.getKey();   // 模板里的变量名
+            String alias = entry.getValue();    // 别名(调用方实际传的参数名)
+            if (resolved.containsKey(variable)) {
+                continue;                       // 同名参数已经给了,别名不用
+            }
+            if (variables.containsKey(alias)) {
+                resolved.put(variable, variables.get(alias));
+            }
+        }
+        return resolved;
+    }
+
+    // ────────────────────────── 数据结构 ──────────────────────────
+
+    /**
+     * 一个提示词模板。
+     *
+     * @param name       模板名(文件名去掉扩展名)
+     * @param delimiters 占位符定界符(起始符 + 结束符),null 表示默认的 {@code {}}
+     * @param sections   角色分段(一个文件可以有多段)
+     * @param variables  整个模板用到的变量(各段并集)
+     */
+    public record TemplateDefinition(String name, char[] delimiters,
+                                     List<Section> sections, List<String> variables) {
+
+        /**
+         * 模板的一段(一个角色)。
+         *
+         * @param role           角色:system / user / assistant
+         * @param content        该段的原文(模板文件里这一段的文本)
+         * @param promptTemplate 该段的 PromptTemplate(渲染器已按定界符配好)
+         * @param variables      该段用到的变量
+         */
+        public record Section(String role, String content, PromptTemplate promptTemplate,
+                              List<String> variables) {
+        }
+
+        public String delimiterHint() {
+            return "该模板的占位符定界符是 '"
+                    + delimiters[0] + delimiters[1]
+                    + "',模板正文里不能出现裸的 '"
+                    + delimiters[0] + "' / '" + delimiters[1]
+                    + "'(要字面量写法请加反斜杠转义);"
+                    + "缺这个变量多半是正文里出现了裸定界符,被当成了变量名";
+        }
+    }
+
+    /**
+     * 渲染结果。
+     */
+    public record RenderedTemplate(String name, List<RenderedSection> sections, List<String> variables) {
+    }
+
+    /**
+     * 一段的渲染结果。
+     *
+     * @param role    角色:system / user / assistant
+     * @param text    渲染后的正文(变量已替换)
+     * @param message 对应的消息对象(可直接塞进 Prompt)
+     */
+    public record RenderedSection(String role, String text, Message message) {
+    }
+
+    public static class TemplateNotFoundException extends RuntimeException {
+        public TemplateNotFoundException(String name, List<String> available) {
+            super("提示词模板 '" + name + "' 不存在。可用模板: " + String.join("、", available));
+        }
+    }
+
+    public static class MissingVariableException extends RuntimeException {
+        public MissingVariableException(String name, List<String> missing, String hint) {
+            super("提示词模板 '" + name + "' 缺少变量: " + String.join("、", missing)
+                    + (hint == null || hint.isEmpty() ? "" : "。" + hint));
+        }
+    }
+
+    /** 模板正文渲染不了(多半是出现了裸定界符) */
+    public static class TemplateRenderException extends RuntimeException {
+        public TemplateRenderException(String name, String hint, Throwable cause) {
+            super("提示词模板 '" + name + "' 渲染失败。" + hint, cause);
+        }
+    }
+}

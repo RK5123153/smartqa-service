@@ -1,0 +1,258 @@
+package com.smartqa.media.controller;
+
+import com.smartqa.common.config.ModelCatalogProperties;
+import com.smartqa.common.config.ProviderSupport;
+import com.smartqa.common.support.LogSupport;
+import com.smartqa.media.config.ImageGenerationProperties;
+import com.smartqa.media.config.ImageModelRegistry;
+import com.smartqa.media.support.GeneratedMediaStore.Kind;
+import com.smartqa.media.support.GeneratedMediaStore;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.annotation.Resource;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.ai.image.Image;
+import org.springframework.ai.image.ImageGeneration;
+import org.springframework.ai.image.ImagePrompt;
+import org.springframework.ai.image.ImageResponse;
+import org.springframework.ai.openai.OpenAiImageModel;
+import org.springframework.ai.openai.OpenAiImageOptions;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
+
+/**
+ * 文生图 —— 根据一段提示词生成图片。
+ *
+ * <p>用的是 MiniMax 的 {@code MiniMax-H3-Image}(OpenAI 兼容协议),直接用 Spring AI 的 {@link OpenAiImageModel},不引厂商 SDK。
+ * ⚠️ 厂商给的是 OSS 签名链接,实测<b>只有 24 小时有效期</b> —— 这里生成后立刻下载落盘,对前端暴露 {@code /v10/ai/image/xxx.jpg}。
+ */
+@RestController
+@RequestMapping("/v10/ai")
+@Tag(name = "对话 · 文生图", description = "/v10/ai/** —— 根据提示词生成图片(MiniMax MiniMax-H3-Image)")
+public class Text2ImgController {
+
+    private static final Logger log = LoggerFactory.getLogger(Text2ImgController.class);
+
+    /** 图片模型注册表(按 provider 取图片生成模型) */
+    @Resource
+    private ImageModelRegistry imageRegistry;
+
+    /** 文生图配置(app.image-generation.*) */
+    @Resource
+    private ImageGenerationProperties imgProps;
+
+    /** provider 守门人(统一做「配了没 / 支不支持 / 配 key 了没」检查) */
+    @Resource
+    private ProviderSupport providerSupport;
+
+    /** 生成产物落盘仓库(图 / 音频 / 视频共用一个) */
+    @Resource
+    private GeneratedMediaStore mediaStore;
+
+
+
+    // ────────────────────────── 文生图 ──────────────────────────
+
+    /**
+     * 文生图(GET)。
+     *
+     * @param prompt  提示词(必填)
+     * @param provider 用哪个 provider 的图片模型(默认 {@code app.image-generation.default-provider})
+     * @param model   图片模型:别名 / 完整模型 ID(默认取 provider 配置里的)
+     * @param size    分辨率「宽x高」(默认取 provider 配置里的)
+     * @param n       生成张数(默认取 provider 配置里的)
+     * @param persist 是否落盘保存(false = 只返回厂商临时链接)
+     */
+    @GetMapping("/text2img")
+    public Map<String, Object> text2img(
+            @RequestParam(value = "prompt") String prompt,
+            @RequestParam(value = "provider", defaultValue = "") String provider,
+            @RequestParam(value = "model", defaultValue = "") String model,
+            @RequestParam(value = "size", defaultValue = "") String size,
+            @RequestParam(value = "n", required = false) Integer n,
+            @RequestParam(value = "persist", required = false) Boolean persist) {
+        return generate(prompt, provider, model, size, n, persist);
+    }
+
+    /**
+     * 文生图(POST,提示词放 body)—— 长提示词(带权重语法、换行、逗号分隔的负面词)塞进 URL 会很难看,
+     * 也会撞上网关的 URL 长度限制,这种场景用这个接口。
+     */
+    @PostMapping("/text2img")
+    public Map<String, Object> text2imgPost(@RequestBody Text2ImgRequest request) {
+        return generate(request == null ? null : request.prompt(),
+                request == null ? null : request.provider(),
+                request == null ? null : request.model(),
+                request == null ? null : request.size(),
+                request == null ? null : request.n(),
+                request == null ? null : request.persist());
+    }
+
+    public record Text2ImgRequest(String prompt, String provider, String model,
+                                   String size, Integer n, Boolean persist) {
+    }
+
+    // ────────────────────────── 读取生成图 ──────────────────────────
+
+    /**
+     * 读取本地保存的生成图。
+     *
+     * <p>文件名只允许字母数字和 {@code . _ -}(在 {@code GeneratedMediaStore} 里校验),挡掉路径穿越。
+     */
+    @GetMapping("/image/{name}")
+    public ResponseEntity<org.springframework.core.io.Resource> image(@PathVariable String name) {
+        org.springframework.core.io.Resource resource = mediaStore.load(Kind.IMAGE, name);
+        if (resource == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "生成图不存在:" + name);
+        }
+        return ResponseEntity.ok()
+                .contentType(mediaTypeOf(name))
+                // 生成图内容不变,可以让浏览器缓存住
+                .cacheControl(CacheControl.maxAge(Duration.ofDays(30)).cachePublic())
+                .body(resource);
+    }
+
+    private static MediaType mediaTypeOf(String name) {
+        String lower = name.toLowerCase();
+        if (lower.endsWith(".png")) {
+            return MediaType.IMAGE_PNG;
+        }
+        if (lower.endsWith(".webp")) {
+            return MediaType.parseMediaType("image/webp");
+        }
+        if (lower.endsWith(".gif")) {
+            return MediaType.IMAGE_GIF;
+        }
+        return MediaType.IMAGE_JPEG;
+    }
+
+    // ────────────────────────── 内部方法 ──────────────────────────
+
+    private Map<String, Object> generate(String prompt, String providerParam, String modelParam,
+                                         String sizeParam, Integer nParam, Boolean persistParam) {
+        if (prompt == null || prompt.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "prompt 不能为空");
+        }
+
+        String providerName = (providerParam == null || providerParam.isBlank()) ? imgProps.getDefaultProvider() : providerParam;
+        providerSupport.requireCapability(providerName, "图片生成");
+        providerSupport.requireApiKey(providerName);
+
+        String modelId = imageRegistry.resolveModelId(providerName, modelParam);
+        OpenAiImageModel imageModel = imageRegistry.getOrBuild(providerName, modelId);
+        if (imageModel == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "图片模型 '" + modelId + "' 没有在 provider '" + providerName + "' 下注册");
+        }
+
+        ModelCatalogProperties.ImageConfig imgCfg = imageRegistry.imageConfigOf(providerName);
+        String size = (sizeParam == null || sizeParam.isBlank()) ? imgCfg.getSize() : sizeParam;
+        Integer n = (nParam != null) ? nParam : imgCfg.getN();
+        boolean persist = (persistParam != null) ? persistParam : imgProps.isPersist();
+
+        // ⚠️ 必须 from(默认选项) 再改:new 一个空 options 会把 apiKey / baseUrl / model 全丢掉,请求直接废掉。
+        OpenAiImageOptions.Builder optionsBuilder = OpenAiImageOptions.builder()
+                .from(imageModel.getOptions());
+        if (size != null && !size.isBlank()) {
+            optionsBuilder.size(size);
+        }
+        if (n != null) {
+            optionsBuilder.n(n);
+        }
+        OpenAiImageOptions options = optionsBuilder.build();
+
+        log.info("[v10] 文生图 provider={} model={} size={} n={} persist={} prompt='{}'",
+                providerName, modelId, size, n, persist, LogSupport.abbr(prompt));
+
+        ImageResponse response;
+        try {
+            response = imageModel.call(new ImagePrompt(prompt, options));
+        }
+        catch (RuntimeException e) {
+            // 厂商参数报错(比如尺寸太小)在这里抛 —— 翻译成人话,别把 SDK 异常栈甩给前端
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+                    "图片生成失败:" + e.getMessage(), e);
+        }
+
+        List<ImageGeneration> generations = response.getResults();
+        if (generations == null || generations.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "图片生成失败:模型没有返回任何图片");
+        }
+
+        List<Map<String, Object>> images = new ArrayList<>(generations.size());
+        String revisedPrompt = null;
+        for (ImageGeneration gen : generations) {
+            Image image = gen.getOutput();
+            String providerUrl = image.getUrl();
+            String b64 = image.getB64Json();
+
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("providerUrl", providerUrl);
+
+            if (persist && b64 != null && !b64.isBlank()) {
+                // responseFormat 配成 b64_json 时厂商直接给 base64,不用下载,直接落盘。
+                // ⚠️ 扩展名按**文件头 magic**判断,不写死 "jpg":厂商真返回 PNG 时,后缀与真实格式不符,
+                //    读取时按后缀给 Content-Type: image/jpeg → 浏览器拿 JPEG 解 PNG → 坏图。
+                byte[] bytes = Base64.getDecoder().decode(b64);
+                String saved = mediaStore.save(Kind.IMAGE, bytes,
+                        GeneratedMediaStore.detectImageExtension(bytes));
+                item.put("url", "/v10/ai/image/" + saved);
+                item.put("saved", true);
+            }
+            else if (persist && providerUrl != null && !providerUrl.isBlank()) {
+                // 扩展名同样靠 magic 判断(下载完才知道真实格式)
+                String saved = mediaStore.downloadAndSave(Kind.IMAGE, providerUrl, null);
+                if (saved != null) {
+                    item.put("url", "/v10/ai/image/" + saved);
+                    item.put("saved", true);
+                }
+                else {
+                    // 下载失败 → 退而求其次给厂商链接(会过期)
+                    item.put("url", providerUrl);
+                    item.put("saved", false);
+                }
+            }
+            else {
+                item.put("url", providerUrl);
+                item.put("saved", false);
+            }
+            images.add(item);
+
+            if (revisedPrompt == null && gen.getMetadata() instanceof
+                    org.springframework.ai.openai.metadata.OpenAiImageGenerationMetadata meta) {
+                revisedPrompt = meta.getRevisedPrompt();
+            }
+        }
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("provider", providerName);
+        result.put("model", modelId);
+        result.put("prompt", prompt);
+        result.put("revisedPrompt", revisedPrompt); // 模型自己改写后的提示词(有信息量)
+        result.put("images", images);
+        result.put("created", response.getMetadata() instanceof
+                org.springframework.ai.openai.metadata.OpenAiImageResponseMetadata meta ? meta.getCreated() : null);
+        if (!persist) {
+            result.put("tip", "未落盘:返回的是厂商临时链接,24 小时后失效");
+        }
+        return result;
+    }
+
+
+}

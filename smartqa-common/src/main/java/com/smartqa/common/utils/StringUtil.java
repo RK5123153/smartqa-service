@@ -1,0 +1,43 @@
+package com.smartqa.common.utils;
+
+
+/**
+ * 字符串工具类 —— 摘要截取这类小工具都放这儿。
+ *
+ * <p>⚠️ 摘要截取<b>只有这一处实现</b>:新建对话、「首轮对话时补建会话头」、重命名摘要三处都调它,
+ * 三处摘要长度不一样的话,会话列表里的摘要会忽长忽短。
+ */
+public final class StringUtil {
+
+    public static final String ELLIPSIS = "…";
+
+    private StringUtil() {
+    }
+
+    /**
+     * 截取文本的前若干字作为摘要 —— 超长就截断并补省略号,不足则原样返回(去掉首尾空白)。
+     *
+     * <p>⚠️ <b>结果长度不会超过 maxLength</b>:要加省略号时先少留一个字,不然摘要会比上限多一个字符,
+     * 写进定长列(varchar)就报「value too long」。
+     *
+     * <p>用 {@code strip()} 而不是 {@code trim()}:{@code trim()} 只认 ASCII 空白,
+     * 全角空格(U+3000)去不掉,摘要开头会留一个空格。
+     *
+     * @param text      要截断的原文(null 或空白按空串处理)
+     * @param maxLength 最多保留多少字(小于等于 0 时返回空串)
+     * @return 摘要文本;原文为空时返回空串(不会是 null)
+     */
+    public static String truncate(String text, int maxLength) {
+        if (text == null || text.isBlank() || maxLength <= 0) {
+            return "";
+        }
+        String trimmed = text.strip();
+        if (trimmed.length() <= maxLength) {
+            return trimmed;
+        }
+        if (maxLength == 1) {
+            return ELLIPSIS;
+        }
+        return trimmed.substring(0, maxLength - 1) + ELLIPSIS;
+    }
+}

@@ -6,55 +6,42 @@
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
         <version>4.1.1</version>
-        <relativePath/> <!-- lookup parent from repository -->
+        <relativePath/>
     </parent>
+
     <groupId>com.smartqa</groupId>
-    <artifactId>smartqa-service</artifactId>
+    <artifactId>smartqa-parent</artifactId>
     <version>0.0.1-SNAPSHOT</version>
-    <name>smartqa-service</name>
-    <description>Spring AI 接入 MiniMax 多模型对话的最小 Demo：演示多模型切换 / 别名配置外置 / 流式输出编码规避 / 系统提示词等基础能力</description>
+    <packaging>pom</packaging>
+    <name>smartqa-parent</name>
+    <description>AI 智能客服微服务平台 —— 事件驱动架构(方案 D):8 个服务 + RocketMQ + Nacos</description>
+
+    <modules>
+        <module>smartqa-common</module>
+        <module>smartqa-gateway</module>
+        <module>smartqa-chat</module>
+        <module>smartqa-retrieval</module>
+        <module>smartqa-knowledge</module>
+        <module>smartqa-memory</module>
+        <module>smartqa-catalog</module>
+        <module>smartqa-media</module>
+        <module>smartqa-integration-tests</module>
+    </modules>
 
     <properties>
         <java.version>21</java.version>
-        <!--
-            Spring AI 版本。
-            ⚠️ 别降回 2.0.0:OpenAI 兼容协议(DeepSeek / 百炼 等)的**流式**推理内容,
-               2.0.0 取不到 —— 它的 chunkToChatCompletion 只搬了 delta 的 content/refusal,
-               没搬 delta 的 additionalProperties(流式的 reasoning_content 就在那里),
-               而 getReasoningContent() 读的恰恰是 message 上的 additionalProperties → 恒为空。
-               2.0.1 补上了这行搬运,推理内容才拿得到。
-               ⚠️ 代价:2.0.1 的流式 reasoningContent 是**累积值**(每帧带的是「到目前为止的全文」),
-               不是增量 —— 消费方必须自己做「累积 → 增量」换算,见 StreamChunkExtractor。
-        -->
         <spring-ai.version>2.0.1</spring-ai.version>
-        <!--
-            OpenAPI 文档(springdoc)版本:3.x 才支持 Spring Boot 4(本项目是 Boot 4.1.x,别降级到 2.x)。
-            换 UI 只改 artifactId:scalar → /scalar,webmvc-ui → /swagger-ui.html
-        -->
         <springdoc-openapi.version>3.2.0</springdoc-openapi.version>
-        <!--
-            MyBatis Plus 版本。
-            ⚠️ 必须用 mybatis-plus-spring-boot4-starter(Spring Boot 4 专用),别用 mybatis-plus-boot-starter:
-               后者带的是 mybatis-spring 3.x,和 Boot 4 的 jakarta.* / 自动装配机制不兼容。
-        -->
         <mybatis-plus.version>3.5.16</mybatis-plus.version>
-        <!--
-            p6spy 版本 —— 代理 JDBC 驱动,打印实际执行的 SQL + 耗时(开发/测试环境用)。
-            ⚠️ 有性能开销,生产环境不要开(生产用 application.yml 里的真实 pg 驱动,
-               开发机在 application-local.yml 里切到代理驱动,配置见 resources/spy.properties)。
-        -->
         <p6spy.version>3.9.1</p6spy.version>
-        <!--
-            Guava 版本(Google 的工具库)—— 后续业务开发常用。
-            ⚠️ 必须自己写版本号:Spring Boot 的 BOM 只管 com.github.ben-manes.caffeine:guava,
-               不管 com.google.guava:guava(别被名字骗了,那是两个不同的包)。
-        -->
         <guava.version>33.0.0-jre</guava.version>
-        <!--
-            Hutool 版本 —— 国产工具库(集合/字符串/日期/IO 的封装)。
-            ⚠️ 不在 Spring Boot 的 BOM 里,必须自己写版本号。
-        -->
         <hutool.version>5.8.39</hutool.version>
+        <!-- Spring Cloud 2025.1.x —— 对应 Spring Boot 4.1.x(老版本不兼容 Boot 4) -->
+        <spring-cloud.version>2025.1.5</spring-cloud.version>
+        <!-- Spring Cloud Alibaba 2025.1.0.0 —— Nacos 注册中心 + 配置中心 -->
+        <spring-cloud-alibaba.version>2025.1.0.0</spring-cloud-alibaba.version>
+        <!-- RocketMQ 官方 Java SDK(不用 spring-boot-starter:它还不支持 Boot 4) -->
+        <rocketmq.version>5.3.2</rocketmq.version>
     </properties>
 
     <dependencyManagement>
@@ -73,250 +60,79 @@
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>
+            <dependency>
+                <groupId>org.springframework.cloud</groupId>
+                <artifactId>spring-cloud-dependencies</artifactId>
+                <version>${spring-cloud.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <dependency>
+                <groupId>com.alibaba.cloud</groupId>
+                <artifactId>spring-cloud-alibaba-dependencies</artifactId>
+                <version>${spring-cloud-alibaba.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <!-- 本项目内部模块 -->
+            <dependency>
+                <groupId>com.smartqa</groupId>
+                <artifactId>smartqa-common</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.smartqa</groupId>
+                <artifactId>smartqa-chat</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.smartqa</groupId>
+                <artifactId>smartqa-retrieval</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.smartqa</groupId>
+                <artifactId>smartqa-knowledge</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.smartqa</groupId>
+                <artifactId>smartqa-memory</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.smartqa</groupId>
+                <artifactId>smartqa-catalog</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.smartqa</groupId>
+                <artifactId>smartqa-media</artifactId>
+                <version>${project.version}</version>
+            </dependency>
         </dependencies>
     </dependencyManagement>
 
     <dependencies>
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-webmvc</artifactId>
-            <exclusions>
-                <!--
-                    排除默认的日志实现(Logback + log4j-to-slf4j),改用 Log4j2。
-                    ⚠️ 必须整块排除 spring-boot-starter-logging:只排除 logback-classic 的话,
-                       log4j-to-slf4j 还在,SLF4J 会有两个绑定(logback-classic + log4j-slf4j2-impl),
-                       启动时打 "Multiple logging implementations found" 警告,谁生效还不确定。
-                    ⚠️ 本项目只有 spring-boot-starter-webmvc 会传递引出它(已用 dependency:tree 核过),
-                       其它 starter 都不引 spring-boot-starter,以后新加 starter 要重新核一遍。
-                -->
-                <exclusion>
-                    <groupId>org.springframework.boot</groupId>
-                    <artifactId>spring-boot-starter-logging</artifactId>
-                </exclusion>
-            </exclusions>
-        </dependency>
-
-        <!--
-            Log4j2 日志实现(替代默认的 Logback)—— 配置文件在 resources/log4j2.xml,
-            由 application.yml 的 logging.config 指定。
-            ⚠️ 本项目的异步日志用的是「异步 Appender」(log4j2.xml 里的 <Async>):
-               log4j 2.25.x 的 AsyncAppender 内部走 BlockingQueue,不需要 LMAX Disruptor。
-               哪天改成「全异步日志」(log4j2.component.properties 里配 AsyncLoggerContextSelector),
-               那时才要显式加 com.lmax:disruptor —— 它在 log4j-core 里是 optional,starter 不传递。
-        -->
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-log4j2</artifactId>
-        </dependency>
-
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-webmvc-test</artifactId>
-            <scope>test</scope>
-        </dependency>
-
-        <!-- 多 provider 支持：Anthropic（MiniMax 用） + OpenAI 兼容（DeepSeek / Kimi / 智谱 / Qwen / ...） + Ollama（本地大模型） -->
-        <dependency>
-            <groupId>org.springframework.ai</groupId>
-            <artifactId>spring-ai-starter-model-anthropic</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.springframework.ai</groupId>
-            <artifactId>spring-ai-starter-model-openai</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.springframework.ai</groupId>
-            <artifactId>spring-ai-starter-model-ollama</artifactId>
-        </dependency>
-
-        <!--
-            Markdown 解析器 —— 把 .md 问答文件读成 Document 集合(Spring AI 内置,底层是 commonmark)。
-            ⚠️ 别自己写正则去解析 Markdown:围栏代码块、setext 标题、水平线、列表嵌套这些坑,
-               commonmark 早就踩平了,自己搓一遍只会再写出一堆边界 bug。
-        -->
-        <dependency>
-            <groupId>org.springframework.ai</groupId>
-            <artifactId>spring-ai-markdown-document-reader</artifactId>
-        </dependency>
-
-        <!--
-            PDF 读取 —— 把 .pdf 问答文件读成 Document 集合(底层 Apache PDFBox)。
-            ⚠️ 按页读(一页一个文档块),再交给 Token 切分器拆长页。
-        -->
-        <dependency>
-            <groupId>org.springframework.ai</groupId>
-            <artifactId>spring-ai-pdf-document-reader</artifactId>
-        </dependency>
-
-        <!--
-            Word 等多种格式读取 —— 底层 Apache Tika(它带 tika-parsers-standard-package,
-            所以 .doc/.docx/.ppt/.html 这些格式都能解)。
-            ⚠️ Tika 是「整篇读」:一个文件读出一个文档块,长内容再交给 Token 切分器拆。
-        -->
-        <dependency>
-            <groupId>org.springframework.ai</groupId>
-            <artifactId>spring-ai-tika-document-reader</artifactId>
-        </dependency>
-
-        <!--
-            PGvector 向量库 —— Spring AI 的 VectorStore 实现(检索 / upsert / 距离阈值都由它做)。
-            ⚠️ 自带 pgvector 的 Java 驱动(com.pgvector:pgvector),向量列可以直接按类型绑定,
-               不用再自己拼 "[0.1,0.2,...]" 这种字面量。
-        -->
-        <dependency>
-            <groupId>org.springframework.ai</groupId>
-            <artifactId>spring-ai-starter-vector-store-pgvector</artifactId>
-        </dependency>
-
-        <!--
-            Elasticsearch —— 关键词召回那一路的搜索引擎(向量召回之外的第二路)。
-            ⚠️ 用 starter:它带 spring-boot-elasticsearch(自动装配客户端)+ elasticsearch-java(官方客户端)两个件,
-               但**不会**引 Spring Data Elasticsearch(那套 repository 抽象我们用不上)。
-            ⚠️ 版本由 Spring Boot 的 BOM 统一管(当前 9.4.x),别自己写版本号 ——
-               客户端和服务端的版本要配套,自己钉版本很容易对不上(高版本客户端连低版本服务端会直接拒)。
-            ⚠️ 客户端是**懒连接**的:ES 挂了不会让应用起不来,只是检索时那一路拿不到结果
-               (见 KeywordChunkSearch / EsChunkService 里的降级处理)。
-        -->
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-elasticsearch</artifactId>
-        </dependency>
-
-        <!--
-            MCP Client(走 **stdio 传输**:本地起 node 进程、通过 stdin/stdout 讲 MCP 协议)——
-            用核心 starter 就够了,不需要 webflux 那个(本项目是 servlet 栈)。
-            ⚠️ 客户端在启动期就去连 MCP Server,连不上会**启动失败** —— 用 spring.ai.mcp.client.enabled 控制(默认关)。
-        -->
-        <dependency>
-            <groupId>org.springframework.ai</groupId>
-            <artifactId>spring-ai-starter-mcp-client</artifactId>
-        </dependency>
-
-        <!--
-            Cassandra —— 聊天记忆持久化(替代文件版 FileChatMemoryRepository);
-            starter-data-cassandra 提供 CassandraTemplate / 连接工厂自动装配,spring-ai 的 cassandra 仓库 starter
-            提供 CassandraChatMemoryRepository(自动建 keyspace + 表,重启不丢记忆)。
-        -->
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-data-cassandra</artifactId>
-        </dependency>
-
-        <dependency>
-            <groupId>org.springframework.ai</groupId>
-            <artifactId>spring-ai-starter-model-chat-memory-repository-cassandra</artifactId>
-        </dependency>
-
-        <dependency>
-            <groupId>org.apache.commons</groupId>
-            <artifactId>commons-lang3</artifactId>
-            <version>${commons-lang3.version}</version>
-        </dependency>
-
-        <!--
-            Hutool —— 工具库(集合/字符串/日期/IO/加密等的封装),Java 生态里最常被引用的工具包之一。
-            ⚠️ 用 hutool-all(全量):少写一堆 <exclusions>,本项目是后端服务,体积不敏感。
-            ⚠️ 版本自己写(见上面的 hutool.version):它不在 Spring Boot 的 BOM 里。
-            ⚠️ 和 commons-lang3 / Guava 有功能重叠(比如字符串工具)—— 选 Hutool 是因为它
-               的 API 更贴近中文开发习惯(StrUtil / CollUtil / DateUtil 一套),新代码统一用 Hutool,
-               老代码别为了「统一」去大改,那是净亏。
-        -->
-        <dependency>
-            <groupId>cn.hutool</groupId>
-            <artifactId>hutool-all</artifactId>
-            <version>${hutool.version}</version>
-        </dependency>
-
-        <!--
-            Guava —— Google 的工具库,后续业务开发会经常用到:
-            集合(Lists / Maps / Sets / ImmutableList)、字符串(Splitter / Joiner / CharMatcher)、
-            预条件(Preconditions)、缓存(CacheBuilder)等。
-            ⚠️ -jre 后缀是「普通 JVM 版」(区别于 -android 版,后者功能阉割过)。
-        -->
-        <dependency>
-            <groupId>com.google.guava</groupId>
-            <artifactId>guava</artifactId>
-            <version>${guava.version}</version>
-        </dependency>
-
-        <!-- 参数校验(Bean Validation)—— @NotBlank / @Size 要它才生效;Boot 4 里模块叫 spring-boot-validation -->
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-validation</artifactId>
-        </dependency>
-
-        <!--
-            MyBatis Plus(Spring Boot 4 专用 starter)—— 持久层框架,操作 PostgreSQL。
-            starter 自带 mybatis-spring 4.0.0 + spring-boot-starter-jdbc(HikariCP 连接池)。
-            ⚠️ 别换成 mybatis-plus-boot-starter(那是 Boot 2/3 用的,带 mybatis-spring 3.x)。
-        -->
-        <dependency>
-            <groupId>com.baomidou</groupId>
-            <artifactId>mybatis-plus-spring-boot4-starter</artifactId>
-        </dependency>
-
-        <!-- PostgreSQL 驱动(版本由 Spring Boot 的依赖管理统一给,别自己写版本号) -->
-        <dependency>
-            <groupId>org.postgresql</groupId>
-            <artifactId>postgresql</artifactId>
-            <scope>runtime</scope>
-        </dependency>
-
-        <!--
-            p6spy —— 代理 JDBC 驱动,把「实际执行的 SQL + 耗时」打到控制台,方便排查慢 SQL。
-            ⚠️ runtime 作用域:Java 代码不引用它,只在运行时被 driver-class-name 加载。
-            ⚠️ 开发/测试环境用(com.p6spy.engine.spy.P6SpyDriver + jdbc:p6spy: 前缀),
-            生产环境用真实的 org.postgresql.Driver —— p6spy 每次查询都有额外开销。
-        -->
-        <dependency>
-            <groupId>p6spy</groupId>
-            <artifactId>p6spy</artifactId>
-            <version>${p6spy.version}</version>
-            <scope>runtime</scope>
-        </dependency>
-
-        <!-- Lombok:省掉 getter/setter 等样板代码 -->
+        <!-- Lombok —— 所有模块都要 -->
         <dependency>
             <groupId>org.projectlombok</groupId>
             <artifactId>lombok</artifactId>
-            <version>${lombok.version}</version>
-        </dependency>
-
-        <!--
-            接口文档:自动生成 OpenAPI 3 spec + Scalar UI(UI /scalar,spec /v3/api-docs,Apifox/Postman/前端代码生成都吃这个)。
-            只在 webmvc(servlet)栈上生效 —— 本项目是 spring-boot-starter-webmvc,别用 webflux 那个。
-        -->
-        <dependency>
-            <groupId>org.springdoc</groupId>
-            <artifactId>springdoc-openapi-starter-webmvc-scalar</artifactId>
-            <version>${springdoc-openapi.version}</version>
-        </dependency>
-
-        <!--
-            AOP 切面 —— 给接口打出入参日志 + 耗时(ApiOperationLog 注解 + ApiOperationLogAspect)。
-            ⚠️ 只给「入参/出参都很小」的接口加注解:聊天接口的正文可能有几万字,
-            打出来能把日志刷爆(切面里做了截断,但正文本身仍会占内存)。
-        -->
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-aspectj</artifactId>
+            <optional>true</optional>
         </dependency>
     </dependencies>
 
     <build>
+        <pluginManagement>
+            <plugins>
+                <plugin>
+                    <groupId>org.springframework.boot</groupId>
+                    <artifactId>spring-boot-maven-plugin</artifactId>
+                </plugin>
+            </plugins>
+        </pluginManagement>
         <plugins>
-            <plugin>
-                <groupId>org.springframework.boot</groupId>
-                <artifactId>spring-boot-maven-plugin</artifactId>
-            </plugin>
-            <!--
-                ⚠️ **把 application-local.yml 排除出 jar**。
-                它是本机覆盖(地址 / 密钥),虽然 .gitignore 让它不进版本库,
-                但它就在 src/main/resources 下 —— maven-resources-plugin 会照样把它复制进
-                target/classes,jar 里就带着密钥了(谁拿到 jar 谁就能用你的余额)。
-                排除后:开发机照样能用(target/classes 里有),jar 里干干净净。
-                ⚠️ 只排除 jar、不排除 resources:IDEA 用 target/classes 跑,不受影响。
-            -->
+            <!-- ⚠️ 把 application-local.yml 排除出 jar:它在本机覆盖里带着地址与密钥 -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-jar-plugin</artifactId>
@@ -329,18 +145,14 @@
         </plugins>
     </build>
 
-    <!-- 添加华为云、阿里云 maven 中央仓库，提升 Jar 包下载速度 -->
     <repositories>
         <repository>
             <id>huaweicloud</id>
-            <name>huawei</name>
             <url>https://mirrors.huaweicloud.com/repository/maven/</url>
         </repository>
         <repository>
             <id>aliyunmaven</id>
-            <name>aliyun</name>
             <url>https://maven.aliyun.com/repository/public</url>
         </repository>
     </repositories>
-
 </project>

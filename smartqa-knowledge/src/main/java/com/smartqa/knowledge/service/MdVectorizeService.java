@@ -1,0 +1,362 @@
+package com.smartqa.knowledge.service;
+
+import com.smartqa.common.api.ProjectionRequest;
+import com.smartqa.common.client.RetrievalClient;
+import com.smartqa.common.config.CustomerServiceProperties;
+import com.smartqa.common.support.KnowledgeMetadata;
+import com.smartqa.knowledge.domain.dos.AiCustomerServiceMdStorageDO;
+import com.smartqa.knowledge.domain.mapper.AiCustomerServiceMdStorageMapper;
+import com.smartqa.knowledge.enums.AiCustomerServiceMdStatusEnum;
+import com.smartqa.knowledge.support.KnowledgeDocumentReader;
+import com.smartqa.knowledge.support.MarkdownChunker;
+import com.smartqa.knowledge.support.MarkdownFileStore;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.ai.document.Document;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Service;
+
+/**
+ * 问答文件的<b>异步切分 + 向量化</b>。
+ *
+ * <p>上传接口只落库、状态记「待处理」,真正的切分和向量化在这儿做 ——
+ * 向量化要调 embedding 接口(按量计费、耗时秒级),放在同步请求里 HTTP 早超时了。
+ *
+ * <p>处理链路:领任务(待处理 → 向量化中)→ 读文件 → 解析 → 切块 → 写向量 → 标记完成
+ * (回写 chunk_count / vector_count);任何一步失败都标记「失败」并记下原因。
+ *
+ * <p>⚠️ <b>支持的格式不止 Markdown</b>:Markdown / PDF / Word / TXT 都走这一条链路 ——
+ * 按扩展名选 Reader,切块策略各格式共用同一套
+ * (见 {@link KnowledgeDocumentReader}、{@link MarkdownChunker})。
+ *
+ * <p>⚠️ <b>状态流转不能跳</b>:「待处理(0)」→「向量化中(1)」→「已完成(2)/失败(3)」。
+ * 中间那一步「向量化中」是<b>防重复消费</b>用的:多实例部署时,
+ * 两个实例的轮询线程可能同时看到同一条「待处理」的任务。
+ */
+@Service
+@Slf4j
+public class MdVectorizeService {
+
+    private final AiCustomerServiceMdStorageMapper mdMapper;
+
+    private final MarkdownFileStore fileStore;
+
+    private final KnowledgeDocumentReader reader;
+
+    private final MarkdownChunker chunker;
+
+    /** 检索客户端 —— 向量表和 ES 索引只能由 retrieval 服务写 */
+    private final RetrievalClient retrievalClient;
+
+    /** 用的 embedding 模型名 */
+    private final String embeddingModel;
+
+    private final CustomerServiceProperties.Vectorize config;
+
+    public MdVectorizeService(AiCustomerServiceMdStorageMapper mdMapper,
+                              MarkdownFileStore fileStore,
+                              KnowledgeDocumentReader reader,
+                              MarkdownChunker chunker,
+                              RetrievalClient retrievalClient,
+                              CustomerServiceProperties properties) {
+        this.mdMapper = mdMapper;
+        this.fileStore = fileStore;
+        this.reader = reader;
+        this.chunker = chunker;
+        this.retrievalClient = retrievalClient;
+        this.config = properties.getVectorize();
+        this.embeddingModel = properties.getEmbedding().getModel();
+    }
+
+    /**
+     * 把「卡住」的任务放回待处理 —— 回收了多少个。
+     *
+     * @param staleSeconds 卡住多久算超时(秒)
+     */
+    public int resetStaleTasks(long staleSeconds) {
+        return mdMapper.resetStaleTasks(
+                AiCustomerServiceMdStorageMapper.STATUS_PENDING,
+                AiCustomerServiceMdStorageMapper.STATUS_VECTORIZING,
+                staleSeconds);
+    }
+
+    /**
+     * 启动时把「卡住」的任务放回待处理。
+     *
+     * <p>⚠️ <b>为什么启动时要做</b>:进程在「向量化中」那一步被杀掉(发版、重启、OOM),
+     * 那一行会永远卡在「向量化中」—— 轮询只挑「待处理」的,谁也不会再碰它,
+     * 文件永远进不了检索,前端只看到一句「向量化中」。
+     *
+     * <p>⚠️ <b>只回收「卡够久」的</b>(默认 5 分钟):别的实例可能正在正常处理一个大文件,
+     * 一启动就把它的任务抢走,等于同一份文件被向量化两遍 —— embedding 接口白花钱,
+     * 向量表里还会多出一份重复的向量。
+     */
+    @EventListener(ApplicationReadyEvent.class)
+    public void recoverStaleTasks() {
+        resetStaleQuietly();
+    }
+
+    /**
+     * 回收卡住的任务 —— 失败只记 WARN,不挡主流程。
+     */
+    private void resetStaleQuietly() {
+        try {
+            int reset = resetStaleTasks(config.getStaleTaskSeconds());
+            if (reset > 0) {
+                log.warn("[vectorize] 把 {} 个卡住的任务放回待处理(超过 {} 秒还在「向量化中」)",
+                        reset, config.getStaleTaskSeconds());
+            }
+        } catch (RuntimeException e) {
+            // ⚠️ 回收失败不该挡住主流程:最坏是那些任务继续卡着,不影响别的功能
+            log.warn("[vectorize] 回收卡住的任务失败:{}", e.getMessage());
+        }
+    }
+
+    /**
+     * 轮询:领取待处理的文件并向量化。
+     *
+     * <p>⚠️ <b>固定间隔轮询而不是「上传完立刻触发」</b>:前者天然支持多实例
+     * (每个实例都能领任务),服务重启后不用管「上次处理到哪了」——
+     * 库里还停在「待处理」的文件,下一轮自然会被领走。
+     *
+     * <p>⚠️ <b>{@code fixedDelay} 不是 fixedRate</b>:fixedRate 是「上次没跑完就开始下一次」,
+     * 上游慢的时候会堆任务;fixedDelay 是「跑完再等这么久」。
+     *
+     * <p>⚠️ <b>轮询是「事件」的兜底,不是并列的第二条路</b>:上传成功后事件会立刻触发一次向量化
+     * (见 {@link #vectorizeById}),把「等下一轮轮询」的十几秒压到几乎为零。
+     * 但事件会丢(进程正好在那个瞬间重启、线程池满了被拒),所以轮询必须一直在。
+     */
+    @Scheduled(fixedDelayString = "${app.customer-service.vectorize.poll-interval-ms:15000}",
+            initialDelayString = "${app.customer-service.vectorize.poll-interval-ms:15000}")
+    public void poll() {
+        if (!config.isEnabled()) {
+            return;
+        }
+        // ⚠️ 先回收「卡住」的任务,再领新的:
+        //    每轮都回收一次(而不是只在启动时),才兜得住「进程活着、但某个任务卡死了」的情况
+        //    (比如 embedding 接口挂在那儿不返回)。处理中的文件每批会碰一下心跳(见 touch),
+        //    update_time 一直是新的,不会被误当成卡死。
+        resetStaleQuietly();
+        List<Long> ids = claimTasks(config.getTaskBatchSize());
+        if (ids.isEmpty()) {
+            return;
+        }
+        for (Long id : ids) {
+            processClaimed(id);
+        }
+    }
+
+    /**
+     * 事件路径:领下<b>指定这一条</b>并处理。
+     *
+     * <p>⚠️ <b>「领」这一步不能省</b>:轮询线程和事件线程可能同时看中同一个文件
+     * (轮询每 15 秒领一批「待处理」的,事件是上传完立刻来的)。谁先改掉状态谁处理,
+     * 另一个拿到 0 行直接跳过 —— 这样同一份文件只会被向量化一次。
+     */
+    public void vectorizeById(long mdStorageId) {
+        if (!config.isEnabled()) {
+            return;
+        }
+        int claimed = mdMapper.claimOne(mdStorageId,
+                AiCustomerServiceMdStorageMapper.STATUS_PENDING,
+                AiCustomerServiceMdStorageMapper.STATUS_VECTORIZING);
+        if (claimed == 0) {
+            log.info("[vectorize] 文件 {} 没领到(状态不是「待处理」,多半已经被轮询线程领走了)", mdStorageId);
+            return;
+        }
+        processClaimed(mdStorageId);
+    }
+
+    /**
+     * 处理一条<b>已经领到手</b>的任务:切分 → 向量化 → 写向量 → 标记完成。
+     *
+     * <p>⚠️ <b>失败在这里被吃掉</b>(记日志 + 标记「失败」),不往外抛:
+     * 两条调用路径(轮询线程 / 事件线程)都不该被一个文件的失败打断 ——
+     * 轮询要接着处理下一个文件,事件线程更不能把异常抛回 HTTP 请求。
+     */
+    private void processClaimed(long mdStorageId) {
+        try {
+            vectorize(mdStorageId);
+        } catch (Exception e) {
+            // ⚠️ 一个文件失败不能拖垮整轮 —— 记失败状态,继续处理下一个
+            log.error("[vectorize] 文件 {} 处理失败", mdStorageId, e);
+            markFailed(mdStorageId, e.getMessage());
+        }
+    }
+
+    /**
+     * 领取待处理的任务 —— 「待处理」改成「向量化中」。
+     *
+     * <p>⚠️ <b>不用开事务</b>:领取是<b>一条 SQL</b>(CTE 里 UPDATE ... RETURNING),
+     * 「挑任务 + 改状态 + 拿 ID」天然原子。开了事务反而没用 ——
+     * {@code @Transactional} 走代理才生效,这里是自己调自己(不走代理),注解是空转的。
+     *
+     * @param limit 最多领几个
+     * @return 领到的文件 ID
+     */
+    public List<Long> claimTasks(int limit) {
+        return mdMapper.claimPending(
+                AiCustomerServiceMdStorageMapper.STATUS_PENDING,
+                AiCustomerServiceMdStorageMapper.STATUS_VECTORIZING,
+                limit);
+    }
+
+    /**
+     * 处理一个文件:读文件 → 解析 → 切块 → 写向量 → 标记完成。
+     *
+     * @param mdStorageId 文件 ID
+     */
+    public void vectorize(long mdStorageId) {
+        AiCustomerServiceMdStorageDO record = mdMapper.selectById(mdStorageId);
+        if (record == null) {
+            return;
+        }
+        // ⚠️ 已经被别人领走了(状态不是「向量化中」)就跳过 —— 多实例下防重复处理
+        if (!Integer.valueOf(AiCustomerServiceMdStatusEnum.VECTORIZING.getCode()).equals(record.getStatus())) {
+            log.info("[vectorize] 文件 {} 状态是 {},不是「向量化中」,跳过", mdStorageId, record.getStatus());
+            return;
+        }
+
+        // ── 1. 读文件 ───────────────────────────────────────────
+        //    ⚠️ **按扩展名选 Reader**(Markdown / PDF / Word / TXT):
+        //    PDF 按页读、Word 和 txt 整篇读,读出来的都是「文档块」,
+        //    超长的再交给下面的切块器按 token 拆。
+        List<Document> sections = readDocuments(record);
+
+        // ── 2. 切块 ──────────────────────────────────────────────
+        //    ⚠️ 切块策略(面包屑 / 拆长节 / 重叠)在 MarkdownChunker 里,
+        //    各格式共用同一套:Markdown 靠标题分节,PDF 靠分页,Word/txt 整篇再按 token 拆。
+        List<MarkdownChunker.Chunk> chunks = chunker.chunk(sections);
+        if (chunks.isEmpty()) {
+            // 空文件 / 全是空白 → 没东西可向量化,直接算完成(不是失败)
+            // ⚠️ 顺带把旧投影清掉:文件的内容是不可改的,正常走不到这里;
+            //    但「清掉旧投影」这条不变式得无条件成立 —— 否则索引里会留着一份
+            //    「文件里已经没有的内容」,照样被检索到、照样被当成引用出处给用户看。
+            //    清的动作交给 retrieval(向量表 + ES + 读模型三样一起清)。
+            retrievalClient.deleteProjection(mdStorageId);
+            mdMapper.markCompleted(mdStorageId, AiCustomerServiceMdStorageMapper.STATUS_COMPLETED, 0, 0,
+                    embeddingModel);
+            log.info("[vectorize] 文件 {} 没有内容,直接标记完成", mdStorageId);
+            return;
+        }
+        log.info("[vectorize] 文件 {} 解析出 {} 个文档块,切成 {} 块", mdStorageId, sections.size(), chunks.size());
+
+        // ── 3. 写向量(分批:一批 = 一次上游 embedding 请求)────────
+        //    ⚠️ 处理这几十秒里,文件可能已经被删了 —— 那就别再往向量表里塞它
+        if (!mdMapper.existsById(mdStorageId)) {
+            log.info("[vectorize] 文件 {} 在处理期间被删了,放弃写入向量", mdStorageId);
+            return;
+        }
+
+        // ⚠️ ⚠️ **「先删旧、再写新」这条不变式现在由 retrieval 保证**
+        //    (见 ProjectionService#upsert:先按 mdStorageId 删旧向量,再写新的)。
+        //    为什么不能省:块的文档 ID 是确定性的(文件 ID + 块序号 算出来的 UUID),
+        //    向量库按主键 upsert —— 新块会覆盖同序号的旧块,
+        //    **但旧块比新块多出来的那几条会永远留在向量表里**。
+        //    什么时候会多出来?改了切分参数(chunk-tokens / 重叠 / 切分开关)之后重新向量化:
+        //    老切法切出 23 块、新切法只切出 20 块 —— 第 21~23 块是老内容,
+        //    照样被检索到、照样被当成引用出处给用户看。
+        //
+        //    ⚠️ 先删后写中间有个「这个文件一条向量都没有」的窗口 ——
+        //    但检索侧的读模型只放「已完成」的文件,
+        //    这会儿文件的状态是「向量化中」→ 窗口里它压根不会被检索到。
+        //    万一进程正好死在这个窗口里:这一行卡在「向量化中」,
+        //    启动时的回收逻辑会把它放回「待处理」重跑一遍(见 recoverStaleTasks),自愈。
+
+        // ── 3. 交给 retrieval 写投影(向量表 + ES + 读模型)──────
+        //    ⚠️ 这里只负责「切块」,不碰任何索引 —— 索引的唯一写者是 retrieval。
+        List<ProjectionRequest.ChunkPayload> payloads = new ArrayList<>(chunks.size());
+        for (MarkdownChunker.Chunk chunk : chunks) {
+            payloads.add(new ProjectionRequest.ChunkPayload(
+                    chunk.index(), chunk.content(), fileMetadata(record)));
+        }
+        ProjectionRequest request = new ProjectionRequest(
+                record.getId(), record.getKbId(), record.getOriginalFileName(),
+                embeddingModel, payloads);
+        retrievalClient.upsertProjection(request);
+        int written = chunks.size();
+        // 续命:告诉回收逻辑「我还活着」(见 touch 的注释)
+        mdMapper.touch(mdStorageId, AiCustomerServiceMdStorageMapper.STATUS_VECTORIZING);
+
+        // ── 4. 标记完成 ─────────────────────────────────────────
+        mdMapper.markCompleted(mdStorageId, AiCustomerServiceMdStorageMapper.STATUS_COMPLETED,
+                chunks.size(), written, embeddingModel);
+        log.info("[vectorize] 文件 {} 向量化完成:{} 块 / {} 向量,model={}",
+                mdStorageId, chunks.size(), written, embeddingModel);
+    }
+
+
+
+    /**
+     * 读文件 → 解析成文档块。
+     *
+     * <p>⚠️ <b>按扩展名选 Reader</b>:Markdown 解析成小节、PDF 按页、Word 和 txt 整篇。
+     * 格式认不出来(库里存了个奇怪的文件名)直接抛业务异常 —— 这条链路是
+     * 「上传时校验过格式」的异步线程,理论上不该走到这一步。
+     *
+     * @param record 文件记录
+     * @return 文档块集合
+     */
+    private List<Document> readDocuments(AiCustomerServiceMdStorageDO record) {
+        Path path = fileStore.resolve(record.getFilePath());
+        if (!Files.isRegularFile(path)) {
+            throw new IllegalStateException("文件不存在:" + record.getFilePath());
+        }
+        try {
+            return reader.read(path, record.getOriginalFileName(), fileMetadata(record));
+        } catch (IOException e) {
+            throw new IllegalStateException("读文件失败:" + record.getFilePath(), e);
+        }
+    }
+
+    /**
+     * 附加到每个小节上的元数据 —— 文件 ID、原始文件名这些。
+     *
+     * <p>⚠️ <b>不放 null 值</b>:Spring AI 的 {@code Document} 不接受 null 的元数据值
+     * (会直接抛 {@code metadata value cannot be null})。
+     *
+     * <p>⚠️ <b>知识库 ID 是「多知识库隔离」的命根子</b>:向量检索按它过滤
+     * ({@code eq(kbId, N)},见 {@code RagService#kbFilter}),ES 那一路也靠它
+     * (见 {@code EsChunkServiceImpl})。所以它必须和文件表的 {@code kb_id} 列一致。
+     * <p>文件没归到任何知识库时(<b>老数据</b>才有这种情况,新上传的都会落到默认知识库),
+     * 这里就<b>不放这个键</b> —— 少了它,按任何知识库过滤都匹配不上(正好是「不归任何库」的语义)。
+     * <p>💡 文档 ID 是确定性的({@code md:{文件ID}:{块号}}):文件改了归属重新向量化,
+     * 写的是<b>同一行</b>(覆盖),元数据跟着一起更新 —— 不会出现「归属改了、向量里的归属还是旧的」。
+     */
+    private static Map<String, Object> fileMetadata(AiCustomerServiceMdStorageDO record) {
+        Map<String, Object> metadata = new HashMap<>();
+        metadata.put(KnowledgeMetadata.MD_STORAGE_ID, record.getId());
+        metadata.put(KnowledgeMetadata.ORIGINAL_FILE_NAME, record.getOriginalFileName());
+        if (record.getKbId() != null) {
+            metadata.put(KnowledgeMetadata.KB_ID, record.getKbId());
+        }
+        return metadata;
+    }
+
+
+
+    /**
+     * 标记失败 —— 记下原因,运营在前端能看到「为什么没成功」。
+     *
+     * @param mdStorageId 文件 ID
+     * @param reason      失败原因(太长会被截到列宽以内)
+     */
+    public void markFailed(long mdStorageId, String reason) {
+        String message = (reason == null) ? "未知错误" : reason;
+        if (message.length() > 500) {
+            // error_msg 是 varchar(500),超了插入会报错,那就连失败状态都记不下来了
+            message = message.substring(0, 500);
+        }
+        mdMapper.markFailed(mdStorageId, AiCustomerServiceMdStorageMapper.STATUS_FAILED, message);
+    }
+}

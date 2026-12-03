@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.smartqa</groupId>
+        <artifactId>smartqa-parent</artifactId>
+        <version>0.0.1-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>smartqa-integration-tests</artifactId>
+    <name>smartqa-integration-tests</name>
+    <description>跨服务的集成测试 —— 放在独立模块,是因为它要同时看到各个服务的 Mapper,
+        而服务之间不能互相依赖(那会形成 Maven 循环依赖)。</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>com.smartqa</groupId>
+            <artifactId>smartqa-common</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.smartqa</groupId>
+            <artifactId>smartqa-catalog</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.smartqa</groupId>
+            <artifactId>smartqa-knowledge</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.smartqa</groupId>
+            <artifactId>smartqa-memory</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.smartqa</groupId>
+            <artifactId>smartqa-retrieval</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.smartqa</groupId>
+            <artifactId>smartqa-chat</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.smartqa</groupId>
+            <artifactId>smartqa-common</artifactId>
+            <version>${project.version}</version>
+            <type>test-jar</type>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-webmvc-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+</project>
