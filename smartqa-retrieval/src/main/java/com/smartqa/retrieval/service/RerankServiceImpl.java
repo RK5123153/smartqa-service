@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.ObjectWriter;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import com.smartqa.common.config.CustomerServiceProperties;
+import com.smartqa.common.client.RateLimiter;
 import com.smartqa.common.support.JsonSupport;
 import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
@@ -74,7 +75,19 @@ public class RerankServiceImpl implements RerankService {
      */
     private final Cache<String, List<Scored>> cache;
 
-    public RerankServiceImpl(CustomerServiceProperties properties) {
+    /**
+     * 限流器 —— 保护百炼账号(重排每次约 850 token,比嵌入贵得多)。
+     */
+    private final RateLimiter rateLimiter;
+
+    /** 每秒放行几个重排请求 */
+    private final int ratePerSecond;
+
+    public RerankServiceImpl(CustomerServiceProperties properties, RateLimiter rateLimiter,
+                              @org.springframework.beans.factory.annotation.Value(
+                                      "${app.customer-service.rerank.rate-per-second:3}") int ratePerSecond) {
+        this.rateLimiter = rateLimiter;
+        this.ratePerSecond = Math.max(1, ratePerSecond);
         this.config = properties.getRerank();
         // ⚠️ 借用方向只有这一个:重排没配 key 就借向量的(反过来绝不成立)
         this.apiKey = firstNonBlank(config.getApiKey(), properties.getEmbedding().getApiKey());
@@ -165,6 +178,11 @@ public class RerankServiceImpl implements RerankService {
 
         String raw;
         try {
+            // ⚠️ 先过限流:重排是每次约 850 token 的外部调用,不打上限的话
+            //    多个用户同时提问就把厂商配额打满了
+            if (!rateLimiter.acquire("smartqa:rate:rerank", ratePerSecond, ratePerSecond, 2000)) {
+                throw new IllegalStateException("重排接口限流:等了 2 秒还没拿到令牌");
+            }
             String payload = WRITER.writeValueAsString(body);
             raw = restClient.post()
                     .uri(config.getApiUrl())

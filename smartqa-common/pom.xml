@@ -44,6 +44,17 @@
             <groupId>io.micrometer</groupId>
             <artifactId>micrometer-tracing-bridge-brave</artifactId>
         </dependency>
+        <!--
+            ⚠️ **Spring Boot 4 把 tracing 的自动配置拆成了独立 artifact**:
+            没有它,`micrometer-tracing-bridge-brave` 只是一堆类,没人给它们装配 ——
+            表现是「应用启动一切正常,但 Zipkin 里一个服务都没有」。
+            (Boot 3 里这些自动配置在 spring-boot-actuator-autoconfigure 里,
+             Boot 4 挪到了这个新 artifact。)
+        -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-micrometer-tracing</artifactId>
+        </dependency>
         <dependency>
             <groupId>io.zipkin.reporter2</groupId>
             <artifactId>zipkin-reporter-brave</artifactId>

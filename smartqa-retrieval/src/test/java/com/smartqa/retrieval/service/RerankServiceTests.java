@@ -115,7 +115,7 @@ class RerankServiceTests {
     void disabledKeepsOrderAndSkipsCall() {
         CustomerServiceProperties properties = properties();
         properties.getRerank().setEnabled(false);
-        RerankServiceImpl service = new RerankServiceImpl(properties);
+        RerankServiceImpl service = new RerankServiceImpl(properties, com.smartqa.common.client.RateLimiter.ALLOW_ALL, 3);
 
         List<Document> result = service.rerank("加入星球", candidates());
 
@@ -128,7 +128,7 @@ class RerankServiceTests {
     @DisplayName("重排 → 按分数重排,并把分数写进元数据")
     void rerankReordersByScore() {
         respondOrder(2, 0, 1);
-        RerankServiceImpl service = new RerankServiceImpl(properties());
+        RerankServiceImpl service = new RerankServiceImpl(properties(), com.smartqa.common.client.RateLimiter.ALLOW_ALL, 3);
 
         List<Document> result = service.rerank("加入星球", candidates());
 
@@ -144,7 +144,7 @@ class RerankServiceTests {
     @DisplayName("请求体里的中文要转义成 \\uXXXX(百炼网关拒收裸 UTF-8)")
     void chineseIsEscapedInRequestBody() {
         respondOrder(0, 1, 2);
-        RerankServiceImpl service = new RerankServiceImpl(properties());
+        RerankServiceImpl service = new RerankServiceImpl(properties(), com.smartqa.common.client.RateLimiter.ALLOW_ALL, 3);
 
         service.rerank("加入星球能享受哪些服务", candidates());
 
@@ -160,7 +160,7 @@ class RerankServiceTests {
     @Test
     @DisplayName("候选只有一条 → 不调接口(排了也是它自己第一)")
     void singleCandidateSkipsCall() {
-        RerankServiceImpl service = new RerankServiceImpl(properties());
+        RerankServiceImpl service = new RerankServiceImpl(properties(), com.smartqa.common.client.RateLimiter.ALLOW_ALL, 3);
 
         List<Document> result = service.rerank("加入星球", List.of(document("d1", "只有一条")));
 
@@ -173,7 +173,7 @@ class RerankServiceTests {
     void serverErrorFallsBackToOriginalOrder() {
         responseCode = 500;
         responseBody = "{\"code\":\"InternalError\",\"message\":\"boom\"}";
-        RerankServiceImpl service = new RerankServiceImpl(properties());
+        RerankServiceImpl service = new RerankServiceImpl(properties(), com.smartqa.common.client.RateLimiter.ALLOW_ALL, 3);
 
         List<Document> result = service.rerank("加入星球", candidates());
 
@@ -185,7 +185,7 @@ class RerankServiceTests {
     @DisplayName("接口返回的下标越界 → 那条丢掉,其余照常")
     void outOfRangeIndexIsDropped() {
         respondOrder(5, 1);
-        RerankServiceImpl service = new RerankServiceImpl(properties());
+        RerankServiceImpl service = new RerankServiceImpl(properties(), com.smartqa.common.client.RateLimiter.ALLOW_ALL, 3);
 
         List<Document> result = service.rerank("加入星球", candidates());
 
@@ -197,7 +197,7 @@ class RerankServiceTests {
     @DisplayName("同样的问题 + 同样的候选 → 命中缓存,不再调接口(省钱)")
     void cacheAvoidsSecondCall() {
         respondOrder(2, 0, 1);
-        RerankServiceImpl service = new RerankServiceImpl(properties());
+        RerankServiceImpl service = new RerankServiceImpl(properties(), com.smartqa.common.client.RateLimiter.ALLOW_ALL, 3);
 
         List<Document> first = service.rerank("加入星球", candidates());
         List<Document> second = service.rerank("加入星球", candidates());
@@ -211,7 +211,7 @@ class RerankServiceTests {
     @DisplayName("换了问题 → 缓存不命中(重新调一次)")
     void differentQuestionMissesCache() {
         respondOrder(2, 0, 1);
-        RerankServiceImpl service = new RerankServiceImpl(properties());
+        RerankServiceImpl service = new RerankServiceImpl(properties(), com.smartqa.common.client.RateLimiter.ALLOW_ALL, 3);
 
         service.rerank("加入星球", candidates());
         service.rerank("星球多少钱", candidates());
@@ -225,7 +225,7 @@ class RerankServiceTests {
         respondOrder(0, 1, 2);
         CustomerServiceProperties properties = properties();
         properties.getRerank().setCandidateLimit(3);
-        RerankServiceImpl service = new RerankServiceImpl(properties);
+        RerankServiceImpl service = new RerankServiceImpl(properties, com.smartqa.common.client.RateLimiter.ALLOW_ALL, 3);
 
         List<Document> many = new ArrayList<>();
         for (int i = 1; i <= 6; i++) {
@@ -247,7 +247,7 @@ class RerankServiceTests {
         respondOrder(0, 1);
         CustomerServiceProperties properties = properties();
         properties.getRerank().setMaxDocChars(20);
-        RerankServiceImpl service = new RerankServiceImpl(properties);
+        RerankServiceImpl service = new RerankServiceImpl(properties, com.smartqa.common.client.RateLimiter.ALLOW_ALL, 3);
 
         // ⚠️ 至少两块:只有一块的时候根本不会调接口(排了也是它自己第一)
         service.rerank("加入星球", List.of(
@@ -265,7 +265,7 @@ class RerankServiceTests {
     void missingKeySkipsCall() {
         CustomerServiceProperties properties = properties();
         properties.getRerank().setApiKey("");
-        RerankServiceImpl service = new RerankServiceImpl(properties);
+        RerankServiceImpl service = new RerankServiceImpl(properties, com.smartqa.common.client.RateLimiter.ALLOW_ALL, 3);
 
         List<Document> result = service.rerank("加入星球", candidates());
 

@@ -2,6 +2,7 @@ package com.smartqa.retrieval.support;
 
 import com.smartqa.common.config.CustomerServiceProperties;
 import com.smartqa.common.config.ModelCatalogProperties;
+import com.smartqa.common.client.RateLimiter;
 import com.smartqa.common.support.MaxItemsBatchingStrategy;
 import java.util.ArrayList;
 import java.util.List;
@@ -65,7 +66,29 @@ public class OpenAiCompatibleEmbeddingClient implements EmbeddingClient {
 
     private final CustomerServiceProperties.Embedding props;
 
-    public OpenAiCompatibleEmbeddingClient(CustomerServiceProperties properties, ModelCatalogProperties catalog) {
+    /**
+     * 限流器 —— 保护百炼账号。
+     *
+     * <p>⚠️ <b>为什么需要</b>:向量化 worker 有 20 个消费线程,它们会同时调嵌入接口。
+     * 20 个并发请求打过去,轻则被厂商限流(报错),重则把账号打到欠费。
+     */
+    private final RateLimiter rateLimiter;
+
+    /** 每秒放行几个嵌入请求 */
+    private final int ratePerSecond;
+
+    /** 桶容量(允许的突发量) */
+    private final int burstCapacity;
+
+    public OpenAiCompatibleEmbeddingClient(CustomerServiceProperties properties, ModelCatalogProperties catalog,
+                                          RateLimiter rateLimiter,
+                                          @org.springframework.beans.factory.annotation.Value(
+                                                  "${app.customer-service.embedding.rate-per-second:5}") int ratePerSecond,
+                                          @org.springframework.beans.factory.annotation.Value(
+                                                  "${app.customer-service.embedding.burst-capacity:10}") int burstCapacity) {
+        this.rateLimiter = rateLimiter;
+        this.ratePerSecond = Math.max(1, ratePerSecond);
+        this.burstCapacity = Math.max(1, burstCapacity);
         this.props = properties.getEmbedding();
         // ⚠️ 没单独配 embedding 的 key → 借 app.models.<provider>.api-key。
         //    (注意方向:是「embedding 没配就借 chat 的」,反过来绝不成立 ——
@@ -112,6 +135,10 @@ public class OpenAiCompatibleEmbeddingClient implements EmbeddingClient {
         List<Document> documents = new ArrayList<>(texts.size());
         for (String text : texts) {
             documents.add(new Document((text == null) ? "" : text));
+        }
+        // ⚠️ 先过限流:worker 有 20 个消费线程,不加限制就是 20 个并发请求打厂商
+        if (!rateLimiter.acquire("smartqa:rate:embedding", ratePerSecond, burstCapacity, 3000)) {
+            throw new EmbeddingException("嵌入接口限流:等了 3 秒还没拿到令牌,放弃这一批");
         }
         // ⚠️ 走带 BatchingStrategy 的重载:框架默认实现是一个请求发全部,会撞厂商的条数上限
         List<float[]> vectors = model.embed(documents, options, batchingStrategy);

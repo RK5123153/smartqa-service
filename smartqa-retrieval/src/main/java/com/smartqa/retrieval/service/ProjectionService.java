@@ -137,7 +137,11 @@ public class ProjectionService {
         try {
             esChunkService.deleteByFileId(mdStorageId);
         } catch (Exception e) {
-            log.warn("[projection] 删 ES 失败,fileId={}: {}", mdStorageId, e.getMessage());
+            // ⚠️ 这里也要抛出去:文件已经在 knowledge 那边删了,ES 里却还留着它的块 ——
+            //    检索时 ES 那一路照样能搜到「已经不存在的文件」的内容。
+            //    抛出去 → 上游 MQ 重试 → 整个删除重来一遍(删除是幂等的)。
+            log.warn("[projection] 删 ES 失败,抛出去让上游重试,fileId={}", mdStorageId, e.getMessage());
+            throw new IllegalStateException("删 ES 失败,fileId=" + mdStorageId, e);
         }
         kgDocumentMapper.markDeleted(mdStorageId);
         log.info("[projection] 文件 {} 的投影已删除", mdStorageId);
@@ -145,15 +149,24 @@ public class ProjectionService {
 
     /**
      * ES 双写 —— 先删旧块再写新块。
+     *
+     * <p>⚠️ <b>失败要抛出去,不能只记日志</b>:
+     * 上游(knowledge)是靠<b>消费 MQ 消息</b>来干活的,这里抛出去 →
+     * RocketMQ 重试 → 整条消息重放 → 投影重写。而这三步<b>全是幂等的</b>
+     * (向量按主键 upsert、ES 按 _id 覆盖、读模型 ON CONFLICT 更新),
+     * 所以重放多少次结果都一样。
+     *
+     * <p>⚠️ <b>为什么不能只记日志</b>:那样这个文件就永远缺了 ES 那一路 ——
+     * 向量能搜到(语义相近),但精确词(型号、错误码)搜不到。用户会觉得
+     * 「明明有这条知识,却搜不到」,而且**没有任何报错**能解释这件事。
      */
     private void writeToEs(Long mdStorageId, List<Document> documents) {
         try {
             esChunkService.deleteByFileId(mdStorageId);
             esChunkService.saveChunks(documents);
         } catch (Exception e) {
-            // ⚠️ ES 双写失败不该让整个文件「失败」:向量已经写好了,
-            //    把它标成失败等于白扔一次 embedding 的钱,还让用户重传一遍。
-            log.error("[projection] ES 双写失败, fileId={}", mdStorageId, e);
+            log.error("[projection] ES 双写失败,抛出去让上游重试,fileId={}", mdStorageId, e);
+            throw new IllegalStateException("ES 双写失败,fileId=" + mdStorageId, e);
         }
     }
 

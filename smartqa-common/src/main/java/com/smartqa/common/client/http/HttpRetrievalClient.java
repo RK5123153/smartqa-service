@@ -7,6 +7,7 @@ import com.smartqa.common.client.RetrievalClient;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
+import com.smartqa.common.client.http.TracePropagator;
 import org.springframework.web.client.RestClient;
 
 /**
@@ -40,11 +41,23 @@ public class HttpRetrievalClient implements RetrievalClient {
     /** 注册中心里找不到时的兜底地址 */
     private final String fallbackUrl;
 
+    /** 链路传播 —— 把 traceparent/b3 写进出站请求头 */
+    private final TracePropagator tracePropagator;
+
+    /**
+     * ⚠️ <b>{@code RestClient.Builder} 要用容器里那个</b>,不要自己 {@code RestClient.builder()}:
+     * Spring Boot 自动配置的那个 builder <b>带着 observation 埋点</b>(Micrometer),
+     * 客户端调用才会产生 span —— Zipkin 里才看得到「chat → retrieval」这一跳。
+     * 自己 new 出来的 builder 是「裸」的:调用照样成功,但链路是断的。
+     */
     public HttpRetrievalClient(RemoteServiceResolver resolver,
-                               @Value("${app.remote.retrieval.url:}") String fallbackUrl) {
+                               RestClient.Builder builder,
+                               @Value("${app.remote.retrieval.url:}") String fallbackUrl,
+                               TracePropagator tracePropagator) {
         this.resolver = resolver;
         this.fallbackUrl = fallbackUrl;
-        this.restClient = RestClient.builder().build();
+        this.tracePropagator = tracePropagator;
+        this.restClient = builder.build();
     }
 
     @Override
@@ -53,6 +66,7 @@ public class HttpRetrievalClient implements RetrievalClient {
         return restClient.post()
                 .uri(base + "/internal/retrieval/search")
                 .header(TRACE_HEADER, traceId())
+                .headers(tracePropagator::inject)
                 .body(query)
                 .retrieve()
                 .body(RetrievalResponse.class);
@@ -64,6 +78,7 @@ public class HttpRetrievalClient implements RetrievalClient {
         restClient.post()
                 .uri(base + "/internal/retrieval/projection")
                 .header(TRACE_HEADER, traceId())
+                .headers(tracePropagator::inject)
                 .body(request)
                 .retrieve()
                 .toBodilessEntity();
@@ -75,6 +90,7 @@ public class HttpRetrievalClient implements RetrievalClient {
         restClient.delete()
                 .uri(base + "/internal/retrieval/projection/{mdStorageId}", mdStorageId)
                 .header(TRACE_HEADER, traceId())
+                .headers(tracePropagator::inject)
                 .retrieve()
                 .toBodilessEntity();
     }

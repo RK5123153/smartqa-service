@@ -8,6 +8,7 @@ import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
+import com.smartqa.common.client.http.TracePropagator;
 import org.springframework.web.client.RestClient;
 
 import java.util.List;
@@ -43,17 +44,28 @@ public class RemoteModelCatalog implements ModelCatalog {
     private final RestClient restClient;
     private final String fallbackUrl;
 
+    /** 链路传播 —— 把 traceparent/b3 写进出站请求头 */
+    private final TracePropagator tracePropagator;
+
     /** 缓存的清单 */
     private final AtomicReference<List<CatalogModel>> cached = new AtomicReference<>(List.of());
 
     /** 缓存时间戳 */
     private final AtomicLong cachedAt = new AtomicLong(0L);
 
+    /**
+     * ⚠️ <b>{@code RestClient.Builder} 要用容器里那个</b>,不要自己 {@code RestClient.builder()}:
+     * Spring Boot 自动配置的那个 builder <b>带着 observation 埋点</b>(Micrometer),
+     * 客户端调用才会产生 span。
+     */
     public RemoteModelCatalog(RemoteServiceResolver resolver,
-                              @Value("${app.remote.catalog.url:}") String fallbackUrl) {
+                              RestClient.Builder builder,
+                              @Value("${app.remote.catalog.url:}") String fallbackUrl,
+                              TracePropagator tracePropagator) {
         this.resolver = resolver;
         this.fallbackUrl = fallbackUrl;
-        this.restClient = RestClient.builder().build();
+        this.tracePropagator = tracePropagator;
+        this.restClient = builder.build();
     }
 
     @Override

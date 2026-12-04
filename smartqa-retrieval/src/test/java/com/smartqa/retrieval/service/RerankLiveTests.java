@@ -40,7 +40,7 @@ class RerankLiveTests {
         properties.getRerank().setCandidateLimit(6);
         properties.getRerank().setMaxDocChars(300);
 
-        RerankServiceImpl service = new RerankServiceImpl(properties);
+        RerankServiceImpl service = new RerankServiceImpl(properties, com.smartqa.common.client.RateLimiter.ALLOW_ALL, 3);
 
         List<Document> candidates = List.of(
                 Document.builder().id("d1")

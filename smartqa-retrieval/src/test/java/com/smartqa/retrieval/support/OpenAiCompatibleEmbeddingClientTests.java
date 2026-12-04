@@ -84,7 +84,8 @@ class OpenAiCompatibleEmbeddingClientTests {
         properties.getEmbedding().setModel("text-embedding-v3");
         properties.getEmbedding().setDimensions(dimensions);
         // catalog 传 null:key 自己配了,不会去借
-        return new OpenAiCompatibleEmbeddingClient(properties, null);
+        return new OpenAiCompatibleEmbeddingClient(properties, null,
+                com.smartqa.common.client.RateLimiter.ALLOW_ALL, 5, 10);
     }
 
     private static List<String> texts(int n) {
