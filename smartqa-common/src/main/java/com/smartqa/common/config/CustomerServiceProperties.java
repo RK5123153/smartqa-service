@@ -647,6 +647,58 @@ public class CustomerServiceProperties {
          */
         private int esTopK = 20;
 
+        /**
+         * 三路召回要不要<b>并发</b>执行。
+         *
+         * <p>⚠️ <b>关掉它是为了做对照实验</b>:并发之后总耗时是「最慢的那一路」,
+         * 串行是「三路之和」。怀疑「并发是不是让某一路变慢了」的时候,
+         * 关掉这个开关跑一遍同样的问题,对比日志里那行「三路召回 X ms」就知道了。
+         */
+        private boolean parallelEnabled = true;
+
+        /**
+         * 检索结果缓存的有效期(秒)。
+         *
+         * <p>⚠️ <b>别调太长</b>:缓存期内「新向量化的知识」进不来。
+         * 60 秒是「用户连着问同一个问题」的典型时长,再长就不划算了。
+         *
+         * <p>⚠️ <b>名字里带 search 是为了跟 Rerank 那个缓存区分开</b>:
+         * rerank 下面也有 {@code cache-ttl-seconds}(那是「精排结果的缓存」,单位也是秒),
+         * 两个是完全不同的东西,名字混起来以后调参会调错。
+         */
+        private int searchCacheTtlSeconds = 60;
+
+        /**
+         * 检索结果缓存最多留多少条。
+         *
+         * <p>⚠️ <b>为什么要设上限</b>:不限的话,问一万个不同的问题就把内存吃满了。
+         */
+        private int searchCacheMaxSize = 200;
+
+        public boolean isParallelEnabled() {
+            return parallelEnabled;
+        }
+
+        public void setParallelEnabled(boolean parallelEnabled) {
+            this.parallelEnabled = parallelEnabled;
+        }
+
+        public int getSearchCacheTtlSeconds() {
+            return searchCacheTtlSeconds;
+        }
+
+        public void setSearchCacheTtlSeconds(int searchCacheTtlSeconds) {
+            this.searchCacheTtlSeconds = searchCacheTtlSeconds;
+        }
+
+        public int getSearchCacheMaxSize() {
+            return searchCacheMaxSize;
+        }
+
+        public void setSearchCacheMaxSize(int searchCacheMaxSize) {
+            this.searchCacheMaxSize = searchCacheMaxSize;
+        }
+
         public boolean isHybridEnabled() {
             return hybridEnabled;
         }
@@ -704,6 +756,23 @@ public class CustomerServiceProperties {
      * 一律退回 RRF 融合顺序 —— 检索链路照常(见 {@code RerankServiceImpl})。
      */
     public static class Rerank {
+        /**
+         * 精排的<b>时间预算</b>(毫秒)—— 超了就按 RRF 融合顺序来。
+         *
+         * <p>⚠️ <b>为什么必须有</b>:精排是一次外部厂商调用(百炼 qwen3-rerank,约 850 token),
+         * 厂商慢的时候用户就在那干等 —— 而融合顺序的结果其实已经可用了。
+         * 给它一个上限,「慢」就不会变成「卡死」。
+         */
+        private long timeoutMs = 1500;
+
+        public long getTimeoutMs() {
+            return timeoutMs;
+        }
+
+        public void setTimeoutMs(long timeoutMs) {
+            this.timeoutMs = timeoutMs;
+        }
+
 
         /**
          * 总开关 —— 关掉之后<b>检索链路一个字都不变</b>(还是 RRF 融合顺序 + 原来的 top-k)。

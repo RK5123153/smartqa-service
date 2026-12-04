@@ -2,6 +2,7 @@ package com.smartqa.knowledge.domain.mapper;
 
 import com.smartqa.knowledge.domain.dos.AiCsKnowledgeBaseDO;
 import java.util.List;
+import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Select;
 
 /**
@@ -41,4 +42,31 @@ public interface AiCsKnowledgeBaseMapper {
              LIMIT 1
             """)
     Long selectIdByCode(@org.apache.ibatis.annotations.Param("code") String code);
+
+    /**
+     * 默认知识库不存在时**补建一行**。
+     *
+     * <p>⚠️ <b>为什么要有这个</b>:默认知识库是<b>系统的基础数据</b>,不该指望人工先建好。
+     * 缺了它的时候,上传的文件会落成「无归属」(kb_id = NULL)——
+     * 而按知识库过滤的检索口径是「文件必须恰好属于一个库」,
+     * 于是那些文件<b>从此再也查不到</b>(静默丢数据,没有任何报错)。
+     *
+     * <p>⚠️ <b>用 ON CONFLICT 而不是「先查再插」</b>:两个进程同时启动时会插出两行。
+     *
+     * <p>⚠️ <b>不要在 SQL 里 RETURNING id</b>:MyBatis 的 {@code @Insert} 对
+     * {@code RETURNING} 的结果映射并不可靠(实测拿回来是 -1,也就是影响行数)。
+     * 所以这里只管「把行建出来」,ID 由调用方再查一次(见
+     * {@code KnowledgeBaseService#defaultKbId})。
+     *
+     * @param code 默认知识库的编码
+     * @param name 默认知识库的名称
+     * @return 影响行数
+     */
+    @Insert("""
+            INSERT INTO t_ai_cs_knowledge_base (code, name, description, enabled)
+            VALUES (#{code}, #{name}, '系统默认知识库(自动创建)', true)
+            ON CONFLICT (code) DO UPDATE SET enabled = true
+            """)
+    int insertDefaultIfAbsent(@org.apache.ibatis.annotations.Param("code") String code,
+                              @org.apache.ibatis.annotations.Param("name") String name);
 }

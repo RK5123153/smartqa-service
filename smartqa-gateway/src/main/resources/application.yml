@@ -5,6 +5,7 @@
 #   1. 按路径把请求路由到对应的微服务(服务名从 Nacos 拿)
 #   2. 挡住 /internal/** —— 那是服务之间的内部接口,不该暴露到公网
 #   3. SSE 流式透传(AI 对话的核心交互)
+#   4. **兼容前端的 /api 前缀**(见下面 RewritePath 的说明)
 #
 # ⚠️ 路由顺序 = 匹配顺序,**第一条命中的生效**。
 #    所以「更具体的那条」必须排在「更宽泛的那条」前面:
@@ -48,12 +49,20 @@ spring:
               # ⚠️ 读超时必须够长:AI 流式回答可能几十秒才结束
               #    (默认 5s 会把正常的长回答掐断)
               read-timeout: 300s
-          # 路由发现:从 Nacos 按服务名解析实例
           discovery:
             locator:
               # ⚠️ 别开这个:开了之后任何路径都会被当成服务名去 Nacos 里查,
               #    未匹配到的路径会得到 503 而不是 404,排障时很误导
               enabled: false
+          # ==============================================================
+          # ⚠️ **关于 /api 前缀**:
+          #   前端所有请求都带 /api 前缀(见前端 src/api/base.js 的 API_BASE),
+          #   开发期由 vite 代理剥掉、生产期由 nginx 剥掉。
+          #   但如果有人直接指向网关(VITE_API_BASE=http://host:8080),前缀就还在。
+          #   所以每条路由都加了同一个 RewritePath:
+          #     路径以 /api/ 开头 → 剥掉它;没前缀 → 正则不匹配,原样通过。
+          #   一条路由同时吃两种形态,不用维护两套路由表。
+          # ==============================================================
           routes:
             # ── 内部接口:直接拒掉 ────────────────────────────────
             # ⚠️ /internal/** 是服务之间调用的(检索、记忆、清单),
@@ -61,7 +70,7 @@ spring:
             - id: block-internal
               uri: no://op
               predicates:
-                - Path=/internal/**
+                - Path=/internal/**,/api/internal/**
               filters:
                 - SetStatus=403
 
@@ -69,25 +78,33 @@ spring:
             - id: customer-service-chat
               uri: lb://smartqa-chat
               predicates:
-                - Path=/customer-service/chat,/customer-service/md/search
+                - Path=/customer-service/chat,/customer-service/md/search,/api/customer-service/chat,/api/customer-service/md/search
+              filters:
+                - RewritePath=/api/(?<seg>.*), /${seg}
 
             # ── 知识库文件管理:知识库服务 ──────────────────────
             - id: customer-service-knowledge
               uri: lb://smartqa-knowledge
               predicates:
-                - Path=/customer-service/**
+                - Path=/customer-service/**,/api/customer-service/**
+              filters:
+                - RewritePath=/api/(?<seg>.*), /${seg}
 
             # ── 模型清单 + 提示词模板:模型目录服务 ─────────────
             - id: catalog-models
               uri: lb://smartqa-catalog
               predicates:
-                - Path=/v13/models,/v3/ai/**,/v7/ai/**
+                - Path=/v13/models,/v3/ai/**,/v7/ai/**,/api/v13/models,/api/v3/ai/**,/api/v7/ai/**
+              filters:
+                - RewritePath=/api/(?<seg>.*), /${seg}
 
             # ── 会话管理 + 记忆:记忆服务 ──────────────────────
             - id: memory-chats
               uri: lb://smartqa-memory
               predicates:
-                - Path=/v13/**,/chat/**,/admin/**
+                - Path=/v13/**,/chat/**,/admin/**,/api/v13/**,/api/chat/**,/api/admin/**
+              filters:
+                - RewritePath=/api/(?<seg>.*), /${seg}
 
             # ── 多模态:媒体服务 ────────────────────────────────
             # ⚠️ /v2/ai/speech 在这里,/v2/ai/** 的其余部分在聊天服务 ——
@@ -95,13 +112,17 @@ spring:
             - id: media-speech
               uri: lb://smartqa-media
               predicates:
-                - Path=/v2/ai/speech,/v9/ai/**,/v10/ai/**,/v11/ai/**,/v12/ai/**
+                - Path=/v2/ai/speech,/v9/ai/**,/v10/ai/**,/v11/ai/**,/v12/ai/**,/api/v2/ai/speech,/api/v9/ai/**,/api/v10/ai/**,/api/v11/ai/**,/api/v12/ai/**
+              filters:
+                - RewritePath=/api/(?<seg>.*), /${seg}
 
             # ── 其余对话接口:聊天服务 ──────────────────────────
             - id: chat-rest
               uri: lb://smartqa-chat
               predicates:
-                - Path=/ai/**,/v2/ai/**,/v4/ai/**,/v8/ai/**,/mcp/ai/**
+                - Path=/ai/**,/v2/ai/**,/v4/ai/**,/v8/ai/**,/mcp/ai/**,/api/ai/**,/api/v2/ai/**,/api/v4/ai/**,/api/v8/ai/**,/api/mcp/ai/**
+              filters:
+                - RewritePath=/api/(?<seg>.*), /${seg}
 
 management:
   endpoints:

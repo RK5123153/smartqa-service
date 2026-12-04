@@ -103,6 +103,22 @@
             <artifactId>spring-boot-starter-webmvc-test</artifactId>
             <scope>test</scope>
         </dependency>
+        <!--
+            ⚠️ 只要 DiscoveryClient(在 spring-cloud-commons 里),不要整个 loadbalancer starter:
+               common 这边是自己按服务名查实例再拼 URL 的(见 RemoteServiceResolver),
+               用不到框架的负载均衡那一套。
+            ⚠️ 版本由 spring-cloud-dependencies 那个 BOM 管,别写死。
+        -->
+        <dependency>
+            <groupId>org.springframework.cloud</groupId>
+            <artifactId>spring-cloud-commons</artifactId>
+            <exclusions>
+                <exclusion>
+                    <groupId>org.springframework.boot</groupId>
+                    <artifactId>spring-boot-starter-logging</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
     </dependencies>
 
     <build>

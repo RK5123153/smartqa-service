@@ -10,7 +10,7 @@
 
     <artifactId>smartqa-integration-tests</artifactId>
     <name>smartqa-integration-tests</name>
-    <description>跨服务的集成测试 —— 放在独立模块,是因为它要同时看到各个服务的 Mapper,
+    <description>跨服务的架构约束测试 + 集成测试 —— 放在独立模块,是因为它要同时看到各个服务的类,
         而服务之间不能互相依赖(那会形成 Maven 循环依赖)。</description>
 
     <dependencies>
@@ -18,9 +18,21 @@
             <groupId>com.smartqa</groupId>
             <artifactId>smartqa-common</artifactId>
         </dependency>
+        <!-- common 的测试辅助类(MybatisTestSupport)要靠 test-jar 才能用 -->
         <dependency>
             <groupId>com.smartqa</groupId>
-            <artifactId>smartqa-catalog</artifactId>
+            <artifactId>smartqa-common</artifactId>
+            <version>${project.version}</version>
+            <type>test-jar</type>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.smartqa</groupId>
+            <artifactId>smartqa-chat</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.smartqa</groupId>
+            <artifactId>smartqa-retrieval</artifactId>
         </dependency>
         <dependency>
             <groupId>com.smartqa</groupId>
@@ -32,17 +44,21 @@
         </dependency>
         <dependency>
             <groupId>com.smartqa</groupId>
-            <artifactId>smartqa-retrieval</artifactId>
+            <artifactId>smartqa-catalog</artifactId>
         </dependency>
         <dependency>
             <groupId>com.smartqa</groupId>
-            <artifactId>smartqa-chat</artifactId>
+            <artifactId>smartqa-media</artifactId>
         </dependency>
+        <!--
+            ArchUnit:架构约束用测试钉住。
+            ⚠️ 它扫的是**类路径上的字节码**,所以这个模块必须依赖所有服务 ——
+               放在某个服务模块里就只能看到那个服务的类,规则会形同虚设。
+        -->
         <dependency>
-            <groupId>com.smartqa</groupId>
-            <artifactId>smartqa-common</artifactId>
-            <version>${project.version}</version>
-            <type>test-jar</type>
+            <groupId>com.tngtech.archunit</groupId>
+            <artifactId>archunit-junit5</artifactId>
+            <version>1.5.1</version>
             <scope>test</scope>
         </dependency>
         <dependency>

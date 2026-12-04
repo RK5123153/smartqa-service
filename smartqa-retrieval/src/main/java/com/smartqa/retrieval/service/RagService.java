@@ -17,6 +17,18 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
+import com.google.common.cache.Cache;
+import com.google.common.cache.CacheBuilder;
+import jakarta.annotation.PreDestroy;
+import org.slf4j.MDC;
+import java.time.Duration;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.function.Supplier;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.document.DocumentMetadata;
 import org.springframework.ai.vectorstore.SearchRequest;
@@ -127,6 +139,40 @@ public class RagService {
     /** 重排后最终喂给模型的块数 */
     private final int rerankTopN;
 
+    /**
+     * 三路召回并发用的线程池。
+     *
+     * <p>⚠️ <b>为什么不用 {@code ForkJoinPool.commonPool()}</b>:那是个**计算池**,
+     * 里面跑的是阻塞的 IO(等 PG、等 ES)。共用池一旦被 CPU 密集的任务占住,
+     * 召回这一路就跟着卡住 —— 用独立的固定线程池,IO 阻塞不会影响别人。
+     */
+    private final ExecutorService recallPool;
+
+    /**
+     * 检索结果缓存 —— 同一个问题短时间内不重复查。
+     *
+     * <p>⚠️ <b>为什么值得缓存</b>:客服场景里「同一个问题被反复问」极常见
+     * (用户点重试、运营手工测、同一句话问好几遍)。缓存命中一次就省掉
+     * 三次存储往返 + 一次外部厂商调用。
+     *
+     * <p>⚠️ <b>代价是「知识刚入库的那一瞬间可能查不到」</b>:
+     * 缓存 TTL 之内,新向量化的内容进不来。所以 TTL 别调太长(默认 60 秒)。
+     */
+    private final Cache<String, List<RagHitVO>> searchCache;
+
+    /** 召回是否并发执行(关掉 = 退回串行,便于对比耗时) */
+    private final boolean parallelEnabled;
+
+    /**
+     * Rerank 精排的时间预算(毫秒)—— 超了就用 RRF 融合顺序。
+     *
+     * <p>⚠️ <b>为什么必须有预算</b>:Rerank 是一次**外部厂商调用**
+     * (百炼 qwen3-rerank,约 850 token)。它慢的时候,用户就在那干等着 ——
+     * 而融合顺序的结果其实已经可用了。给它一个上限,超时就降级,
+     * 「慢」不会变成「卡死」。
+     */
+    private final long rerankTimeoutMs;
+
     public RagService(VectorStore vectorStore,
                       KgDocumentMapper kgDocumentMapper,
                       KeywordChunkSearch keywordChunkSearch,
@@ -152,6 +198,32 @@ public class RagService {
         this.rerankEnabled = properties.getRerank().isEnabled();
         this.rerankCandidateLimit = properties.getRerank().getCandidateLimit();
         this.rerankTopN = properties.getRerank().getTopN();
+        this.parallelEnabled = properties.getRetrieval().isParallelEnabled();
+        this.rerankTimeoutMs = properties.getRerank().getTimeoutMs();
+        // ⚠️ 线程数 = 三路召回(3) + 精排(1) + 余量:检索是 IO 密集,线程数可以略多于核数
+        this.recallPool = Executors.newFixedThreadPool(
+                Math.max(4, Runtime.getRuntime().availableProcessors()),
+                r -> {
+                    Thread t = new Thread(r, "rag-recall-" + POOL_SEQ.incrementAndGet());
+                    t.setDaemon(true);
+                    return t;
+                });
+        this.searchCache = CacheBuilder.newBuilder()
+                .maximumSize(Math.max(1, properties.getRetrieval().getSearchCacheMaxSize()))
+                .expireAfterWrite(Duration.ofSeconds(Math.max(1, properties.getRetrieval().getSearchCacheTtlSeconds())))
+                .build();
+    }
+
+    /** 线程池里线程的编号(日志里好认) */
+    private static final java.util.concurrent.atomic.AtomicInteger POOL_SEQ =
+            new java.util.concurrent.atomic.AtomicInteger();
+
+    /**
+     * 关掉线程池 —— 服务停止时别让线程一直挂着。
+     */
+    @PreDestroy
+    public void shutdown() {
+        recallPool.shutdownNow();
     }
 
     /**
@@ -168,15 +240,29 @@ public class RagService {
         }
         int limit = (topK > 0) ? topK : defaultTopK;
 
-        // ── 1. 召回 ─────────────────────────────────────────────
+        // ── 0. 缓存 ─────────────────────────────────────────────
+        //    ⚠️ 缓存键必须带 kbId 和条数:同一个问题在不同知识库下答案完全不同。
+        String cacheKey = question + "|" + kbId + "|" + limit;
+        List<RagHitVO> cached = searchCache.getIfPresent(cacheKey);
+        if (cached != null) {
+            log.debug("[rag] 缓存命中:{}", abbreviate(question));
+            return cached;
+        }
+
+        // ── 1. 召回(三路并发)────────────────────────────────────
         //    ⚠️ **别在这里就返回**:向量召回为空,恰恰是关键词召回该上场的时候 ——
         //    「A3052 支持蓝牙吗」这种查询,向量那边可能一条都不给(距离都超门槛了),
         //    但字面匹配能精准命中。直接返回的话,精确查询就永远捞不回来了。
-        List<Document> candidates = vectorCandidates(question, kbId, candidateDepth(vectorTopK, limit));
-        //    ⚠️ 两个开关都关掉时**连查都不查**:ES 是一次网络往返,关掉了还去查纯属浪费
-        List<Document> esHits = (hybridEnabled && esRecall)
-                ? esCandidates(question, kbId, candidateDepth(esTopK, limit))
-                : List.of();
+        //
+        //    ⚠️ **三路是互不依赖的**,所以并发跑:
+        //      向量路 → 查 PGvector;ES 路 → 查 ES;字面路 → 查 PG 的字面匹配。
+        //      串行的话总耗时 = 三者之和;并发是其中最慢的那个。
+        RecallResult recall = parallelEnabled
+                ? recallInParallel(question, kbId, limit)
+                : recallSerially(question, kbId, limit);
+        List<Document> candidates = recall.vector();
+        List<Document> esHits = recall.es();
+        List<Document> keywordHits = recall.keyword();
 
         // ⚠️ 只留下「文件还在、已完成、知识库对得上」的块 —— 文件状态在文件表里,向量库和 ES 自己都不知道。
         //    ⚠️ 两路的候选要**合在一起**核对:ES 命中的文件可能没出现在向量候选里
@@ -192,16 +278,6 @@ public class RagService {
         // ── 2. 距离门槛(绝对 + 相对)──────────────────────────────
         List<Document> relevant = filterByDistance(alive);
 
-        // ── 3. 关键词召回(PG 字面那一路)─────────────────────────
-        //    ⚠️ 没有精确词就不查:普通问题(「怎么加入星球」)不需要多跑一次 SQL
-        //    ⚠️ 混合检索关掉时,连词都不提取 —— 这一路整个不参与
-        List<String> terms = (hybridEnabled && keywordRecall)
-                ? PreciseTermSupport.extract(question)
-                : List.of();
-        List<Document> keywordHits = terms.isEmpty()
-                ? List.of()
-                : keywordChunkSearch.search(terms, kbId, candidateDepth(keywordTopK, limit));
-
         // ── 4. 三路结果融合(RRF)──────────────────────────────────
         //    ⚠️ 路的**顺序**有讲究:靠前的路那份文档留作底稿(它带着 distance 元数据)
         Map<String, List<Document>> routes = new LinkedHashMap<>();
@@ -216,14 +292,8 @@ public class RagService {
         List<RagHitVO> hits;
         if (rerankEnabled) {
             List<Document> pool = diversify(fusion.documents(), rerankCandidateLimit);
-            List<Document> reranked;
-            try {
-                reranked = rerankService.rerank(question, pool);
-            } catch (RuntimeException e) {
-                // ⚠️ 重排炸了不能拖垮整条检索链路:退回融合顺序,照常往下走
-                log.warn("[rag] Rerank 精排失败,按 RRF 融合顺序处理: {}", e.getMessage());
-                reranked = pool;
-            }
+            // ⚠️ 精排带**时间预算**:它是一次外部厂商调用,慢的时候不能把用户一起拖住
+            List<Document> reranked = rerankWithBudget(question, pool);
             // ⚠️ 重排后只取前 topN 条:上下文越干净,模型越不容易被无关内容带偏
             //    (token 也更省 —— 这是「多召回 + 精排 + 少喂」这条链路的收益所在)。
             //    ⚠️ topN 是**上限**:请求里显式给的 topK 更大也不作数(要更多就调大 top-n)。
@@ -247,7 +317,145 @@ public class RagService {
                         ? "-" : String.format("%.4f", hits.get(0).getDistance()));
         // ⚠️ 是 DEBUG 级(本机 application-local.yml 已经开着):生产开着的话每问一句就刷一行。
         log.debug("[rag] 融合结果(k={}): {}", rrfK, describe(fusion, hits));
+        // ⚠️ 只缓存「成功」的检索:空结果也缓存(那是真没查到,重复查也是空)
+        searchCache.put(cacheKey, hits);
         return hits;
+    }
+
+    /**
+     * 三路召回的结果。
+     *
+     * @param vector  向量路召回的候选
+     * @param es      ES 全文路召回的候选
+     * @param keyword PG 字面路召回的候选
+     */
+    private record RecallResult(List<Document> vector, List<Document> es, List<Document> keyword) {
+    }
+
+    /**
+     * 三路召回<b>并发</b>执行。
+     *
+     * <p>⚠️ <b>三路互不依赖</b>:向量路查 PGvector、ES 路查 ES、字面路查 PG 的字面匹配 ——
+     * 谁也不依赖谁的结果,所以可以同时发起。总耗时从「三者之和」变成「最慢的那一路」。
+     *
+     * <p>⚠️ <b>「存活校验」不在这一步</b>:它需要向量路和 ES 路的候选才能算出该查哪些文件,
+     * 所以只能等这两路回来 —— 那一跳是省不掉的(除非把校验也推进 SQL,像字面路那样)。
+     */
+    private RecallResult recallInParallel(String question, Long kbId, int limit) {
+        Map<String, String> mdc = MDC.getCopyOfContextMap();
+        long start = System.nanoTime();
+        CompletableFuture<List<Document>> vectorFuture = supply(
+                () -> vectorCandidates(question, kbId, candidateDepth(vectorTopK, limit)), mdc);
+        CompletableFuture<List<Document>> esFuture = supply(
+                () -> (hybridEnabled && esRecall)
+                        ? esCandidates(question, kbId, candidateDepth(esTopK, limit))
+                        : List.<Document>of(), mdc);
+        CompletableFuture<List<Document>> keywordFuture = supply(
+                () -> keywordCandidates(question, kbId, limit), mdc);
+
+        List<Document> vector = join(vectorFuture, "向量召回");
+        List<Document> es = join(esFuture, "ES 召回");
+        List<Document> keyword = join(keywordFuture, "PG 关键词召回");
+        log.info("[rag] 三路召回并发完成,耗时 {} ms(向量 {} 条 / ES {} 条 / 字面 {} 条)",
+                (System.nanoTime() - start) / 1_000_000,
+                vector.size(), es.size(), keyword.size());
+        return new RecallResult(vector, es, keyword);
+    }
+
+    /**
+     * 三路召回<b>串行</b>执行 —— 并发开关关掉时走这条,便于对比耗时。
+     */
+    private RecallResult recallSerially(String question, Long kbId, int limit) {
+        long start = System.nanoTime();
+        List<Document> vector = vectorCandidates(question, kbId, candidateDepth(vectorTopK, limit));
+        List<Document> es = (hybridEnabled && esRecall)
+                ? esCandidates(question, kbId, candidateDepth(esTopK, limit))
+                : List.<Document>of();
+        List<Document> keyword = keywordCandidates(question, kbId, limit);
+        log.info("[rag] 三路召回串行完成,耗时 {} ms", (System.nanoTime() - start) / 1_000_000);
+        return new RecallResult(vector, es, keyword);
+    }
+
+    /**
+     * PG 字面那一路。
+     *
+     * <p>⚠️ <b>没有精确词就不查</b>:普通问题(「怎么加入星球」)不需要多跑一次 SQL。
+     * ⚠️ 混合检索关掉时,连词都不提取 —— 这一路整个不参与。
+     *
+     * <p>⚠️ <b>这一路自带存活校验</b>:它的 SQL JOIN 了读模型并过滤状态,
+     * 所以不用再走 {@link #aliveMdStorageIds} 那一步。
+     */
+    private List<Document> keywordCandidates(String question, Long kbId, int limit) {
+        List<String> terms = (hybridEnabled && keywordRecall)
+                ? PreciseTermSupport.extract(question)
+                : List.of();
+        return terms.isEmpty()
+                ? List.of()
+                : keywordChunkSearch.search(terms, kbId, candidateDepth(keywordTopK, limit));
+    }
+
+    /**
+     * 在召回线程池里跑一个任务,并把 MDC(traceId)带过去。
+     *
+     * <p>⚠️ <b>为什么要带 MDC</b>:traceId 放在 MDC 里,日志格式里打成 {@code [%X{traceId}]}。
+     * 子线程不继承 MDC 的话,召回期间的日志就变成了「没有 traceId 的孤儿日志」——
+     * 出问题 grep traceId 会漏掉一半现场。
+     */
+    private CompletableFuture<List<Document>> supply(Supplier<List<Document>> task, Map<String, String> mdc) {
+        return CompletableFuture.supplyAsync(() -> {
+            if (mdc != null) {
+                MDC.setContextMap(mdc);
+            }
+            try {
+                return task.get();
+            } finally {
+                MDC.clear();
+            }
+        }, recallPool);
+    }
+
+    /**
+     * 等一路召回的结果 —— <b>失败按「没召回」处理</b>。
+     *
+     * <p>⚠️ <b>为什么一路失败不能拖垮整条链路</b>:ES 挂了不该让向量那路的命中也没了
+     * (融合照样能出结果,只是少一路)。但一定要记 WARN —— 不然「用户说没查到知识」,
+     * 而真相是「检索挂了」。
+     */
+    private List<Document> join(CompletableFuture<List<Document>> future, String label) {
+        try {
+            return future.join();
+        } catch (RuntimeException e) {
+            log.warn("[rag] {} 失败,按「没召回」处理: {}", label, e.getMessage());
+            return List.of();
+        }
+    }
+
+    /**
+     * 精排 + <b>时间预算</b>。
+     *
+     * <p>⚠️ 超时/失败都退回融合顺序 —— 融合的结果已经可用了,
+     * 「慢」不应该变成「没有答案」。
+     *
+     * @param question 问题
+     * @param pool     候选池
+     * @return 精排后的顺序(降级时是原样)
+     */
+    private List<Document> rerankWithBudget(String question, List<Document> pool) {
+        Map<String, String> mdc = MDC.getCopyOfContextMap();
+        CompletableFuture<List<Document>> future = supply(() -> rerankService.rerank(question, pool), mdc);
+        try {
+            return future.get(rerankTimeoutMs, TimeUnit.MILLISECONDS);
+        } catch (TimeoutException e) {
+            future.cancel(true);
+            log.warn("[rag] Rerank 超过 {} ms 没返回,按 RRF 融合顺序处理", rerankTimeoutMs);
+            return pool;
+        } catch (ExecutionException e) {
+            log.warn("[rag] Rerank 精排失败,按 RRF 融合顺序处理: {}", e.getMessage());
+            return pool;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return pool;
+        }
     }
 
     /**

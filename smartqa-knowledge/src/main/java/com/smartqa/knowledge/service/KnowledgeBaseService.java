@@ -58,8 +58,11 @@ public class KnowledgeBaseService {
      * 列出启用中的知识库 —— 前端下拉框的选项。
      */
     public List<KnowledgeBaseVO> listEnabled() {
-        List<AiCsKnowledgeBaseDO> rows = mapper.selectEnabled();
+        // ⚠️ **顺序有讲究**:defaultKbId() 可能会「顺手补建」默认知识库,
+        //    它必须跑在 selectEnabled() **之前** —— 反过来的话,
+        //    补建出来的那一行这一轮查不到,前端下拉框会是空的(下次刷新才有)。
         Long defaultKbId = defaultKbId();
+        List<AiCsKnowledgeBaseDO> rows = mapper.selectEnabled();
         return rows.stream()
                 .map(row -> KnowledgeBaseVO.builder()
                         .id(row.getId())
@@ -87,6 +90,17 @@ public class KnowledgeBaseService {
         Long id;
         try {
             id = mapper.selectIdByCode(AiCsKnowledgeBaseMapper.DEFAULT_KB_CODE);
+            if (id == null) {
+                // ⚠️ **默认知识库不存在就自动补建一行**。
+                //    以前这里是「返回 null」—— 于是上传的文件落成 kb_id = NULL,
+                //    而按知识库过滤的口径是「文件必须恰好属于一个库」,
+                //    那些文件从此再也查不到(静默丢数据,日志里也看不出来)。
+                mapper.insertDefaultIfAbsent(AiCsKnowledgeBaseMapper.DEFAULT_KB_CODE, "默认知识库");
+                // ⚠️ 建完**再查一次**拿 ID:MyBatis 的 @Insert 映射 RETURNING 不可靠
+                //    (实测拿回来是 -1,那是影响行数不是 ID)
+                id = mapper.selectIdByCode(AiCsKnowledgeBaseMapper.DEFAULT_KB_CODE);
+                log.info("[kb] 默认知识库不存在,已自动创建:{}", id);
+            }
         } catch (RuntimeException e) {
             // ⚠️ 查不到就当「没有默认知识库」—— 不因为配置表读不出来就让上传失败
             log.warn("[kb] 查默认知识库失败,按「没有默认知识库」处理: {}", e.getMessage());
