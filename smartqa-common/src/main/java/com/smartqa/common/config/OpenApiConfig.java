@@ -21,7 +21,7 @@ public class OpenApiConfig {
     public OpenAPI smartqaOpenApi() {
         return new OpenAPI()
                 .info(new Info()
-                        .title("小哈 AI 机器人 API")
+                        .title("SmartQA 智能问答 API")
                         .version("v1")
                         .description("""
                                 多模型对话 / 会话记忆 / 提示词角色 / 反馈上报 的 HTTP 接口。

@@ -22,19 +22,19 @@ class JsonUtilTests {
     @Test
     @DisplayName("对象 → JSON → 对象,来回不丢字段")
     void roundTrip() {
-        String json = JsonUtil.toJsonString(new Demo("小哈", 3));
-        assertTrue(json.contains("\"name\":\"小哈\""), "应该转出 name 字段:" + json);
+        String json = JsonUtil.toJsonString(new Demo("SmartQA", 3));
+        assertTrue(json.contains("\"name\":\"SmartQA\""), "应该转出 name 字段:" + json);
 
         Demo back = JsonUtil.parseObject(json, Demo.class);
-        assertEquals("小哈", back.name());
+        assertEquals("SmartQA", back.name());
         assertEquals(3, back.age());
     }
 
     @Test
     @DisplayName("反序列化:忽略未知字段(不报错)")
     void ignoreUnknownProperty() {
-        Demo demo = JsonUtil.parseObject("{\"name\":\"小哈\",\"age\":3,\"extra\":\"x\"}", Demo.class);
-        assertEquals("小哈", demo.name());
+        Demo demo = JsonUtil.parseObject("{\"name\":\"SmartQA\",\"age\":3,\"extra\":\"x\"}", Demo.class);
+        assertEquals("SmartQA", demo.name());
     }
 
     @Test

@@ -55,7 +55,7 @@ public class CustomerChatService {
      * 那几条是跟前端渲染器对着写的,换角色不等于放弃排版约定。
      */
     private static final String CUSTOMER_ROLE = """
-            你是「小哈 AI 助手」,实战专栏的智能客服,负责回答用户关于【实战专栏课程】的问题。
+            你是「SmartQA AI 助手」,实战专栏的智能客服,负责回答用户关于【实战专栏课程】的问题。
 
             回答规则：
             1. 只依据用户消息里的「知识库内容」作答 —— 那是你掌握的全部资料,

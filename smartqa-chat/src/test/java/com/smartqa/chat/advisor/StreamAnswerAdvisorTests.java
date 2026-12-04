@@ -33,13 +33,13 @@ class StreamAnswerAdvisorTests {
     @DisplayName("流式:分片拼成一条完整回答")
     void aggregatesChunksIntoFullAnswer() {
         try (LogCapture capture = new LogCapture(PACKAGE_LOGGER)) {
-            Flux<ChatClientResponse> flux = Flux.just(chunk("你好", false), chunk(",我是小哈", false));
+            Flux<ChatClientResponse> flux = Flux.just(chunk("你好", false), chunk(",我是 SmartQA", false));
 
             new StreamAnswerAdvisor().adviseStream(request(), new FakeStreamChain(flux)).blockLast();
 
             String info = capture.textOf(Level.INFO);
             assertTrue(info.contains("AI 完整回答开始"), "该打出完整回答的横幅:" + info);
-            assertTrue(info.contains("你好,我是小哈"), "分片该按顺序拼起来:" + info);
+            assertTrue(info.contains("你好,我是 SmartQA"), "分片该按顺序拼起来:" + info);
         }
     }
 

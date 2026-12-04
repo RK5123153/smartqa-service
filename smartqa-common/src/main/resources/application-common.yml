@@ -210,7 +210,15 @@ app:
       # ⚠️ embedding 按量计费,而且每个文件都要等它跑完才进得了检索 —— 按需打开
       enabled: true
       # 多久去领一次待处理的文件
-      poll-interval-ms: 15000
+      #
+      # ⚠️ **这是「消息丢了」的兜底,不是常规通路** —— 常规通路是
+      #    「上传 → 发 RocketMQ 消息 → worker 消费 → 向量化」。
+      #    所以间隔拉得比较长(默认 60 秒):太短的话,这个兜底轮询会抢在
+      #    worker 前面把活领走,worker 就没活干了(结果一样,但违背了
+      #    「重活归 worker、API 进程只管接请求」的设计)。
+      #    间隔越长,兜底越"懒"—— 这正是它该有的样子:正常时基本不插手,
+      #    MQ 出问题时才顶上。
+      poll-interval-ms: 60000
       # 一轮最多领几个任务
       task-batch-size: 2
       # 单个块的目标大小(按 token 算 —— embedding 模型的上限本来就是 token;
@@ -719,5 +727,5 @@ springdoc:
 
 scalar:
   enabled: false
-  page-title: 小哈 AI 机器人 API
+  page-title: SmartQA 智能问答 API
   dark-mode: true
