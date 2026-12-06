@@ -25,6 +25,7 @@
         <module>smartqa-memory</module>
         <module>smartqa-catalog</module>
         <module>smartqa-media</module>
+        <module>smartqa-auth</module>
         <module>smartqa-integration-tests</module>
     </modules>
 
@@ -133,6 +134,11 @@
             <dependency>
                 <groupId>com.smartqa</groupId>
                 <artifactId>smartqa-media</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.smartqa</groupId>
+                <artifactId>smartqa-auth</artifactId>
                 <version>${project.version}</version>
             </dependency>
         </dependencies>

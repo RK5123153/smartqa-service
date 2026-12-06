@@ -1,0 +1,64 @@
+# ============================================================
+# smartqa-auth —— 服务专属配置
+#
+# 公共部分(app.* / smartqa.auth.* / 日志 / mybatis-plus)在 application-common.yml,
+# 由下面 spring.config.import 引入 —— 别把公共的东西复制到这儿。
+#
+# ⚠️ **鉴权密钥不在这里**:`smartqa.auth.jwt.secret` 只走环境变量 SMARTQA_AUTH_JWT_SECRET
+#    (公共配置里已经写好占位),本文件绝不许出现任何密钥明文。
+# ============================================================
+spring:
+  application:
+    name: smartqa-auth
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:local}
+  config:
+    import:
+      - classpath:application-common.yml
+      - optional:classpath:application-local.yml
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${NACOS_ADDR:192.168.100.101:8848}
+        namespace: ${NACOS_NAMESPACE:smartqa}
+        group: ${NACOS_GROUP:SMARTQA_GROUP}
+        # ⚠️ 必须显式指定本机 IP:Nacos 探测到的是「它自己容器里的 172.x 网段」,
+        #    网关按那个地址回连会失败。
+        ip: ${NACOS_DISCOVERY_IP:127.0.0.1}
+  data:
+    redis:
+      host: ${REDIS_HOST:192.168.100.101}
+      port: ${REDIS_PORT:6379}
+      database: ${REDIS_DATABASE:0}
+  datasource:
+    # ⚠️ t_user 落在 pg_chat(与 t_member / t_organization_member 同库,见 db/50_auth_user.sql)
+    url: jdbc:postgresql://192.168.100.101:5432/pg_chat
+    username: ${POSTGRES_USERNAME:postgres}
+    password: ${POSTGRES_PASSWORD:postgres}
+    driver-class-name: org.postgresql.Driver
+
+server:
+  # 8088:8080 网关 / 8082 chat / 8083 retrieval / 8084 knowledge / 8085 memory /
+  #       8086 catalog / 8087 knowledge-worker / 8089 media 之外的空位
+  # ⚠️ 上面是**实际启动端口**(docs/deploy/start-all.sh 用 --server.port 覆盖出来的)。
+  #    各模块 application.yml 里的默认值和它不一样(media 的 yml 默认写的是 8087),
+  #    只看 yml 会得出「8089 没人用」的错误结论 —— 判断端口占用以启动参数为准。
+  port: ${SERVER_PORT:8088}
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus,configprops
+  tracing:
+    sampling:
+      probability: 1.0
+  zipkin:
+    tracing:
+      endpoint: ${ZIPKIN_URL:http://192.168.100.101:9411/api/v2/spans}
+
+app:
+  chat-model:
+    # 本服务不调聊天模型(登录而已)—— 关掉,省得建一堆用不上的 Bean
+    enabled: false

@@ -1,0 +1,42 @@
+# ══════════════════════════════════════════════════════════════════════
+# 本机覆盖的**模板** —— 新机器照着它改
+# ══════════════════════════════════════════════════════════════════════
+#
+# 用法:
+#     cp application-example.yml application-local.yml
+#     然后把下面每一项换成你自己的值,再启动应用。
+#
+# ⚠️ application-local.yml **不进版本库**(已在 .gitignore 里)。
+#
+# ⚠️ **鉴权密钥怎么给**:推荐直接用环境变量,别写进文件 ——
+#     export SMARTQA_AUTH_JWT_SECRET='<至少 32 字符的随机串>'
+#     非要写文件的话写在 application-local.yml 里(不进版本库):
+#       smartqa: { auth: { jwt: { secret: "<你的密钥>" } } }
+#
+# ⚠️ 本机联调想真的拦请求(而不是 shadow 只解析不拦):
+#     SMARTQA_AUTH_MODE=enforced
+#     注意:enforced 模式下没配密钥会**启动直接失败**(故意这样,免得「假鉴权」上线)。
+
+spring:
+  # 本机想看 SQL 就用 p6spy 代理驱动(URL 要带 jdbc:p6spy: 前缀)
+  # datasource:
+  #   url: jdbc:p6spy:postgresql://192.168.100.101:5432/pg_chat
+  #   driver-class-name: com.p6spy.engine.spy.P6SpyDriver
+
+  # 开发期把异常细节暴露出来(生产是 never / false)
+  web:
+    error:
+      include-message: always
+      include-exception: true
+
+logging:
+  level:
+    com.smartqa: DEBUG
+
+# 接口文档开发期全开:UI http://localhost:8088/scalar,spec http://localhost:8088/v3/api-docs
+springdoc:
+  api-docs:
+    enabled: true
+
+scalar:
+  enabled: true

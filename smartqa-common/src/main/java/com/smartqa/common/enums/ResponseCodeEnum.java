@@ -112,6 +112,7 @@ public enum ResponseCodeEnum implements BaseExceptionInterface {
     //      20060-20069 组织与成员        → impl-org
     //      20070-20079 工具箱与引擎配置  → impl-toolbox
     //      20080-20089 知识库文件夹/队列  → impl-kbfolder
+    //      20090-20099 鉴权与身份          → impl-auth
     //    别的人要用别人段里的码 → 先找 api-architect 挪段,不许硬塞。
     // ═══════════════════════════════════════════════════════════════
 
@@ -370,6 +371,48 @@ public enum ResponseCodeEnum implements BaseExceptionInterface {
      * 任务操作失败(取消 / 立即执行 / 删除)
      */
     TASK_ACTION_FAILED("20089", "任务操作失败，请稍后重试", HttpStatus.INTERNAL_SERVER_ERROR),
+
+    // ──────────── 鉴权与身份(20090-20099)── impl-auth ────────────
+    /**
+     * 没带 token / token 缺失 —— enforced 模式下由 JwtAuthFilter 直接回 401。
+     */
+    AUTH_REQUIRED("20090", "请先登录", HttpStatus.UNAUTHORIZED),
+    /**
+     * token 解析失败 / 签名不对 / 已过期 / 已被登出吊销
+     */
+    AUTH_TOKEN_INVALID("20091", "登录状态已失效，请重新登录", HttpStatus.UNAUTHORIZED),
+    /**
+     * 用户名或密码错 —— 两种情况给同一句话,别泄露「这个用户名存在」
+     */
+    AUTH_LOGIN_FAILED("20092", "用户名或密码不正确", HttpStatus.UNAUTHORIZED),
+    /**
+     * 账号被停用 / 锁定(status != active)
+     */
+    AUTH_ACCOUNT_DISABLED("20093", "账号已被停用，请联系管理员", HttpStatus.FORBIDDEN),
+    /**
+     * 初始密码还没改 —— 除改密 / 看自己 / 登出之外一律拒绝
+     */
+    AUTH_PASSWORD_MUST_CHANGE("20094", "请先修改初始密码", HttpStatus.FORBIDDEN),
+    /**
+     * 改密时旧密码不对
+     */
+    AUTH_OLD_PASSWORD_WRONG("20095", "原密码不正确"),
+    /**
+     * 新密码不满足规则(太短 / 和旧密码一样)
+     */
+    AUTH_PASSWORD_INVALID("20096", "新密码不符合要求，至少 8 位且不能与原密码相同"),
+    /**
+     * 身份层越权:token 有效,但要动的资源不属于当前用户(资源 owner ≠ 当前用户)
+     */
+    AUTH_PERMISSION_DENIED("20097", "没有权限操作这个资源", HttpStatus.FORBIDDEN),
+    /**
+     * 登录失败次数过多,账号被临时锁定(防爆破;锁定窗口见 smartqa.auth.login.lock-duration)
+     */
+    AUTH_TOO_MANY_ATTEMPTS("20098", "登录失败次数过多，请稍后再试", HttpStatus.TOO_MANY_REQUESTS),
+    /**
+     * 鉴权依赖(Redis)不可用,enforced 模式下拒绝 —— 查不到吊销记录 / 记不了失败次数时不能「当作没事」
+     */
+    AUTH_SERVICE_UNAVAILABLE("20099", "鉴权服务暂时不可用，请稍后重试", HttpStatus.SERVICE_UNAVAILABLE),
 
     ;
 
