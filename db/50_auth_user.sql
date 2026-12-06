@@ -42,3 +42,14 @@ CREATE UNIQUE INDEX IF NOT EXISTS uk_user_username ON t_user (username) WHERE (d
 -- 列表 / 状态过滤
 CREATE INDEX        IF NOT EXISTS idx_user_list   ON t_user (deleted, id) WHERE (deleted = false);
 CREATE INDEX        IF NOT EXISTS idx_user_status ON t_user (status, id) WHERE (deleted = false);
+
+-- ============ seq_user_id（新账号的 ID 发号器）============
+-- ⚠️ 为什么需要它:t_user.id 是 varchar(64),但会话 / 智能体 / 产物 / 知识库那些表的
+--    user_id / owner_user_id / creator_user_id 是 **bigint**,那些模块用
+--    AuthContext.requireUserIdAsLong() 取身份 —— id 不是数字就会抛 10001。
+--    既有种子账号里 'default-user' / 'u_01daf2b30b24' / 'curl-user-*' 就是这种非数字 id
+--    (它们是历史遗留,不能改:改了所有引用它们的历史行都对不上)。
+--    所以:**新账号一律发数字 id**,从 100001 起步(避开既有的 0 / 1),发号器就是这条序列。
+-- ⚠️ 别用 randomUUID 之类的非数字 id —— 那会让「新建账号 + 建智能体」在 enforced 下直接挂。
+CREATE SEQUENCE IF NOT EXISTS seq_user_id START WITH 100001 INCREMENT BY 1;
+

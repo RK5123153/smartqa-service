@@ -12,6 +12,17 @@
 2. **要登录的接口用 `AuthContext.requireUserId()`**（bigint 列用 `requireUserIdAsLong()`）；「只能动自己的东西」用 `requireOwner(...)`；组织角色用 `requireOrgRole(...)`。
 3. **模式开关在公共配置里**：`smartqa.auth.mode=shadow`（只解析不拦，迁移期）/ `enforced`（真拦）。接线期间保持 `shadow`，全部接完 + 前端带上 token 后由 be-auth 切 `enforced`（T23）。
 
+### 0.1 🔴 重要修正：**接线本身就是拦截点，`shadow` 拦不住它**（2026-12-07，be-memory-org 实测发现）
+
+`shadow` 只作用于 `JwtAuthFilter` **那一层**（没带 / 无效 token 也放行）。
+但业务代码里的 `AuthContext.requireUserId()` / `requireUserIdAsLong()` / `requireOwner()` / `requireOrgRole()`
+**不看模式** —— 没有 principal 就直接抛 `AUTH_REQUIRED`(20090) / `ORG_PERMISSION_DENIED`(20069)。
+
+**后果**：某个模块一旦完成身份接线，它的入口对**无 token 请求一律 401/20090**，与 `shadow` / `enforced` 无关。
+- 所以「先接线、靠 shadow 让带 token / 不带 token 混跑观察一段时间」这个窗口**不存在**（我早先在交接里说「shadow 下接线不会打成 401」是错的，以此为准）；
+- rollout 顺序按 team-lead 重排的执行：**先打包「最后一个不含接线的 commit」**，接线随 T23 一起上；
+- 好处：T23 切 `enforced` 时**不会有额外冲击** —— 接了线的入口本来就已经在拦了。
+
 ---
 
 ## 1. 现状：身份是怎么被自报的（要消灭的三种写法）
@@ -44,12 +55,38 @@
 | `requireUserId()` | `String` | 抛 `AUTH_REQUIRED`(20090/401) | **默认用这个**。组织域 / 审计 / 字符串 `user_id` 列 |
 | `requireUserIdAsLong()` | `Long` | 抛 401；ID 不是数字抛 `PARAM_NOT_VALID`(10001/400) | `user_id` 是 **bigint** 的表（`t_chat` / `t_ai_agent` / `t_user_favorite` / `t_ai_customer_service_*` / `t_ai_artifact.owner_user_id` …） |
 | `currentUserId()` | `String`（可 null） | 返回 `null` | **只给审计日志用**（`t_audit_log.actor_user_id` 允许为空；别编假 ID） |
-| `requireOwner(ownerUserId)` | 当前用户 ID | 抛 401；owner 对不上抛 `AUTH_PERMISSION_DENIED`(20097/403) | 「只能改 / 删 / 看自己的东西」——**先查资源再比 owner** |
+| `requireOwner(ownerUserId)` | 当前用户 ID | 抛 401；owner 对不上抛 `AUTH_PERMISSION_DENIED`(20097/403) | 「只能改 / 删 / 看自己的东西」——**先查资源再比 owner**（owner 是**字符串**列时用） |
+| `requireOwnerAsLong(ownerUserId)` | 当前用户 ID(Long) | 抛 401；owner 对不上抛 20097/403；当前用户 id 不是数字抛 10001 | 同上，但 owner 是 **bigint** 列（`t_chat.user_id` / `t_ai_agent.creator_user_id` / `t_ai_artifact.owner_user_id` …）—— 数字比数字，不绕字符串 |
 | `requireOrgRole(orgId, roles...)` | 该用户角色 | 抛 401；不是成员 / 角色不够 / 解析器没接线抛 `ORG_PERMISSION_DENIED`(20069/400) | 组织域角色校验 |
 | `isAuthenticated()` / `current()` / `find()` | — | — | 需要「匿名也放行」的只读接口（尽量少用） |
 | `runWith(principal, runnable)` | — | — | 跨线程带身份（`@Async` / SSE 异步写 / MQ 消费） |
 
-> ⚠️ **bigint vs varchar**：`t_user.id` 是 `varchar(64)`（既有数据里的 user_id 本来就是不透明字符串：`default-user` / `u_01daf2b30b24` / `0` / `1`）。拿 `requireUserId()` 的字符串去比 bigint 列，PG 会报 `operator does not exist: bigint = character varying` —— **bigint 列一律用 `requireUserIdAsLong()`**。
+> ⚠️ **bigint vs varchar**：`t_user.id` 是 `varchar(64)`（既有数据里的 user_id 本来就是不透明字符串：`default-user` / `u_01daf2b30b24` / `0` / `1`）。拿 `requireUserId()` 的字符串去比 bigint 列，PG 会报 `operator does not exist: bigint = character varying` —— **bigint 列一律用 `requireUserIdAsLong()` / `requireOwnerAsLong()`**。详见下面 §2.1.1。
+
+### 2.1.1 🔴 用户 ID 的形状：bigint 列 vs varchar 列（**未决，需 arch-api 拍板**）
+
+**事实**（实测）：
+- `t_user.id` 是 `varchar(64)`；组织域那批表（`t_member` / `t_organization_member` / `t_organization.owner_user_id` / `t_audit_log.actor_user_id` …）的 user 列也是 `varchar(64)`；
+- 会话 / 智能体 / 产物 / 自动化 / 通知 / 知识库这 7 个列是 **bigint**：`t_chat.user_id`、`t_ai_agent.creator_user_id`、`t_user_favorite.user_id`、`t_ai_artifact.owner_user_id`、`t_ai_automation.owner_user_id`、`t_ai_notification.owner_user_id`、`t_ai_customer_service_{file,md}_storage.user_id`；
+- 种子 8 个账号里**只有 `0` 和 `1` 是数字**，另外 6 个（`default-user` / `curl-user-b` / `curl-user-d` / `curl-user-joiner` / `stranger-x` / `u_01daf2b30b24`）是历史遗留的非数字 id —— **不能改**（改了引用它们的历史行全对不上）。
+- 目前**没有任何注册端点**，种子脚本也只保留既有 id、不生成新 id。
+
+**已落地的缓解（两种方案都兼容）**：
+1. **新账号一律发数字 id** —— `db/50_auth_user.sql` 加了发号器 `seq_user_id`（从 100001 起，避开既有 0/1），种子脚本加 `--create-user`：
+   ```bash
+   python smartqa-auth/seed/seed_users.py --create-user t24-verify --display-name "T24 联调账号"
+   # → id=100002（数字），初始密码同种子，must_change_password=true
+   ```
+   → 新账号走 `requireUserIdAsLong()` 不会 10001。**T24 联调必须用这种数字 id 账号**（用 `default-user` / `probe` 之类会假绿或直接 10001）。
+2. `AuthContext.requireOwnerAsLong(Long)` —— bigint owner 列的归属判定用它，别自己转字符串比（`"01"` vs `1` 会误判）。
+
+**仍未决的两条路**（本轮不做，等裁决）：
+| 方案 | 做法 | 代价 |
+|---|---|---|
+| **A（推荐）** | 把那 7 个 bigint 列 `ALTER … TYPE varchar(64)`，全仓统一用 `requireUserId()` / `requireOwner(String)` 字符串比 | 3 个库 7 列 DDL + catalog/chat/knowledge 的 DO 类型与比较改字符串；**DDL 与代码必须同时落**（否则 `bigint = character varying`）；bigint→varchar 无损、表都很小 |
+| **B** | 保持 bigint，只发数字 id | 6 个历史非数字账号永远用不了 bigint 列的功能；且「id 必须数字」这条约束要一直守着，漏一处就是 10001 |
+
+> 现状是**过渡态**：新账号数字 id 已能跑通，legacy 非数字账号在 bigint 列功能上仍是 10001 —— 这个缺口要么靠方案 A 消掉，要么在方案 B 下明确接受。
 
 ### 2.2 错误码（20090-20099 段，arch-api 已批准）
 
@@ -211,10 +248,11 @@ enforced 模式下 Redis 不可用 = **带 token 的请求、登录、登出、�
 | 坑 | 说明 |
 |---|---|
 | **ThreadLocal 不跨线程** | SSE 异步写、`@Async`、RocketMQ 消费线程里 `AuthContext` 是空的 → 用 `runWith` 手动带；过滤器在 `finally` 里清空，线程复用不会串味 |
+| **`shadow` 拦不住 `requireUserId()`** | 见 §0.1：模式只管过滤器那一层；模块一旦接线，无 token 请求就是 401/20090，与模式无关 → 打包/上线顺序要按「先不含接线」来排 |
 | **bigint 列必须用 Long** | 见 §2.1 的提醒，PG 不做隐式 `bigint = varchar` |
 | **别把角色写进 token** | 角色会变（升 / 降级 / 被移出组织），写进 token 要等过期才生效 → `requireOrgRole` 每次请求现查 |
 | **登录 / 改密接口不许加 `@ApiOperationLog`** | 那个切面打印完整入参 = 明文密码进日志 |
-| **Redis 不可用时跟着模式走** | **enforced → fail-closed**：吊销查不了 / 失败次数记不了就拒绝（请求 503、登出 503、改密 503 且**密码不会改**）；**shadow → fail-open** 降级 + WARN。两种模式都打 WARN，enforced 那条要能被监控抓到 |
+| **Redis 不可用时跟着模式走** | **enforced → fail-closed**：吊销查不了 / 失败次数记不了就拒绝（请求 503、登出 503、改密 503 且**密码不会改**）；**shadow → fail-open** 降级 + WARN。两种模式都打 WARN，enforced 那条要能被监控抓到。⚠️ enforced 下 Redis 是**硬依赖**，应急口径见 §7.1 |
 | **登录防爆破按登录名计数** | 窗口内失败 `smartqa.auth.login.max-attempts`（默认 5）次就锁 `lock-duration`（默认 15 分钟），锁定期间**不管密码对不对**一律 429；登录成功清零。⚠️ **已知代价（本轮接受现状）**：攻击者能故意把某个账号锁住 15 分钟（DoS）。下一轮的缓解选项：① 加 IP 维度（要网关传真实 IP，需额外接线）；② 调小 `smartqa.auth.login.lock-duration`（已经是配置项）。**绝不能**为了缓解它改成「密码正确就放行」—— 那等于没有防爆破 |
 | **登录 / 登出 / 改密都写 `t_audit_log`** | auth 模块自己写（`AuthAuditMapper`，不依赖 memory 的 AuditLogService，避免跨模块依赖）；action = `auth.login` / `auth.logout` / `auth.password_change`，details 里**只有登录名和失败原因，绝不含密码 / token**；写审计失败只 ERROR 不阻断业务 |
 | **token 只认 `Authorization` 头** | 不认 query 参数（URL 会泄露）；前端 SSE 用 `fetchEventSource` 没问题 |

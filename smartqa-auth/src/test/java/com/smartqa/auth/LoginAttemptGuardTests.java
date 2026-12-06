@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
@@ -114,7 +115,7 @@ class LoginAttemptGuardTests {
 
         guard.reset("Probe");
 
-        verify(redis).delete(any());
+        verify(redis).delete(anyCollection());
     }
 
     @Test
@@ -154,7 +155,7 @@ class LoginAttemptGuardTests {
     @DisplayName("reset 清不掉也不阻断登录(只 WARN)")
     void resetFailureDoesNotThrow() {
         StringRedisTemplate redis = mock(StringRedisTemplate.class);
-        when(redis.delete(any())).thenThrow(new IllegalStateException("connection refused"));
+        when(redis.delete(anyCollection())).thenThrow(new IllegalStateException("connection refused"));
         LoginAttemptGuard guard = new LoginAttemptGuard(provider(redis), properties(AuthMode.ENFORCED));
 
         assertDoesNotThrow(() -> guard.reset("probe"));

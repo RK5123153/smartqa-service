@@ -159,13 +159,69 @@ def sanitize_username(raw):
     return cleaned[:64]
 
 
+def create_one(username, display_name, initial_password, password_hash):
+    """
+    新建**一个**账号 —— id 由 `seq_user_id` 发号,**一定是数字**。
+
+    ⚠️ 为什么必须是数字:会话 / 智能体 / 产物 / 知识库那些表的 user_id / owner_user_id 是
+    bigint,对应模块用 `AuthContext.requireUserIdAsLong()` 取身份 —— id 不是数字就抛 10001,
+    「新建账号 + 建智能体」在 enforced 下直接挂。既有种子账号里那 6 个非数字 id 是历史遗留
+    (不能改:改了引用它们的历史行全对不上),所以只约束**新**账号。
+    """
+    username = sanitize_username(username)
+    if not username:
+        print("[create] 登录名不能为空(只允许字母/数字/._-)", file=sys.stderr)
+        return 1
+
+    conn = connect(AUTH_DB)
+    conn.autocommit = False
+    cur = conn.cursor()
+    try:
+        cur.execute("SELECT nextval('seq_user_id')")
+        uid = str(cur.fetchone()[0])
+        cur.execute(
+            """
+            INSERT INTO t_user
+                   (id, username, password_hash, display_name, status,
+                    must_change_password, create_time, update_time)
+            VALUES (%s, %s, %s, %s, 'active', true, now(), now())
+            """,
+            (uid, username, password_hash, (display_name or username)[:120]),
+        )
+        conn.commit()
+    except psycopg2.errors.UniqueViolation:
+        conn.rollback()
+        conn.close()
+        print(f"[create] 登录名 {username!r} 已被占用(uk_user_username),换个名字。", file=sys.stderr)
+        return 1
+    except psycopg2.errors.UndefinedTable as exc:
+        conn.rollback()
+        conn.close()
+        print(f"[create] 库结构没准备好:{exc}\n"
+              f"        先把 db/50_auth_user.sql 应用上去(含 seq_user_id 发号器)。", file=sys.stderr)
+        return 1
+    conn.close()
+
+    print(f"[create] 新建账号 id={uid} username={username} "
+          f"(数字 id → bigint 列的模块可直接用 requireUserIdAsLong())")
+    print("[create] 初始密码(登录后强制改密):")
+    print(f"        {initial_password}")
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(description="把库里已引用的 user_id 变成 t_user 行")
     parser.add_argument("--dry-run", action="store_true", help="只打印,不写库")
+    parser.add_argument("--create-user", metavar="USERNAME",
+                        help="只新建一个账号(id 由 seq_user_id 发号,一定是数字),不做全量种子")
+    parser.add_argument("--display-name", metavar="NAME", help="配合 --create-user 的展示名")
     args = parser.parse_args()
 
     initial_password = os.environ.get("SEED_INITIAL_PASSWORD") or DEFAULT_INITIAL_PASSWORD
     password_hash = bcrypt.hashpw(initial_password.encode("utf-8"), bcrypt.gensalt(rounds=10)).decode("utf-8")
+
+    if args.create_user:
+        return create_one(args.create_user, args.display_name, initial_password, password_hash)
 
     print(f"[seed] 目标库 {AUTH_DB} · host {PG_HOST}:{PG_PORT}")
     print("[seed] 扫 distinct user_id …")
