@@ -11,13 +11,14 @@ import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;
 
 /**
- * 空间(租户)控制器 —— {@code /v13/tenant/**}(契约 E-1 / E-2)。
+ * 空间(租户)控制器 —— {@code /v1/tenants/**}(契约 E-1 / E-2)。
  *
- * <p>⚠️ <b>网关前缀 {@code /v13/tenant/**} → {@code lb://smartqa-memory}</b>。
+ * <p>网关 route {@code v1-memory} → {@code lb://smartqa-memory};旧前缀由网关的 legacy
+ * 别名改写进来。
  */
 @RestController
-@RequestMapping("/v13/tenant")
-@Tag(name = "空间", description = "/v13/tenant/** —— 空间信息(当前空间、改名改描述)")
+@RequestMapping("/v1/tenants")
+@Tag(name = "空间", description = "/v1/tenants/** —— 空间信息(当前空间、改名改描述)")
 public class TenantController {
 
     private final TenantService tenantService;

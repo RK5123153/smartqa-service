@@ -18,8 +18,6 @@ public final class OrgConstants {
      * 管理员:完全控制组织
      */
     public static final String ROLE_ADMIN = "admin";
-
-    // ── 角色 ────────────────────────────────────────────────
     /**
      * 编辑者:可编辑内容,不能管理设置
      */
@@ -28,16 +26,12 @@ public final class OrgConstants {
      * 查看者:只能查看 / 搜索
      */
     public static final String ROLE_VIEWER = "viewer";
-    /**
-     * 合法角色集合
-     */
     public static final Set<String> VALID_ROLES = Set.of(ROLE_ADMIN, ROLE_EDITOR, ROLE_VIEWER);
+
     /**
      * 已生效
      */
     public static final String MEMBER_STATUS_ACTIVE = "active";
-
-    // ── 成员状态 ────────────────────────────────────────────
     /**
      * 已邀请待接受
      */
@@ -46,12 +40,11 @@ public final class OrgConstants {
      * 已停用
      */
     public static final String MEMBER_STATUS_SUSPENDED = "suspended";
+
     /**
      * 待审
      */
     public static final String REQUEST_STATUS_PENDING = "pending";
-
-    // ── 申请状态 ────────────────────────────────────────────
     /**
      * 已通过
      */
@@ -64,29 +57,27 @@ public final class OrgConstants {
      * 已撤销
      */
     public static final String REQUEST_STATUS_CANCELED = "canceled";
+
     /**
      * 加入组织
      */
     public static final String REQUEST_TYPE_JOIN = "join";
-
-    // ── 申请类型 ────────────────────────────────────────────
     /**
      * 申请升级角色
      */
     public static final String REQUEST_TYPE_UPGRADE = "upgrade";
+
     /**
      * 空间级密钥
      */
     public static final String KEY_SCOPE_TENANT = "tenant";
-
-    // ── API 密钥作用域 ──────────────────────────────────────
     /**
      * 平台级密钥
      */
     public static final String KEY_SCOPE_PLATFORM = "platform";
-    public static final String ACTION_ORG_CREATE = "org.create";
 
     // ── 审计:动作(action)规范 {@code <域>.<动作>} ────────────
+    public static final String ACTION_ORG_CREATE = "org.create";
     public static final String ACTION_ORG_UPDATE = "org.update";
     public static final String ACTION_ORG_DELETE = "org.delete";
     public static final String ACTION_ORG_INVITE_CODE = "org.invite_code";

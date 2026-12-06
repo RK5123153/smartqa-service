@@ -77,7 +77,7 @@ public class TenantService {
                 .scopeId(String.valueOf(tenant.getId()))
                 .targetType("tenant")
                 .targetId(String.valueOf(tenant.getId()))
-                .requestPath("/v13/tenant/update")
+                .requestPath("/v1/tenants/update")
                 .requestMethod("POST")
                 .outcome(OrgConstants.OUTCOME_SUCCESS)
                 .details("{}")

@@ -14,15 +14,17 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 空间成员控制器 —— {@code /v13/member/**}(契约 E-3 … E-7)。
+ * 空间成员控制器 —— {@code /v1/members/**}(契约 E-3 … E-7)。
  *
- * <p>⚠️ <b>网关前缀 {@code /v13/member/**} → {@code lb://smartqa-memory}</b>。
- * <b>绝不能写成 {@code /admin/member/**}</b> —— {@code /admin/**} 已经是既有 route
- * {@code memory-chats} 的,会被静默打到别处、表现为 404「No static resource」。
+ * <p>网关 route {@code v1-memory} → {@code lb://smartqa-memory};旧前缀由网关的 legacy
+ * 别名改写进来。
+ *
+ * <p>⚠️ <b>别把本域挂到 {@code /admin/**}</b> —— 网关的 {@code block-admin} route 现在对
+ * {@code /admin/**} 和 {@code /v1/admins/**} 一律 403(见 docs/API-UNIFICATION.md §7.3)。
  */
 @RestController
-@RequestMapping("/v13/member")
-@Tag(name = "成员", description = "/v13/member/** —— 空间成员的列表、邀请、改角色、移除、退出")
+@RequestMapping("/v1/members")
+@Tag(name = "成员", description = "/v1/members/** —— 空间成员的列表、邀请、改角色、移除、退出")
 public class MemberController {
 
     private final MemberService memberService;

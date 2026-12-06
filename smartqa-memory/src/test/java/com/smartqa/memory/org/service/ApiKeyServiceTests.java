@@ -48,7 +48,7 @@ class ApiKeyServiceTests {
         try (SqlSession session = factory.openSession()) {
             try (Statement st = session.getConnection().createStatement()) {
                 st.executeUpdate("DELETE FROM t_api_key WHERE name LIKE 'it-test-%'");
-                st.executeUpdate("DELETE FROM t_audit_log WHERE request_path LIKE '%/v13/apikey/%'");
+                st.executeUpdate("DELETE FROM t_audit_log WHERE request_path LIKE '%/v1/api-keys/%'");
             }
             session.commit();
         }

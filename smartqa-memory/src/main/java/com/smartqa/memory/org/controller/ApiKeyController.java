@@ -15,19 +15,19 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 
 /**
- * 平台 API 密钥控制器 —— {@code /v13/apikey/**}(契约 E-8 … E-11)。
+ * 平台 API 密钥控制器 —— {@code /v1/api-keys/**}(契约 E-8 … E-11)。
  *
  * <p>🔴 <b>安全约定(前端必须知道)</b>:
  * <ul>
- *   <li>{@code POST /v13/apikey/create} 的响应里<b>多一个 {@code token} 字段</b> ——
+ *   <li>{@code POST /v1/api-keys/create} 的响应里<b>多一个 {@code token} 字段</b> ——
  *       那是<b>明文,只出现这一次</b>。前端必须提示用户「立刻保存,关掉就看不到了」;</li>
  *   <li>其它接口(列表 / 更新)里的 {@code apiKey} <b>永远是掩码</b>(前 4 + 后 4);</li>
  *   <li>服务端<b>不存明文</b> —— 丢了只能吊销重发。</li>
  * </ul>
  */
 @RestController
-@RequestMapping("/v13/apikey")
-@Tag(name = "API 密钥", description = "/v13/apikey/** —— 平台 API 密钥的签发、列表、更新、吊销")
+@RequestMapping("/v1/api-keys")
+@Tag(name = "API 密钥", description = "/v1/api-keys/** —— 平台 API 密钥的签发、列表、更新、吊销")
 public class ApiKeyController {
 
     private final ApiKeyService apiKeyService;

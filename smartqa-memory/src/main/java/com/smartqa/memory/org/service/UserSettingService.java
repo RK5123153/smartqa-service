@@ -28,48 +28,19 @@ import java.util.Set;
 @Service
 public class UserSettingService {
 
-    /**
-     * 系统设置的作用域类型
-     */
     private static final String SCOPE_SYSTEM = "system";
-
-    /**
-     * 用户设置的作用域类型
-     */
     private static final String SCOPE_USER = "user";
-
-    /**
-     * 系统设置的默认作用域 ID(空串)
-     */
     private static final String SCOPE_ID_EMPTY = "";
-
-    /**
-     * 助手偏好的设置键
-     */
     private static final String KEY_ASSISTANT = "assistant";
-
-    /**
-     * 记忆配置的设置键
-     */
     private static final String KEY_MEMORY = "memory";
-
-    /**
-     * 记忆工作区开关的设置键(系统级)
-     */
     private static final String KEY_MEMORY_WORKSPACE = "memory_workspace_enabled";
-
-    /**
-     * 助手权限上限的三个合法取值
-     */
     private static final String ACCESS_READ_ONLY = "read_only";
     private static final String ACCESS_CONFIRM = "confirm";
     private static final String ACCESS_AUTO_WRITE = "auto_write";
 
     /**
-     * 记忆写入模式的合法取值 —— 和前端 {@code MEMORY_WRITE_MODES} 一致。
-     *
-     * <p>⚠️ 之前后端<b>不校验</b>这个字段:传 {@code "bogus"} 也 200 落库,
-     * 读出来是前端不认识的枚举值,用户看到「未知」。现在非法值直接拒。
+     * 记忆写入模式的合法取值 —— 必须和前端 {@code MEMORY_WRITE_MODES} 一致。
+     * 非法值直接拒:落库一个前端不认识的枚举,用户看到的是「未知」。
      */
     private static final Set<String> WRITE_MODES = Set.of("explicit_only", "auto");
 
@@ -127,7 +98,7 @@ public class UserSettingService {
                 .scopeType(scope)
                 .scopeId(id)
                 .targetType("setting")
-                .requestPath("/v13/settings/update")
+                .requestPath("/v1/settings/update")
                 .requestMethod("POST")
                 .outcome(OrgConstants.OUTCOME_SUCCESS)
                 .details(JsonUtil.toJsonString(java.util.Map.of("keys", req.getSettings().keySet())))
@@ -173,7 +144,7 @@ public class UserSettingService {
                 .scopeId(operator)
                 .targetType("setting")
                 .targetId(KEY_ASSISTANT)
-                .requestPath("/v13/settings/assistant/update")
+                .requestPath("/v1/settings/assistant/update")
                 .requestMethod("POST")
                 .outcome(OrgConstants.OUTCOME_SUCCESS)
                 .details(JsonUtil.toJsonString(java.util.Map.of("maxAccessLevel", level)))
@@ -213,18 +184,16 @@ public class UserSettingService {
     }
 
     /**
-     * 保存记忆配置(E-16)—— <b>增量合并</b>,不是整体覆盖。
+     * 保存记忆配置(E-16)—— <b>增量合并</b>:只覆盖请求里<b>显式出现</b>的字段
+     * ({@link MemorySettingsUpdateReqVO#getPresentFields()})。
      *
-     * <p>⚠️ 早期版本是整体覆盖(new 一个 Map 再 put 全部 11 个字段),没传的字段被静默写成 null:
-     * 前端只传 3 个字段就会抹掉另外 8 个高级配置,而且前端无法察觉。现在只覆盖请求里<b>显式出现</b>
-     * 的字段(见 {@link MemorySettingsUpdateReqVO#getPresentFields()}),语义和
-     * {@link #setMemoryEnabled} 一致 —— 那个接口一直是「读现有 → 改一个键 → 写回」。
+     * <p>⚠️ 整体覆盖会把没传的字段静默写成 null —— 前端只传 3 个字段就抹掉另外 8 个高级配置,
+     * 界面上还看不出来。
      */
     public MemorySettingsVO saveMemorySettings(MemorySettingsUpdateReqVO req) {
         String operator = OrgConstants.resolveOperator(req.getOperatorUserId());
 
-        // 写入模式必须先校验:后端原先不校验,传 "bogus" 也能 200 落库,
-        // 落进去之后读出来是个前端不认识的枚举值,用户看到的是「未知」。
+        // 非法写入模式必须拒:落库一个前端不认识的枚举,用户看到的是「未知」。
         String writeMode = normalizeWriteMode(req.getWriteMode());
         if (req.getPresentFields().contains("writeMode") && writeMode == null) {
             throw new BizException(ResponseCodeEnum.PARAM_NOT_VALID.getErrorCode(),
@@ -254,7 +223,7 @@ public class UserSettingService {
                 .scopeId(operator)
                 .targetType("setting")
                 .targetId(KEY_MEMORY)
-                .requestPath("/v13/settings/memory/update")
+                .requestPath("/v1/settings/memory/update")
                 .requestMethod("POST")
                 .outcome(OrgConstants.OUTCOME_SUCCESS)
                 // 记下这次动了哪些字段,出问题好回溯
@@ -303,7 +272,7 @@ public class UserSettingService {
                 .scopeId(operator)
                 .targetType("setting")
                 .targetId(KEY_MEMORY)
-                .requestPath("/v13/settings/memory/enabled")
+                .requestPath("/v1/settings/memory/enabled")
                 .requestMethod("POST")
                 .outcome(OrgConstants.OUTCOME_SUCCESS)
                 .details(JsonUtil.toJsonString(java.util.Map.of("enabled", Boolean.TRUE.equals(req.getEnabled()))))

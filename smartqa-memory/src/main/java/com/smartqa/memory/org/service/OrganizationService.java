@@ -32,14 +32,7 @@ import java.util.UUID;
 @Service
 public class OrganizationService {
 
-    /**
-     * 搜索结果默认条数
-     */
     private static final int DEFAULT_SEARCH_LIMIT = 20;
-
-    /**
-     * 搜索结果上限
-     */
     private static final int MAX_SEARCH_LIMIT = 100;
 
     private final OrganizationMapper organizationMapper;
@@ -154,7 +147,7 @@ public class OrganizationService {
                 .scopeId(id)
                 .targetType("organization")
                 .targetId(id)
-                .requestPath("/v13/org/create")
+                .requestPath("/v1/organizations/create")
                 .requestMethod("POST")
                 .outcome(OrgConstants.OUTCOME_SUCCESS)
                 .details(JsonUtil.toJsonString(java.util.Map.of("name", name)))
@@ -194,7 +187,7 @@ public class OrganizationService {
                 .scopeId(org.getId())
                 .targetType("organization")
                 .targetId(org.getId())
-                .requestPath("/v13/org/update")
+                .requestPath("/v1/organizations/update")
                 .requestMethod("POST")
                 .outcome(OrgConstants.OUTCOME_SUCCESS)
                 .details("{}")
@@ -236,7 +229,7 @@ public class OrganizationService {
                 .scopeId(org.getId())
                 .targetType("organization")
                 .targetId(org.getId())
-                .requestPath("/v13/org/delete")
+                .requestPath("/v1/organizations/delete")
                 .requestMethod("POST")
                 .outcome(OrgConstants.OUTCOME_SUCCESS)
                 .details("{}")
@@ -274,7 +267,7 @@ public class OrganizationService {
                 .scopeId(org.getId())
                 .targetType("organization")
                 .targetId(org.getId())
-                .requestPath("/v13/org/invite-code")
+                .requestPath("/v1/organizations/invite-code")
                 .requestMethod("POST")
                 .outcome(OrgConstants.OUTCOME_SUCCESS)
                 .details("{}")
@@ -356,8 +349,6 @@ public class OrganizationService {
                     .status(OrgConstants.MEMBER_STATUS_ACTIVE)
                     .joinedAt(Instant.now())
                     .build());
-            // ⚠️ 再查一次拿自增 ID:@Insert 不会把主键回填到实体上
-            orgMemberMapper.selectByOrgAndUser(org.getId(), req.getUserId());
         } else {
             existing.setRole(req.getRole().trim().toLowerCase(Locale.ROOT));
             existing.setTenantId(req.getTenantId());
@@ -372,7 +363,7 @@ public class OrganizationService {
                 .scopeId(org.getId())
                 .targetType("organization_member")
                 .targetUserId(req.getUserId())
-                .requestPath("/v13/org/member/invite")
+                .requestPath("/v1/organizations/member/invite")
                 .requestMethod("POST")
                 .outcome(OrgConstants.OUTCOME_SUCCESS)
                 .details(JsonUtil.toJsonString(java.util.Map.of("role", req.getRole())))
@@ -411,7 +402,7 @@ public class OrganizationService {
                 .targetType("organization_member")
                 .targetId(String.valueOf(member.getId()))
                 .targetUserId(member.getUserId())
-                .requestPath("/v13/org/member/update-role")
+                .requestPath("/v1/organizations/member/update-role")
                 .requestMethod("POST")
                 .outcome(OrgConstants.OUTCOME_SUCCESS)
                 .details(JsonUtil.toJsonString(java.util.Map.of("role", newRole)))
@@ -447,7 +438,7 @@ public class OrganizationService {
                 .targetType("organization_member")
                 .targetId(String.valueOf(member.getId()))
                 .targetUserId(member.getUserId())
-                .requestPath("/v13/org/member/delete")
+                .requestPath("/v1/organizations/member/delete")
                 .requestMethod("POST")
                 .outcome(OrgConstants.OUTCOME_SUCCESS)
                 .details("{}")
@@ -513,7 +504,7 @@ public class OrganizationService {
                     .targetType("organization")
                     .targetId(org.getId())
                     .targetUserId(operator)
-                    .requestPath("/v13/org/join")
+                    .requestPath("/v1/organizations/join")
                     .requestMethod("POST")
                     .outcome(OrgConstants.OUTCOME_ACCEPTED)
                     .details("{}")
@@ -528,8 +519,6 @@ public class OrganizationService {
                 .status(OrgConstants.MEMBER_STATUS_ACTIVE)
                 .joinedAt(Instant.now())
                 .build());
-        // ⚠️ 再查一次拿自增 ID:@Insert 不会把主键回填到实体上
-        orgMemberMapper.selectByOrgAndUser(org.getId(), operator);
 
         auditLogService.record(AuditLogDO.builder()
                 .actorUserId(operator)
@@ -540,7 +529,7 @@ public class OrganizationService {
                 .targetType("organization")
                 .targetId(org.getId())
                 .targetUserId(operator)
-                .requestPath("/v13/org/join")
+                .requestPath("/v1/organizations/join")
                 .requestMethod("POST")
                 .outcome(OrgConstants.OUTCOME_SUCCESS)
                 .details(JsonUtil.toJsonString(java.util.Map.of("role", targetRole)))
@@ -579,7 +568,7 @@ public class OrganizationService {
                 .targetType("organization")
                 .targetId(org.getId())
                 .targetUserId(operator)
-                .requestPath("/v13/org/leave")
+                .requestPath("/v1/organizations/leave")
                 .requestMethod("POST")
                 .outcome(OrgConstants.OUTCOME_SUCCESS)
                 .details("{}")
@@ -653,8 +642,6 @@ public class OrganizationService {
                         .status(OrgConstants.MEMBER_STATUS_ACTIVE)
                         .joinedAt(Instant.now())
                         .build());
-                // ⚠️ 再查一次拿自增 ID:@Insert 不会把主键回填到实体上
-                orgMemberMapper.selectByOrgAndUser(org.getId(), request.getUserId());
             } else {
                 existing.setRole(role);
                 orgMemberMapper.updateOrgMember(existing);
@@ -670,7 +657,7 @@ public class OrganizationService {
                 .targetType("join_request")
                 .targetId(request.getId())
                 .targetUserId(request.getUserId())
-                .requestPath("/v13/org/join-request/review")
+                .requestPath("/v1/organizations/join-request/review")
                 .requestMethod("POST")
                 .outcome(approved ? OrgConstants.OUTCOME_SUCCESS : OrgConstants.OUTCOME_CANCELED)
                 .details(JsonUtil.toJsonString(java.util.Map.of("approved", approved)))
@@ -701,7 +688,7 @@ public class OrganizationService {
                 .targetType("organization")
                 .targetId(org.getId())
                 .targetUserId(operator)
-                .requestPath("/v13/org/request-upgrade")
+                .requestPath("/v1/organizations/request-upgrade")
                 .requestMethod("POST")
                 .outcome(OrgConstants.OUTCOME_ACCEPTED)
                 .details(JsonUtil.toJsonString(java.util.Map.of("requestedRole", req.getRequestedRole())))
@@ -818,7 +805,7 @@ public class OrganizationService {
                 .scopeId(org.getId())
                 .targetType("agent")
                 .targetId(agentId)
-                .requestPath("/v13/org/agent-share/create")
+                .requestPath("/v1/organizations/agent-share/create")
                 .requestMethod("POST")
                 .outcome(OrgConstants.OUTCOME_SUCCESS)
                 .details(JsonUtil.toJsonString(java.util.Map.of(
@@ -850,7 +837,7 @@ public class OrganizationService {
                 .scopeId(org.getId())
                 .targetType("agent")
                 .targetId(share.getId())
-                .requestPath("/v13/org/agent-share/delete")
+                .requestPath("/v1/organizations/agent-share/delete")
                 .requestMethod("POST")
                 .outcome(OrgConstants.OUTCOME_SUCCESS)
                 .details(JsonUtil.toJsonString(java.util.Map.of("agentId", share.getAgentId())))
@@ -885,12 +872,9 @@ public class OrganizationService {
         if (id == null || id.isBlank()) {
             throw new BizException(ResponseCodeEnum.ORG_NOT_FOUND);
         }
-        // ⚠️ id 列是 uuid,SQL 里写的是 CAST(#{id} AS uuid):传一个不是 UUID 的字符串
-        //    (前端把别的字段当 id 传了、或者 id 被截断),PostgreSQL 会抛
-        //    「invalid input syntax for type uuid」。那是 DataAccessException,兜底 handler
-        //    只认 ErrorResponse / BizException,于是回 500「服务器内部错误」——
-        //    用户看到的是「服务端坏了」,实际是这个 id 根本不可能存在。
-        //    这里先把住格式:格式不对就是「查不到这个组织」(20060),和 id 合法但查不到同一个结果。
+        // ⚠️ id 列是 uuid,SQL 里是 CAST(#{id} AS uuid):非 UUID 字符串会让 PG 抛
+        //    DataAccessException,兜底 handler 不认 → 回 500「服务器内部错误」。
+        //    格式不对就按「查不到这个组织」(20060)处理,和 id 合法但查不到同一个结果。
         if (!isUuid(id)) {
             throw new BizException(ResponseCodeEnum.ORG_NOT_FOUND);
         }
@@ -904,8 +888,8 @@ public class OrganizationService {
     /**
      * 是不是一个格式合法的 UUID。
      *
-     * <p>⚠️ 不用 {@code UUID.fromString}:它对 {@code "1-1-1-1-1"} 这种短横线分段形式是宽容的
-     * (能解析出来),而 PostgreSQL 的 uuid 类型只认 8-4-4-4-12 的标准形式 —— 宽容了反而漏判。
+     * <p>⚠️ 不用 {@code UUID.fromString}:它对 {@code "1-1-1-1-1"} 也解析得出来,
+     * 而 PG 的 uuid 只认 8-4-4-4-12 —— 宽容了反而漏判。
      */
     private static boolean isUuid(String value) {
         return value != null && value.trim().matches(

@@ -14,14 +14,14 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 审计日志控制器 —— {@code /v13/audit/**}(契约 E-12)。
+ * 审计日志控制器 —— {@code /v1/audit-logs/**}(契约 E-12)。
  *
  * <p>⚠️ <b>游标分页,不是页码分页</b>:响应是 {@link CursorResponse},顶层给
  * {@code size} / {@code hasMore} / {@code nextCursor},{@code nextCursor=0} 表示没有更老的行。
  */
 @RestController
-@RequestMapping("/v13/audit")
-@Tag(name = "审计日志", description = "/v13/audit/** —— 审计日志的游标分页查询")
+@RequestMapping("/v1/audit-logs")
+@Tag(name = "审计日志", description = "/v1/audit-logs/** —— 审计日志的游标分页查询")
 public class AuditLogController {
 
     private final AuditLogService auditLogService;

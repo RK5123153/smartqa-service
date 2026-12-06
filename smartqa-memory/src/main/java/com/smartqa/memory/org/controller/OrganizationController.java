@@ -13,18 +13,17 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 
 /**
- * 组织控制器 —— {@code /v13/org/**}(契约 D-1 … D-21、A-14 … A-16)。
+ * 组织控制器 —— {@code /v1/organizations/**}(契约 D-1 … D-21、A-14 … A-16)。
  *
- * <p>⚠️ <b>网关前缀 {@code /v13/org/**} → {@code lb://smartqa-memory}</b>
- * (route id {@code org-members},架构师已加好)。前端两种形态都发:带 {@code /api}
- * 前缀和不带 —— 网关的 RewritePath 会把 {@code /api} 剥掉。
+ * <p>网关 route {@code v1-memory} → {@code lb://smartqa-memory};旧前缀由网关的 legacy
+ * 别名改写进来(映射表与下线条件见 docs/API-UNIFICATION.md §3.3 / §4.3)。
  *
  * <p>⚠️ <b>本类不做鉴权</b>:整个后端目前没有鉴权层(没引 Spring Security、没加全局拦截器
  * —— 加上去会破坏既有所有接口)。「操作者是谁」由请求体里的 {@code operatorUserId} 决定。
  */
 @RestController
-@RequestMapping("/v13/org")
-@Tag(name = "组织", description = "/v13/org/** —— 组织、组织成员、加入申请、智能体共享")
+@RequestMapping("/v1/organizations")
+@Tag(name = "组织", description = "/v1/organizations/** —— 组织、组织成员、加入申请、智能体共享")
 public class OrganizationController {
 
     private final OrganizationService organizationService;

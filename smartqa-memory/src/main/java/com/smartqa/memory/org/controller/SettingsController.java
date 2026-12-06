@@ -12,18 +12,15 @@ import org.springframework.web.bind.annotation.*;
 import java.util.Map;
 
 /**
- * 设置控制器 —— {@code /v13/settings/**}(契约 E-13 … E-17、I-8 / I-9)。
+ * 设置控制器 —— {@code /v1/settings/**}(契约 E-13 … E-17、I-8 / I-9)。
  *
- * <p>⚠️ <b>根路径与子路径共存</b>:类上是 {@code @RequestMapping("/v13/settings")},
- * 根用 {@code @GetMapping("")} / {@code @PostMapping("/update")},
- * 子路径用 {@code @GetMapping("/assistant")} —— <b>不许把类上的 RequestMapping 写成根再配子路径</b>(会撞)。
- *
- * <p>⚠️ <b>整个 {@code /v13/settings/**} 命名空间归 impl-org</b>(架构师划的),
- * 避免和别的实现者抢路由。
+ * <p>⚠️ <b>根路径与子路径共存</b>:类上是 {@code @RequestMapping("/v1/settings")},
+ * 根用 {@code @GetMapping("")},子路径用 {@code @GetMapping("/assistant")} 等。
+ * 网关因此要写<b>两条</b>别名:精确的根路径一条、通配的子路径一条。
  */
 @RestController
-@RequestMapping("/v13/settings")
-@Tag(name = "设置", description = "/v13/settings/** —— 系统设置、助手偏好、记忆配置")
+@RequestMapping("/v1/settings")
+@Tag(name = "设置", description = "/v1/settings/** —— 系统设置、助手偏好、记忆配置")
 public class SettingsController {
 
     private final UserSettingService userSettingService;
