@@ -266,6 +266,40 @@ class JwtAuthFilterTests {
     }
 
     @Test
+    @DisplayName("enforced:吊销存储不可用(Redis 挂)→ 503 + 20099,不放行(fail-closed)")
+    void enforcedRevocationUnavailable() throws Exception {
+        revocationStore.unavailable = true;
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        RecordingChain chain = new RecordingChain();
+
+        run(filter(AuthMode.ENFORCED), request("GET", "/v13/agent/list", issueToken(false)), response, chain);
+
+        assertFalse(chain.called.get(), "查不到吊销记录时必须拒绝,不能当作没吊销");
+        assertEquals(503, response.getStatus());
+        assertTrue(response.getContentAsString().contains("\"errorCode\":\"20099\""));
+    }
+
+    @Test
+    @DisplayName("shadow:吊销存储不可用 → 照常放行(迁移期不能因为 Redis 抖一下把线上打挂)")
+    void shadowRevocationUnavailable() throws Exception {
+        revocationStore.unavailable = true;
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        RecordingChain chain = new RecordingChain();
+
+        // shadow 下存储自己会降级(不抛);这里用抛异常的桩模拟「实现没按模式降级」的极端情况,
+        // 过滤器必须兜住:shadow 不拦请求,最多当匿名处理
+        try {
+            run(filter(AuthMode.SHADOW), request("GET", "/v13/agent/list", issueToken(false)), response, chain);
+        } catch (TokenRevocationUnavailableException e) {
+            // 过滤器没接住 → 说明 shadow 也会被 Redis 拖死,这是缺陷
+            org.junit.jupiter.api.Assertions.fail("shadow 模式下吊销存储不可用不该让请求失败");
+        }
+
+        assertTrue(chain.called.get());
+        assertEquals(200, response.getStatus());
+    }
+
+    @Test
     @DisplayName("Authorization 头大小写不敏感(Bearer / bearer 都认)")
     void bearerCaseInsensitive() throws Exception {
         MockHttpServletRequest request = new MockHttpServletRequest("GET", "/v13/agent/list");

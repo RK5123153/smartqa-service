@@ -79,6 +79,30 @@ class AuthContextTests {
     }
 
     @Test
+    @DisplayName("requireOwnerAsLong:bigint owner 列用它 —— 数字比数字,不绕字符串")
+    void requireOwnerAsLong() {
+        AuthContext.set(principal("100002"));
+
+        assertEquals(100002L, AuthContext.requireOwnerAsLong(100002L));
+
+        BizException ex = assertThrows(BizException.class, () -> AuthContext.requireOwnerAsLong(100003L));
+        assertEquals(ResponseCodeEnum.AUTH_PERMISSION_DENIED.getErrorCode(), ex.getErrorCode());
+        assertEquals(403, ex.getHttpStatus().value());
+
+        // owner 为 null 也必须拒
+        assertThrows(BizException.class, () -> AuthContext.requireOwnerAsLong(null));
+    }
+
+    @Test
+    @DisplayName("requireOwnerAsLong:当前用户 id 不是数字 → 10001(不是 403,免得把「账号形状问题」误报成越权)")
+    void requireOwnerAsLongNonNumericUser() {
+        AuthContext.set(principal("default-user"));
+
+        BizException ex = assertThrows(BizException.class, () -> AuthContext.requireOwnerAsLong(1L));
+        assertEquals(ResponseCodeEnum.PARAM_NOT_VALID.getErrorCode(), ex.getErrorCode());
+    }
+
+    @Test
     @DisplayName("requireOrgRole:没接 OrgRoleResolver → 拒绝(20069),不是放行")
     void requireOrgRoleWithoutResolver() {
         AuthContext.set(principal("u_1"));

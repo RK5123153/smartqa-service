@@ -23,11 +23,26 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
  * <p>连接参数走系统属性 / 环境变量,和 application-dev.yml 保持同一套名字:
  * {@code -Dpostgres.url=... -Dpostgres.username=... -Dpostgres.password=...}
  * 或环境变量 {@code POSTGRES_URL / POSTGRES_USERNAME / POSTGRES_PASSWORD}。
+ *
+ * <p>🔴 <b>默认不连库,必须显式指定</b> —— {@code postgres.url} 没传就直接抛异常。
+ * <ul>
+ *   <li>历史上这里默认连 {@code robot} 库,而本轮 DDL 全在 {@code pg_*} 库 → 测试报
+ *       「relation does not exist」,看起来像代码缺陷,其实是连错库;更糟的是它让人以为「测试跑过了」。</li>
+ *   <li>也不能把默认指向某个真实开发库:那会让测试**写脏真实数据**。</li>
+ * </ul>
+ * 各模块该连哪个库:
+ * <pre>
+ *   catalog / media            → pg_catalog
+ *   chat / memory / auth       → pg_chat
+ *   knowledge                  → pg_knowledge
+ *   retrieval                  → pg_retrieval
+ * </pre>
+ * 例:{@code mvn -o test -pl smartqa-catalog -Dpostgres.url=jdbc:postgresql://192.168.100.101:5432/pg_catalog}
+ * <p>⚠️ 一次 reactor run 只能带一个 {@code -Dpostgres.url}:多模块共用一个库会产生「表不存在」的假失败,
+ * 要按模块分开跑。
  */
 public final class MybatisTestSupport {
 
-    /** 和 application-dev.yml 里的默认值保持一致 */
-    private static final String DEFAULT_URL = "jdbc:postgresql://192.168.100.101:5432/robot";
     private static final String DEFAULT_USER = "postgres";
     private static final String DEFAULT_PASSWORD = "postgres";
 
@@ -39,7 +54,23 @@ public final class MybatisTestSupport {
 
     public static DataSource dataSource() {
         DriverManagerDataSource ds = new DriverManagerDataSource();
-        String url = prop("postgres.url", DEFAULT_URL);
+        String url = prop("postgres.url", null);
+        if (url == null) {
+            throw new IllegalStateException("""
+                    没有指定测试要连哪个库 —— 故意不设默认库(默认指向 robot 会连错库、默认指向真实库会写脏数据)。
+
+                    请显式传:  -Dpostgres.url=jdbc:postgresql://192.168.100.101:5432/<库名>
+                    或环境变量:POSTGRES_URL=jdbc:postgresql://192.168.100.101:5432/<库名>
+
+                    各模块该连哪个库:
+                      catalog / media      → pg_catalog
+                      chat / memory / auth → pg_chat
+                      knowledge            → pg_knowledge
+                      retrieval            → pg_retrieval
+
+                    例:mvn -o test -pl smartqa-catalog -Dpostgres.url=jdbc:postgresql://192.168.100.101:5432/pg_catalog
+                    """);
+        }
         if (P6SPY_ENABLED) {
             // ⚠️ spy.properties 里 deregisterdrivers=true,会把真实的 pg 驱动从 DriverManager 里摘掉;
             //    而 DriverManagerDataSource 走的是 DriverManager.getConnection ——

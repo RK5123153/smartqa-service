@@ -541,7 +541,7 @@ app:
       - bailian
       - minimax
 
-  # 提示词模板的附属配置(/v7/ai/**):aliases = 模板变量名 → 别名(调用方实际传的参数名),同名参数优先。
+  # 提示词模板的附属配置(/v1/prompt-templates/**):aliases = 模板变量名 → 别名(调用方实际传的参数名),同名参数优先。
   # ⚠️ 别用 "*" 当 key —— Spring Boot 的宽松绑定不认,启动会报 ConverterNotFound。
 
   # 加新模板 = 往 src/main/resources/prompts/ 放一个 .st 文件,需要别名映射时在这里加一段。

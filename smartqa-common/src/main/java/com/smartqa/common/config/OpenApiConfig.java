@@ -29,13 +29,14 @@ public class OpenApiConfig {
                                 **对话路径**:
                                 - `/ai/**`      —— ChatModel 直连,多模型路由(`?model=`),无记忆
                                 - `/v2/ai/**`   —— ChatClient + 会话记忆(`?chatId=`),Cassandra 版,重启不丢
-                                - `/v3/ai/**`   —— Prompt 说明书(`/v3/ai/prompt` 看结构、`/v3/ai/roles` 看角色)
+                                - `/v1/prompts/**` —— Prompt 说明书(`GET /v1/prompts` 看结构、`/v1/prompts/roles` 看角色)
                                 - `/v4/ai/**`   —— 手写版聊天记忆(不依赖 Spring AI 的 ChatMemory),
                                                   内存版、重启即丢;`/v4/ai/chats/{chatId}` 能直接看存了什么
-                                - `/v7/ai/**`   —— 提示词模板(`.st` 文件 + 占位符),
+                                - `/v1/prompt-templates/**` —— 提示词模板(`.st` 文件 + 占位符),
                                                   支持自定义占位符定界符(`#!delimiters=<>`)与多角色
                                                   (`#!role=system/user/assistant`);
-                                                  `/v7/ai/templates` 看模板清单、`/v7/ai/template` 预览渲染结果
+                                                  `/v1/prompt-templates/templates` 看模板清单、
+                                                  `/v1/prompt-templates/template` 预览渲染结果
                                 - `/v8/ai/**`   —— 结构化输出:模型吐 JSON,直接转成 Bean / Map / List
                                                   (`BeanOutputConverter` / `MapOutputConverter` / `ListOutputConverter`)
                                 - `/v9/ai/**`   —— 多模态(看图说话):上传图片 + SSE 流式
@@ -45,7 +46,8 @@ public class OpenApiConfig {
                                 - `/customer-service/**` —— AI 客服:知识库问答文件的上传与管理 + 问答(SSE)
 
                                 **流式接口说明**:`/ai/generateStream`、`/v2/ai/generateStream`、
-                                `/v3/ai/generateStream`、`/v4/ai/generateStream`、`/v7/ai/generateStream`、
+                                `/v1/prompts/generateStream`、`/v4/ai/generateStream`、
+                                `/v1/prompt-templates/generateStream`、
                                 `/v9/ai/generateStream`、`/mcp/ai/generateStream`、`/chat/completion`、
                                 `/customer-service/chat`
                                 返回 SSE(`text/event-stream`),事件名分四种:

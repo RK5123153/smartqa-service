@@ -9,7 +9,7 @@ import org.springframework.ai.chat.prompt.Prompt;
 /**
  * Prompt / Message 的「说明书」工具 —— 把 Spring AI 的提示词容器摊开给人看。
  *
- * <p>本类不改变任何请求,只做「读」:把 Prompt 里的消息摊平成 {@link MessageView}(位置 + 角色 + 类型 + 文本),供 {@code /v3/ai/prompt} 展示。
+ * <p>本类不改变任何请求,只做「读」:把 Prompt 里的消息摊平成 {@link MessageView}(位置 + 角色 + 类型 + 文本),供 {@code /v1/prompts} 展示。
  */
 public final class PromptSupport {
 
@@ -87,6 +87,6 @@ public final class PromptSupport {
                         "AI 上一轮的回复。把它一起带上,模型才知道上文说了什么,多轮对话才连贯。"),
                 new RoleDoc(MessageType.TOOL.getValue(), MessageType.TOOL.name(), "工具角色",
                         "外部工具(查天气、查数据库等)的调用结果回填给模型。"
-                                + "本项目已在 /v2/ai/** 上接入工具调用(?tools= 指定),但这条说明书路径不带工具,这里只作概念说明。"));
+                                + "本项目已在 /v1/chat/** 上接入工具调用(?tools= 指定),但这条说明书路径不带工具,这里只作概念说明。"));
     }
 }

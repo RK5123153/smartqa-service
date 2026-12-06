@@ -119,7 +119,7 @@ public class ChatModelRegistry {
             throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, String.format(
                     "provider '%s' 下临时构建的模型已达上限(%d 个):每个模型都会带一套自己的 HTTP 客户端"
                             + "(连接池 + 线程池),不设上限的话乱传模型名就能把它们撑爆。"
-                            + "请改用已登记的模型名(yml 里的别名,或 GET /v13/models 里的 code)。",
+                            + "请改用已登记的模型名(yml 里的别名,或 GET /v1/models 里的 code)。",
                     providerName, MAX_DYNAMIC_MODELS));
         }
 

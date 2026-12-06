@@ -1,5 +1,6 @@
 package com.smartqa.common.aspect;
 
+import com.smartqa.common.support.LogRedactor;
 import com.smartqa.common.utils.JsonUtil;
 import java.lang.reflect.Method;
 import java.util.Arrays;
@@ -50,7 +51,7 @@ public class ApiOperationLogAspect {
 
         // 入参转 JSON:每个参数单独转,某一个转不了不影响其它的
         String argsJsonStr = Arrays.stream(joinPoint.getArgs())
-                .map(this::safeToJson)
+                .map(ApiOperationLogAspect::safeToJson)
                 .collect(Collectors.joining(", "));
 
         log.info("====== 请求开始: [{}], 入参: {}, 请求类: {}, 请求方法: {} =================================== ",
@@ -84,9 +85,14 @@ public class ApiOperationLogAspect {
     }
 
     /**
-     * 转 JSON 字符串 —— <b>转不了不能把请求搞挂</b>。
+     * 转 JSON 字符串 —— <b>转不了不能把请求搞挂</b>,<b>而且必须先脱敏再截断</b>。
+     *
+     * <p>🔴 <b>脱敏是硬要求</b>:这个切面打的是接口的完整入参 / 出参,而签发密钥接口的出参里是
+     * <b>明文 token(只出现这一次)</b>、登录 / 改密的入参里是明文密码 —— 不脱敏就是凭据落盘
+     * (实测已在 {@code docs/deploy} 的日志里扫出过两把明文 API 密钥)。
+     * 脱敏规则见 {@link LogRedactor};顺序必须是「先脱敏、再截断」,反过来会把密钥截成半截但仍可辨认。
      */
-    private String safeToJson(Object obj) {
+    static String safeToJson(Object obj) {
         if (obj == null) {
             return "null";
         }
@@ -100,11 +106,18 @@ public class ApiOperationLogAspect {
                     + ", contentType=" + file.getContentType() + "}";
         }
         try {
-            return truncate(JsonUtil.toJsonString(obj));
+            String json = JsonUtil.toJsonString(obj);
+            String redacted = LogRedactor.redact(json);
+            // ⚠️ 脱敏失败(解析不了)就整条丢弃:宁可少一条日志,也不能把没脱敏的内容落盘
+            return truncate(redacted != null
+                    ? redacted
+                    : "[脱敏失败,已丢弃:" + obj.getClass().getSimpleName() + "]");
         } catch (RuntimeException e) {
             // Jackson 转不了(循环引用 / 没有 getter 的第三方对象 / SSE 这类特殊返回值)
             try {
-                return truncate(String.valueOf(obj)) + " (转 JSON 失败:" + e.getClass().getSimpleName() + ")";
+                // ⚠️ 退回 toString 同样要过值脱敏:对象的 toString 里完全可能带着 token
+                return truncate(LogRedactor.maskValue(String.valueOf(obj)))
+                        + " (转 JSON 失败:" + e.getClass().getSimpleName() + ")";
             } catch (RuntimeException ignored) {
                 return obj.getClass().getName() + " (转 JSON 失败)";
             }

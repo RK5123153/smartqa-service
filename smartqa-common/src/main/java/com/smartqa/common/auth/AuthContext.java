@@ -173,6 +173,28 @@ public final class AuthContext {
         throw new BizException(ResponseCodeEnum.ORG_PERMISSION_DENIED);
     }
 
+    /**
+     * 要求「资源属于我」—— <b>owner 是 bigint 的表用这个</b>({@code t_chat.user_id} /
+     * {@code t_ai_agent.creator_user_id} / {@code t_ai_artifact.owner_user_id} 等)。
+     *
+     * <p>⚠️ 为什么单独给一个:那些表的 owner 列查出来是 {@code Long},拿它去和
+     * {@link #requireOwner(String)} 比会类型对不上;而 {@link #requireUserIdAsLong()} 又可能因为
+     * 当前用户 id 不是数字而抛 10001(历史遗留的非数字账号)—— 这个方法把「取 Long 身份」和
+     * 「比 owner」合成一步,失败语义统一成权限错误。
+     *
+     * @param ownerUserId 资源所属用户 ID(查出来的那一行的 bigint owner 列)
+     * @return 当前用户 ID(Long 形态)
+     * @throws BizException 不是本人 → {@code AUTH_PERMISSION_DENIED}(20097 / 403);
+     *                      当前用户 id 不是数字 → {@code PARAM_NOT_VALID}(10001 / 400)
+     */
+    public static Long requireOwnerAsLong(Long ownerUserId) {
+        Long me = requireUserIdAsLong();
+        if (ownerUserId == null || !ownerUserId.equals(me)) {
+            throw new BizException(ResponseCodeEnum.AUTH_PERMISSION_DENIED);
+        }
+        return me;
+    }
+
     // ──────────── 跨线程传递 ────────────
 
     /**
