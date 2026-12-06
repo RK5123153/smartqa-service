@@ -67,8 +67,6 @@ public class ToolboxEngineController {
         this.probe = probe;
     }
 
-    // ================================================================ Ollama（G-1…G-6）
-
     /**
      * map 里放一个非空字符串
      */
@@ -110,6 +108,8 @@ public class ToolboxEngineController {
         }
         return Boolean.parseBoolean(String.valueOf(value));
     }
+
+    // ================================================================ Ollama（G-1…G-6）
 
     /**
      * Ollama 服务状态。
@@ -161,8 +161,6 @@ public class ToolboxEngineController {
         return Response.success(ollama.download(req.getModelName()));
     }
 
-    // ================================================================ 向量库（G-7…G-12）
-
     /**
      * 下载进度。
      *
@@ -187,6 +185,8 @@ public class ToolboxEngineController {
     public Response<List<DownloadTaskVO>> ollamaDownloadTaskList() {
         return Response.success(ollama.taskList());
     }
+
+    // ================================================================ 向量库（G-7…G-12）
 
     /**
      * 向量库引擎类型元数据。
@@ -238,8 +238,6 @@ public class ToolboxEngineController {
         return Response.success(partition.toVectorStore(engine.update(req)));
     }
 
-    // ================================================================ 解析引擎（G-13…G-17）
-
     /**
      * 删一个向量库实体。
      *
@@ -265,6 +263,8 @@ public class ToolboxEngineController {
     public Response<EngineTestResultVO> vectorStoreTest(@RequestBody EngineTestReqVO req) {
         return Response.success(testEngine(req));
     }
+
+    // ================================================================ 解析引擎（G-13…G-17）
 
     /**
      * 解析引擎清单。
@@ -349,8 +349,6 @@ public class ToolboxEngineController {
         return Response.success(parserConfig());
     }
 
-    // ================================================================ 存储后端（G-18…G-24）
-
     /**
      * 用草稿参数测解析引擎的可用性。
      *
@@ -386,6 +384,8 @@ public class ToolboxEngineController {
         out.put("msg", connected ? "连上了" : "连不上:" + req.getAddr());
         return Response.success(out);
     }
+
+    // ================================================================ 存储后端（G-18…G-24）
 
     /**
      * 存储后端清单。
@@ -470,8 +470,6 @@ public class ToolboxEngineController {
         return Response.success(engine.delete(req.getId()));
     }
 
-    // ================================================================ 沙箱（G-25…G-31）
-
     /**
      * 设默认存储后端。
      *
@@ -497,6 +495,8 @@ public class ToolboxEngineController {
     public Response<EngineTestResultVO> storageTest(@RequestBody EngineTestReqVO req) {
         return Response.success(testEngine(req));
     }
+
+    // ================================================================ 沙箱（G-25…G-31）
 
     /**
      * 沙箱配置清单。
@@ -576,16 +576,17 @@ public class ToolboxEngineController {
         return Response.success(out);
     }
 
-    // ================================================================ 联网搜索（G-32…G-38）
-
     /**
      * 沙箱探活。
+     *
+     * <p>⚠️ <b>当前未实现</b>：smartqa 没有沙箱运行时，这个接口恒返回
+     * {@code ok=false} + 空 {@code checks} —— 不是「探活失败」，是「压根没探」。
      *
      * @param req 配置或配置 ID
      * @return 探测结果
      */
     @PostMapping("/sandbox/check")
-    @Operation(summary = "沙箱探活", description = "测沙箱能不能用（带超时保护）")
+    @Operation(summary = "沙箱探活", description = "测沙箱能不能用（当前未实现：无沙箱运行时，恒返回 ok=false）")
     @ApiOperationLog(description = "沙箱探活")
     public Response<Map<String, Object>> sandboxCheck(@RequestBody SandboxCheckReqVO req) {
         Map<String, Object> config = req.getConfig();
@@ -619,6 +620,8 @@ public class ToolboxEngineController {
         out.put("provisioned", false);
         return Response.success(out);
     }
+
+    // ================================================================ 联网搜索（G-32…G-38）
 
     /**
      * 联网搜索供应商清单。
@@ -708,8 +711,6 @@ public class ToolboxEngineController {
         return Response.success(partition.toWebSearchProvider(engine.update(save)));
     }
 
-    // ================================================================ 内部
-
     /**
      * 删一个联网搜索供应商。
      *
@@ -735,6 +736,8 @@ public class ToolboxEngineController {
     public Response<EngineTestResultVO> webSearchTest(@RequestBody EngineTestReqVO req) {
         return Response.success(testEngine(req));
     }
+
+    // ================================================================ 内部
 
     /**
      * 通用探测：草稿配置优先，没给就用已存的。
