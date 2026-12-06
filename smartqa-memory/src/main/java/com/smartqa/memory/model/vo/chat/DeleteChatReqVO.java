@@ -11,7 +11,7 @@ import lombok.NoArgsConstructor;
  *
  * <p>校验由控制器上的 {@code @Valid} 触发,失败走 {@code ApiExceptionHandler} → 400。
  *
- * <p>⚠️ <b>这里删的是「彻底删除」</b>(行都没了),和 {@code DELETE /v13/chats/{uuid}} 的「软删」不是一回事:
+ * <p>⚠️ <b>这里删的是「彻底删除」</b>(行都没了),和 {@code DELETE /v1/chats/{uuid}} 的「软删」不是一回事:
  * <ul>
  *   <li>软删:只把 {@code deleted} 标成 true —— 会话从列表里消失,消息<b>还留在库里</b>,
  *       同一个 chatId 再来对话还会被「复活」;</li>

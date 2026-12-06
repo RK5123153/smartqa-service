@@ -23,7 +23,7 @@ import lombok.EqualsAndHashCode;
  * <p>⚠️ <b>为什么要多带一个 totalTurns</b>:
  *   前端是「先加载最新的一页、用户往上滑才加载更早的」,所以它只知道<b>窗口里</b>有多少轮,
  *   不知道这个会话一共多少轮 —— 而「第 k 轮」必须是从<b>会话开头</b>数起的:
- *   反馈上报(POST /v2/ai/feedback)拿 turnIndex 当定位标识,
+ *   反馈上报(POST /v1/chat/feedback)拿 turnIndex 当定位标识,
  *   数错了事后对账就指不到那条回答上。
  *   没有这个数,前端只能从窗口的起点算,长会话里轮次号会整体偏移。
  */

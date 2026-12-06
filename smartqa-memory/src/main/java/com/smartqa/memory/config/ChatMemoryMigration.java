@@ -9,7 +9,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /**
- * 一次性迁移:把旧版「文件版记忆」搬进 Cassandra(启动后调一次 {@code POST /admin/chats/migrate-from-files})。
+ * 一次性迁移:把旧版「文件版记忆」搬进 Cassandra(启动后调一次 {@code POST /v1/admins/chats/migrate-from-files})。
  *
  * <p>⚠️ 只做加不做删、目标端已有会话跳过不覆盖(可重复调用);旧文件把 chatId 里的非字母数字字符换成了
  * {@code _},迁移后的 ID 是「净化后」的版本,和前端当前持有的可能对不上(UUID 形式不受影响)。

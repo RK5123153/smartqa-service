@@ -15,13 +15,14 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 管理类端点 —— dev/ops 用,不暴露给前端。
+ * 管理类端点 —— dev/ops 用,<b>不走公网入口</b>。
  *
- * <p>生产环境务必加认证(Spring Security + API key 之类),这里因为是本地 dev 演示,先开放着。
+ * <p>⚠️ 网关对 {@code /v1/admins/**} 一律回 403(和 {@code /internal/**} 同规格,
+ * 见 {@code docs/API-UNIFICATION.md} §7.3)—— 运维需要时<b>直连 memory 8085</b>。
  */
 @RestController
-@RequestMapping("/admin")
-@Tag(name = "管理 · 内部运维", description = "/admin/** —— dev/ops 专用,生产环境务必加鉴权")
+@RequestMapping("/v1/admins")
+@Tag(name = "管理 · 内部运维", description = "/v1/admins/** —— dev/ops 专用(网关 403,直连 memory 8085)")
 public class AdminController {
 
     /** 聊天记忆操作层(底层是 Cassandra) */
@@ -50,9 +51,8 @@ public class AdminController {
     /**
      * 看某个 chatId 的<b>记忆窗口</b> —— 模型这一轮实际看到的上下文。
      *
-     * <p>和 {@code GET /v2/ai/chats/{uuid}} 的区别:那个返回 PostgreSQL 里的<b>完整归档</b>
+     * <p>和 {@code GET /v1/chat/chats/{chatId}} 的区别:那个返回 PostgreSQL 里的<b>完整归档</b>
      * (全量历史,给人看);这个返回<b>滑动窗口里最近的那些消息</b>(模型真正吃进去的部分)。
-     * 「记忆有没有生效」「为什么模型像不记得上一句」,看这个接口最直接。
      */
     @GetMapping("/chats/{chatId}/memory")
     public Map<String, Object> viewMemory(@PathVariable String chatId) {

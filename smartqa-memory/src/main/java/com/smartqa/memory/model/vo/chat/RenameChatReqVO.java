@@ -12,7 +12,7 @@ import lombok.NoArgsConstructor;
  *
  * <p>校验由控制器上的 {@code @Valid} 触发,失败走 {@code ApiExceptionHandler} → 400。
  *
- * <p>⚠️ <b>{@code id} 是 {@code t_chat} 的主键</b>(会话列表接口 {@code POST /chat/list}
+ * <p>⚠️ <b>{@code id} 是 {@code t_chat} 的主键</b>(会话列表接口 {@code POST /v1/chats/list}
  * 返回过这个字段),不是会话 uuid —— 会话列表的出参里两个都有,前端拿哪个都行,
  * 但这个接口按主键改(走主键索引,最快)。
  *

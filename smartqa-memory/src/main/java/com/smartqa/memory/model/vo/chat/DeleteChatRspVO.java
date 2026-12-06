@@ -8,7 +8,7 @@ import lombok.NoArgsConstructor;
 /**
  * 删除对话 —— 出参。
  *
- * <p>形状和软删接口({@code DELETE /v13/chats/{uuid}})返回的一致:{@code uuid} + {@code deleted},
+ * <p>形状和软删接口({@code DELETE /v1/chats/{uuid}})返回的一致:{@code uuid} + {@code deleted},
  * 前端可以拿同一段逻辑处理「删掉了」这件事。
  */
 @Data

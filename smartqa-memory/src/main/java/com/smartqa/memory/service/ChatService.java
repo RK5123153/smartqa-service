@@ -55,7 +55,7 @@ public interface ChatService {
      * 删除对话 —— 用户在左侧边栏把某个会话删掉。
      *
      * <p><b>彻底删除</b>:会话行没了,消息跟着外键级联一起删,Cassandra 里的记忆窗口也清掉。
-     * 和「软删」({@code DELETE /v13/chats/{uuid}})的区别见 {@link DeleteChatReqVO}。
+     * 和「软删」({@code DELETE /v1/chats/{uuid}})的区别见 {@link DeleteChatReqVO}。
      *
      * @return 被删的会话 UUID
      */

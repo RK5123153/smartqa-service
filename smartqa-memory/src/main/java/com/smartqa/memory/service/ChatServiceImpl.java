@@ -31,7 +31,7 @@ import org.springframework.stereotype.Service;
 
 /**
  * 对话业务实现 —— 「新建对话」只做三件事:发一个 uuid、算一个摘要、把会话头写进 {@code t_chat};
- * 真正的那一轮问答还是走聊天接口({@code /v2/ai/**}),那边把消息归档到同一个 uuid 下。
+ * 真正的那一轮问答还是走聊天接口({@code POST /v1/chat/completions}),那边把消息归档到同一个 uuid 下。
  *
  * <p>「历史消息」也归这里:读的是 PostgreSQL 的完整留档(不是 Cassandra 那个滑动窗口)。
  */
@@ -215,7 +215,7 @@ public class ChatServiceImpl implements ChatService {
      * 删除对话 —— 用户在左侧边栏把某个会话删掉。
      *
      * <p><b>删两处</b>:PostgreSQL 的会话头 + 消息(靠外键级联)、Cassandra 的记忆窗口。
-     * 只删前者的话,{@code GET /v2/ai/chats/{uuid}} 也照样能读出来 —— 那不叫删除。
+     * 只删前者的话,{@code GET /v1/chat/chats/{uuid}} 也照样能读出来 —— 那不叫删除。
      */
     @Override
     public DeleteChatRspVO deleteChat(DeleteChatReqVO req) {
