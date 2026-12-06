@@ -13,10 +13,11 @@ import lombok.NoArgsConstructor;
  * <p><b>为什么用 POST 而不是 GET</b>:GET 的参数长度有上限(各网关还不一样),
  * 用户贴一大段代码或长文时会被截断、直接 414;对话接口天生就是「长文本进」,POST + JSON 才靠谱。
  *
- * <p>⚠️ <b>{@code @Builder.Default} 不能省</b>:Lombok 的 {@code @Builder} 会丢掉字段的初始值,
- * 不写它的话「前端不传 networkSearch」拿到的就是 {@code null} 而不是 {@code false}。
- * 所以下面两个「有默认值」的字段都标了它,并各配一个 null 兜底的读法
- * ({@link #networkSearchEnabled()} / {@link #temperatureOrDefault()})—— 前端显式传 {@code null} 时也不会炸。
+ * <p>⚠️ <b>「有默认值」的两个字段刻意保持 null</b>(不写 {@code @Builder.Default}):
+ * 默认值统一由读法 {@link #networkSearchEnabled()} / {@link #temperatureOrDefault()} 给,
+ * 字段本身留 null 才能区分「前端没传」和「前端传了 false / 0.7」——
+ * 智能体配置要覆盖「没传的那一项」,一旦字段自带默认值就再也分不清了。
+ * (Jackson 走无参构造 + setter,本来拿到的就是 null,这里只是让 builder 也一致。)
  *
  * <p>校验由控制器上的 {@code @Valid} 触发,失败走 {@code ApiExceptionHandler} → 400。
  */
@@ -53,15 +54,17 @@ public class AiChatReqVO {
     /**
      * ⚠️ 只有「provider 配了 {@code web-search}」的模型才支持;不支持的模型传 {@code true}
      * 会直接 400,不会静默降级(静默降级会让用户以为搜过了)。
+     *
+     * <p>null = 前端没传(见类注释);读法见 {@link #networkSearchEnabled()}。
      */
-    @Builder.Default
-    private Boolean networkSearch = false;
+    private Boolean networkSearch;
 
     /**
      * 温度值(0 ~ 2);不传 = {@link #DEFAULT_TEMPERATURE}。
+     *
+     * <p>null = 前端没传(见类注释);读法见 {@link #temperatureOrDefault()}。
      */
-    @Builder.Default
-    private Double temperature = DEFAULT_TEMPERATURE;
+    private Double temperature;
 
     /**
      * 要启用的工具 —— 逗号分隔的短名,{@code all} = 全开,{@code none} = 全关。
@@ -69,6 +72,16 @@ public class AiChatReqVO {
      * <p>不传 = 用配置的默认工具({@code app.tools.default-tools});规则和 {@code ?tools=} 完全一样。
      */
     private String tools;
+
+    /**
+     * 智能体 ID —— 传了就按该智能体的配置执行(系统提示词 / 模型 / 温度 / 工具 / 联网搜索)。
+     *
+     * <p>⚠️ <b>不传 = 行为与没有智能体这个概念时完全一致</b>,不要在这里加任何兜底逻辑。
+     *
+     * <p>覆盖规则是「请求显式传的优先,智能体只填没传的那几项」,
+     * 具体合并逻辑见 {@code EffectiveChatParams}(纯函数,有单测钉住)。
+     */
+    private Long agentId;
 
     public boolean networkSearchEnabled() {
         return Boolean.TRUE.equals(networkSearch);

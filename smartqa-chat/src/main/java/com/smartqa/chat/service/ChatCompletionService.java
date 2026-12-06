@@ -4,6 +4,7 @@ import com.smartqa.chat.config.ChatClientConfig;
 import com.smartqa.chat.model.vo.chat.AiChatReqVO;
 import com.smartqa.chat.support.ChatPromptFactory;
 import com.smartqa.chat.support.ChatSupport;
+import com.smartqa.chat.support.EffectiveChatParams;
 import com.smartqa.chat.tools.ToolRegistry;
 import com.smartqa.common.config.ChatModelRouter.Resolved;
 import com.smartqa.common.config.ChatModelRouter;
@@ -73,6 +74,9 @@ public class ChatCompletionService {
     /** 重试配置(app.chat-retry.*)—— 厂商挂起这一轮时自动重试 */
     private final ChatRetryProperties retryProps;
 
+    /** 智能体配置(agentId 传了才读;查不到就当没有智能体,见 {@link AgentConfigClient}) */
+    private final AgentConfigClient agentConfigClient;
+
     /**
      * key = "provider:model" → ChatClient。
      *
@@ -84,7 +88,7 @@ public class ChatCompletionService {
     public ChatCompletionService(ChatModelRouter router, ChatSupport chatSupport,
                                  ToolRegistry toolRegistry, ChatPromptFactory promptFactory,
                                  SseProperties sseProps, ModelCatalogProperties catalog,
-                                 ChatRetryProperties retryProps) {
+                                 ChatRetryProperties retryProps, AgentConfigClient agentConfigClient) {
         this.router = router;
         this.chatSupport = chatSupport;
         this.toolRegistry = toolRegistry;
@@ -92,6 +96,7 @@ public class ChatCompletionService {
         this.sseProps = sseProps;
         this.catalog = catalog;
         this.retryProps = retryProps;
+        this.agentConfigClient = agentConfigClient;
     }
 
     /**
@@ -104,30 +109,36 @@ public class ChatCompletionService {
         String message = req.getMessage();
         String chatId = (req.getChatId() == null || req.getChatId().isBlank())
                 ? DEFAULT_CHAT_ID : req.getChatId().trim();
-        boolean webSearch = req.networkSearchEnabled();
-        double temperature = req.temperatureOrDefault();
+
+        // ── 0. 智能体配置:agentId 没传 / 查不到 → params 里一个字段都不会被覆盖 ──
+        //    合并规则见 EffectiveChatParams(请求显式传的优先,智能体只填没传的那几项)。
+        EffectiveChatParams params = EffectiveChatParams.of(req,
+                req.getAgentId() == null ? null : agentConfigClient.findById(req.getAgentId()).orElse(null));
+        boolean webSearch = params.webSearch();
+        double temperature = params.temperature();
 
         // ── 1. 动态路由到模型(教程里的「动态设置调用的模型名称」)──
         //    modelName 认 provider 名 / 别名 / 模型清单里的 code / 完整模型 ID;不传走默认模型。
-        Resolved resolved = router.resolve(req.getModelName());
+        Resolved resolved = router.resolve(params.modelName());
         ChatModel chatModel = router.chatModelOf(resolved);
-        log.info("[chat-completion] chatId={} provider={} model={} webSearch={} temperature={} message='{}'",
-                chatId, resolved.provider(), resolved.model(), webSearch, temperature, LogSupport.abbr(message));
+        log.info("[chat-completion] chatId={} agentId={} provider={} model={} webSearch={} temperature={} message='{}'",
+                chatId, req.getAgentId(), resolved.provider(), resolved.model(), webSearch, temperature,
+                LogSupport.abbr(message));
 
         // ── 2. 本次请求生效中的采样参数 + 联网搜索开关 ──
         //    ⚠️ 必须从模型默认选项 mutate 一份再改
         //    (new 一个空 ChatOptions 会把 model / api_key / max_tokens 全丢掉,见 PromptOptionsSupport)。
         ChatOptions options = PromptOptionsSupport.merge(chatModel,
-                router.thinkingBudgetOf(resolved.provider()), temperature, null);
+                router.thinkingBudgetOf(resolved.provider()), temperature, params.maxCompletionTokens());
         options = WebSearchSupport.apply(options, catalog.getModels().get(resolved.provider()),
                 webSearch, resolved.provider(), resolved.model());
 
         // ── 3. 组装本次请求:历史 + 本轮提问 + 工具 ──
         //    委托给 ChatPromptFactory:这样 /v1/chat/completions 和 /v1/chat/** 发给模型的请求是同一套。
         List<Message> history = chatSupport.history(chatId);
-        List<Object> tools = toolRegistry.resolve(req.getTools());
+        List<Object> tools = toolRegistry.resolve(params.tools());
         ChatClient.ChatClientRequestSpec spec = promptFactory.build(
-                clientOf(resolved, chatModel), options, history, null, message, tools);
+                clientOf(resolved, chatModel), options, history, params.systemPrompt(), message, tools);
 
         // ── 4. 流式输出 ──
         // 整条流的总时限(app.sse.timeout-ms,默认 5 分钟)
