@@ -78,6 +78,23 @@ public class ToolboxEngineController {
     }
 
     /**
+     * jsonb 里的值 → Boolean。
+     *
+     * <p>⚠️ 区分「没配过」和「配成 false」:没配过回 {@code null}(前端显示成未设置),
+     * 配过就原样回 true / false —— 用 {@code Boolean.TRUE.equals} 一刀切会把「显式关掉」
+     * 和「从没设过」混成同一个值,前端就再也关不掉开关了。
+     */
+    private static Boolean asBoolean(Object value) {
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof Boolean flag) {
+            return flag;
+        }
+        return Boolean.parseBoolean(String.valueOf(value));
+    }
+
+    /**
      * Ollama 服务状态。
      *
      * @return 连不上也是正常返回（{@code available=false} + 原因）
@@ -291,6 +308,23 @@ public class ToolboxEngineController {
         putIfPresent(config, "mineruCloudLanguage", req.getMineruCloudLanguage());
         putIfPresent(config, "paddleocrVlEndpoint", req.getPaddleocrVlEndpoint());
         putIfPresent(config, "paddleocrVlCloudModel", req.getPaddleocrVlCloudModel());
+        // ⚠️ 下面这些以前**既不读也不写** —— 用户在界面上改了开关、填了密钥,保存返回 200,
+        //    实际一个都没落库,刷新一下全变回原样,而且没有任何提示。
+        //    现在补齐:布尔开关直接落 config;密钥由 service 的 extractSecrets 抽进凭据表,
+        //    config 里只留掩码(前端回传掩码时含 ****,会被跳过,不会把掩码当明文再存一遍)。
+        putIfPresent(config, "mineruEnableFormula", req.getMineruEnableFormula());
+        putIfPresent(config, "mineruEnableTable", req.getMineruEnableTable());
+        putIfPresent(config, "mineruEnableOcr", req.getMineruEnableOcr());
+        putIfPresent(config, "mineruCloudEnableFormula", req.getMineruCloudEnableFormula());
+        putIfPresent(config, "mineruCloudEnableTable", req.getMineruCloudEnableTable());
+        putIfPresent(config, "mineruCloudEnableOcr", req.getMineruCloudEnableOcr());
+        putIfPresent(config, "paddleocrVlUseSealRecognition", req.getPaddleocrVlUseSealRecognition());
+        putIfPresent(config, "paddleocrVlUseChartRecognition", req.getPaddleocrVlUseChartRecognition());
+        putIfPresent(config, "paddleocrVlCloudUseSealRecognition", req.getPaddleocrVlCloudUseSealRecognition());
+        putIfPresent(config, "paddleocrVlCloudUseChartRecognition", req.getPaddleocrVlCloudUseChartRecognition());
+        putIfPresent(config, "mineruApiKey", req.getMineruApiKey());
+        putIfPresent(config, "mineruServerApiKey", req.getMineruServerApiKey());
+        putIfPresent(config, "paddleocrVlCloudToken", req.getPaddleocrVlCloudToken());
         save.setConfig(config);
 
         EngineConfigVO saved = engine.createOrUpdateSingleton(
@@ -759,6 +793,22 @@ public class ToolboxEngineController {
         config.setMineruCloudLanguage(asString(body.get("mineruCloudLanguage")));
         config.setPaddleocrVlEndpoint(asString(body.get("paddleocrVlEndpoint")));
         config.setPaddleocrVlCloudModel(asString(body.get("paddleocrVlCloudModel")));
+        // ⚠️ 和写入侧对齐:布尔开关以前读不回来(前端刷新后开关全灭),密钥以前读不回来
+        //    (永远 null,前端没法显示「已配置」)。密钥这里拿到的是**掩码** ——
+        //    extractSecrets 写库时已经把明文换成掩码了,凭据表里才是真值。
+        config.setMineruEnableFormula(asBoolean(body.get("mineruEnableFormula")));
+        config.setMineruEnableTable(asBoolean(body.get("mineruEnableTable")));
+        config.setMineruEnableOcr(asBoolean(body.get("mineruEnableOcr")));
+        config.setMineruCloudEnableFormula(asBoolean(body.get("mineruCloudEnableFormula")));
+        config.setMineruCloudEnableTable(asBoolean(body.get("mineruCloudEnableTable")));
+        config.setMineruCloudEnableOcr(asBoolean(body.get("mineruCloudEnableOcr")));
+        config.setPaddleocrVlUseSealRecognition(asBoolean(body.get("paddleocrVlUseSealRecognition")));
+        config.setPaddleocrVlUseChartRecognition(asBoolean(body.get("paddleocrVlUseChartRecognition")));
+        config.setPaddleocrVlCloudUseSealRecognition(asBoolean(body.get("paddleocrVlCloudUseSealRecognition")));
+        config.setPaddleocrVlCloudUseChartRecognition(asBoolean(body.get("paddleocrVlCloudUseChartRecognition")));
+        config.setMineruApiKey(asString(body.get("mineruApiKey")));
+        config.setMineruServerApiKey(asString(body.get("mineruServerApiKey")));
+        config.setPaddleocrVlCloudToken(asString(body.get("paddleocrVlCloudToken")));
         return config;
     }
 

@@ -99,6 +99,8 @@ public class ToolboxEnginePartitionService {
                 .connectionConfig(asMap(config.get("connectionConfig")))
                 .indexConfig(row.getIndexConfig())
                 .source(row.getSource())
+                // ⚠️ 同 StorageBackendVO:DB 有、入参收、出参以前没暴露,列表展示不了、编辑回填不了
+                .description(row.getDescription())
                 .readonly(row.getReadonly())
                 .tenantId(row.getTenantId())
                 .createdAt(row.getCreatedAt())
@@ -174,6 +176,9 @@ public class ToolboxEnginePartitionService {
                         .build())
                 .source(row.getSource())
                 .status(row.getStatus())
+                // ⚠️ DB 里有 description、入参也收,但出参以前没暴露 —— 列表页没法展示说明,
+                //    编辑弹窗也回填不了(用户保存的说明刷新就没了)。纯新增字段,不影响既有前端。
+                .description(row.getDescription())
                 .legacyAlias(false)
                 .createdAt(row.getCreatedAt())
                 .updatedAt(row.getUpdatedAt())

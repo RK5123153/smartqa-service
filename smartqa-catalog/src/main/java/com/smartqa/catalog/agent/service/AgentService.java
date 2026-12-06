@@ -510,7 +510,11 @@ public class AgentService {
         base.setVectorThreshold(0.5);
         base.setRerankTopK(5);
         base.setFallbackStrategy("model");
-        base.setAccessLevel("auto_write");
+        // ⚠️ 默认权限档位从 auto_write 改成 confirm:auto_write 意味着「助手可以不经确认就写数据」,
+        //    而这是**每个新建智能体的默认值** —— 用户没选过任何东西,拿到的就是一个能直接改数据的助手。
+        //    WeKnora 对未设置 / 未知档位一律落到 confirm(internal/types/assistant.go:54)。
+        //    只影响「没显式传 accessLevel」的新建智能体,存量数据不动;前端如果自己传了值,行为不变。
+        base.setAccessLevel("confirm");
         base.setKbSelectionMode(SELECTION_NONE);
         base.setMcpSelectionMode(SELECTION_NONE);
         base.setSkillsSelectionMode(SELECTION_NONE);

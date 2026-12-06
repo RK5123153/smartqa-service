@@ -201,6 +201,21 @@ public class ApiExceptionHandler {
             return null;
         }
 
+        // ⚠️ 传了一个不是 UUID 的 id —— 全仓有 ~50 处 SQL 写成 CAST(#{id} AS uuid),
+        //    PostgreSQL 会抛「invalid input syntax for type uuid」,包成 DataAccessException 冒到这里。
+        //    这是**客户端把参数写错了**(id 被截断 / 传了别的字段),不是服务端坏了:
+        //    回 500「服务器内部错误」会让前端以为该重试,实际上重试一万次也一样。
+        //    这里按参数错误回 400 + 10001,让前端能提示用户。
+        //    (注:业务上要求「组织不存在」这类具体码的入口,自己在 service 层先把住格式 ——
+        //     见 OrganizationService#requireOrganization,那样能给出更准确的码。)
+        if (isInvalidUuidSyntax(ex)) {
+            log.warn("[api] {} {} -> 400(id 不是合法 UUID): {}", request.getMethod(),
+                    request.getRequestURI(), ex.getMessage());
+            return json(HttpStatus.BAD_REQUEST,
+                    withErrorCode(body(HttpStatus.BAD_REQUEST, "参数格式不对:ID 不是合法的 UUID", request),
+                            ResponseCodeEnum.PARAM_NOT_VALID.getErrorCode()));
+        }
+
         if (ex instanceof ErrorResponse errorResponse) {
             HttpStatus status = HttpStatus.resolve(errorResponse.getStatusCode().value());
             status = (status != null) ? status : HttpStatus.INTERNAL_SERVER_ERROR;
@@ -215,6 +230,27 @@ public class ApiExceptionHandler {
                 ex.getMessage(), ex);
         return json(HttpStatus.INTERNAL_SERVER_ERROR,
                 body(HttpStatus.INTERNAL_SERVER_ERROR, "服务器内部错误,请稍后再试", request));
+    }
+
+    /**
+     * 异常链里有没有 PostgreSQL 的「id 不是合法 UUID」。
+     *
+     * <p>顺着 cause 链找:MyBatis / Spring JDBC 会把原始的 {@code PSQLException} 包好几层,
+     * 文本在最深的那层。字符串是 PG 的固定文案,不依赖具体驱动类 —— 这样也不用在这个
+     * common 模块里引 spring-jdbc / postgresql 依赖。
+     */
+    private static boolean isInvalidUuidSyntax(Throwable ex) {
+        for (Throwable cause = ex; cause != null; cause = cause.getCause()) {
+            String message = cause.getMessage();
+            if (message != null && message.contains("invalid input syntax for type uuid")) {
+                return true;
+            }
+            // 链到头了(自己指向自己)就别再转了
+            if (cause.getCause() == cause) {
+                break;
+            }
+        }
+        return false;
     }
 
     /**

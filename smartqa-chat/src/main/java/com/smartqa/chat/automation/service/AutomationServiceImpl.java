@@ -54,6 +54,34 @@ public class AutomationServiceImpl implements AutomationService {
     private static final int DEFAULT_APPROVAL_TIMEOUT = 30;
 
     /**
+     * 校验一个枚举字段 —— 非法值直接拒,不再「传什么都 200 落库」。
+     *
+     * <p>⚠️ 以前这四个字段(sessionMode / misfirePolicy / overlapPolicy / accessLevel)不校验,
+     * 传 {@code "bogus"} 也照样落库,读出来是个前端不认识的枚举值,用户看到「未知」,
+     * 而且调度器按字符串比对策略,非法值等于静默按默认行为跑 —— 用户以为配了「排队」,实际是「跳过」。
+     *
+     * <p>⚠️ 错误码用通用的 {@code 10001}:自动化段 20050-20059 已经占满,
+     * 而枚举文件明确写了「别的人要用别人段里的码 → 先找 api-architect 挪段,不许硬塞」,
+     * 所以不去新造 20090。message 里带上合法取值,前端可以直接展示。
+     *
+     * @param value   待校验的值(空 / null 表示没传,交给调用方走默认值)
+     * @param allowed 合法取值(取自 {@link AutomationOptions})
+     * @param label   字段中文名,拼进错误 message
+     * @return 合法时返回原值;没传时返回 null;非法时抛业务异常
+     */
+    private String validated(String value, java.util.List<java.util.Map<String, String>> allowed, String label) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        String ok = AutomationOptions.validate(value, allowed);
+        if (ok == null) {
+            throw notFound(label + "只能是 " + AutomationOptions.describe(allowed),
+                    ResponseCodeEnum.PARAM_NOT_VALID);
+        }
+        return ok;
+    }
+
+    /**
      * code 前缀 —— 机器可读编码(UUID 去横线)
      */
     private static final String CODE_PREFIX = "auto_";
@@ -163,11 +191,15 @@ public class AutomationServiceImpl implements AutomationService {
                 .modelId(blankToNull(req.getModelId()))
                 .instruction(instruction)
                 .trigger(req.getTrigger() == null ? null : req.getTrigger().toJson())
-                .sessionMode(defaultIfBlank(req.getSessionMode(), SESSION_MODE_PER_RUN))
+                .sessionMode(defaultIfBlank(validated(req.getSessionMode(), AutomationOptions.SESSION_MODES,
+                        "会话模式"), SESSION_MODE_PER_RUN))
                 .carryLastResult(Boolean.TRUE.equals(req.getCarryLastResult()))
-                .misfirePolicy(defaultIfBlank(req.getMisfirePolicy(), MISFIRE_SKIP))
-                .overlapPolicy(defaultIfBlank(req.getOverlapPolicy(), OVERLAP_SKIP))
-                .accessLevel(defaultIfBlank(req.getAccessLevel(), ACCESS_READ_ONLY))
+                .misfirePolicy(defaultIfBlank(validated(req.getMisfirePolicy(), AutomationOptions.MISFIRE_POLICIES,
+                        "错过策略"), MISFIRE_SKIP))
+                .overlapPolicy(defaultIfBlank(validated(req.getOverlapPolicy(), AutomationOptions.OVERLAP_POLICIES,
+                        "重叠策略"), OVERLAP_SKIP))
+                .accessLevel(defaultIfBlank(validated(req.getAccessLevel(), AutomationOptions.ACCESS_LEVELS,
+                        "权限档位"), ACCESS_READ_ONLY))
                 .approvalTimeoutMinutes(req.getApprovalTimeoutMinutes() == null
                         ? DEFAULT_APPROVAL_TIMEOUT : req.getApprovalTimeoutMinutes())
                 .limits(req.getLimits() == null ? null : req.getLimits().toJson())
@@ -210,11 +242,15 @@ public class AutomationServiceImpl implements AutomationService {
                 .modelId(req.getModelId() == null ? null : trim(req.getModelId()))
                 .instruction(req.getInstruction() == null ? null : trim(req.getInstruction()))
                 .trigger(req.getTrigger() == null ? null : req.getTrigger().toJson())
-                .sessionMode(req.getSessionMode() == null ? null : trim(req.getSessionMode()))
+                .sessionMode(req.getSessionMode() == null ? null
+                        : validated(req.getSessionMode(), AutomationOptions.SESSION_MODES, "会话模式"))
                 .carryLastResult(req.getCarryLastResult())
-                .misfirePolicy(req.getMisfirePolicy() == null ? null : trim(req.getMisfirePolicy()))
-                .overlapPolicy(req.getOverlapPolicy() == null ? null : trim(req.getOverlapPolicy()))
-                .accessLevel(req.getAccessLevel() == null ? null : trim(req.getAccessLevel()))
+                .misfirePolicy(req.getMisfirePolicy() == null ? null
+                        : validated(req.getMisfirePolicy(), AutomationOptions.MISFIRE_POLICIES, "错过策略"))
+                .overlapPolicy(req.getOverlapPolicy() == null ? null
+                        : validated(req.getOverlapPolicy(), AutomationOptions.OVERLAP_POLICIES, "重叠策略"))
+                .accessLevel(req.getAccessLevel() == null ? null
+                        : validated(req.getAccessLevel(), AutomationOptions.ACCESS_LEVELS, "权限档位"))
                 .approvalTimeoutMinutes(req.getApprovalTimeoutMinutes())
                 .limits(req.getLimits() == null ? null : req.getLimits().toJson())
                 .notifyOnSuccess(req.getNotifyOnSuccess())

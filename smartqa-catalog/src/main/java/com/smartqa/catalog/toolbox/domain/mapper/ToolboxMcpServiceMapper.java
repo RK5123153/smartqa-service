@@ -71,7 +71,7 @@ public interface ToolboxMcpServiceMapper extends BaseMapper<ToolboxMcpServiceDO>
                 description        = COALESCE(#{description}, description),
                 usage_instructions = COALESCE(#{usageInstructions}, usage_instructions),
                 enabled            = COALESCE(#{enabled}, enabled),
-                transport_type     = COALESCE(#{transportType}, transportType),
+                transport_type     = COALESCE(#{transportType}, transport_type),
                 url                = COALESCE(#{url}, url),
                 headers            = COALESCE(CAST(#{headers} AS jsonb), headers),
                 auth_config        = COALESCE(CAST(#{authConfig} AS jsonb), auth_config),

@@ -24,6 +24,11 @@ public class VectorStoreEntityVO {
     private String name;
 
     /**
+     * 说明 —— 同 StorageBackendVO:DB 有、入参收、出参以前没暴露,列表展示不了、编辑回填不了。
+     */
+    private String description;
+
+    /**
      * 引擎类型（elasticsearch / qdrant / milvus …）
      */
     private String engineType;

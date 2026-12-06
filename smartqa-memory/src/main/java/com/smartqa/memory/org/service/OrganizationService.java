@@ -885,11 +885,31 @@ public class OrganizationService {
         if (id == null || id.isBlank()) {
             throw new BizException(ResponseCodeEnum.ORG_NOT_FOUND);
         }
+        // ⚠️ id 列是 uuid,SQL 里写的是 CAST(#{id} AS uuid):传一个不是 UUID 的字符串
+        //    (前端把别的字段当 id 传了、或者 id 被截断),PostgreSQL 会抛
+        //    「invalid input syntax for type uuid」。那是 DataAccessException,兜底 handler
+        //    只认 ErrorResponse / BizException,于是回 500「服务器内部错误」——
+        //    用户看到的是「服务端坏了」,实际是这个 id 根本不可能存在。
+        //    这里先把住格式:格式不对就是「查不到这个组织」(20060),和 id 合法但查不到同一个结果。
+        if (!isUuid(id)) {
+            throw new BizException(ResponseCodeEnum.ORG_NOT_FOUND);
+        }
         OrganizationDO org = organizationMapper.selectById(id);
         if (org == null) {
             throw new BizException(ResponseCodeEnum.ORG_NOT_FOUND);
         }
         return org;
+    }
+
+    /**
+     * 是不是一个格式合法的 UUID。
+     *
+     * <p>⚠️ 不用 {@code UUID.fromString}:它对 {@code "1-1-1-1-1"} 这种短横线分段形式是宽容的
+     * (能解析出来),而 PostgreSQL 的 uuid 类型只认 8-4-4-4-12 的标准形式 —— 宽容了反而漏判。
+     */
+    private static boolean isUuid(String value) {
+        return value != null && value.trim().matches(
+                "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$");
     }
 
     /**

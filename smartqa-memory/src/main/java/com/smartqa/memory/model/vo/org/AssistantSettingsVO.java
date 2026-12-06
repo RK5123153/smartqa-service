@@ -15,7 +15,11 @@ import lombok.NoArgsConstructor;
 public class AssistantSettingsVO {
 
     /**
-     * 助手显示名(空串 = 用默认名)
+     * 助手显示名 —— 后端原样返回已保存的值。
+     *
+     * <p>⚠️ 原注释写的「空串 = 用默认名」不成立:后端没有默认名兜底,
+     * 而且入参侧 {@code @NotBlank} 根本不允许存空串(见 {@code AssistantSettingsReqVO})。
+     * 没人设置过时这里是空串,前端据此显示占位即可。
      */
     private String displayName;
 

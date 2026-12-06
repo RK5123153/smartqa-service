@@ -137,6 +137,39 @@ public class ToolboxEngineConfigService {
     }
 
     /**
+     * 深合并配置 —— 传入的覆盖现有的,现有里没被传入的键保留。
+     *
+     * <p>两层都合并:顶层 {@code {provider, connection, ...}},以及 {@code connection} 这种嵌套 Map
+     * ({@code {mode, endpoint, useSsl, ...}})。嵌套层必须递归合并 —— {@code storage/update} 传的
+     * {@code connection} 只带 7 个连接字段,浅合并会把 {@code useSsl} 之类的一并丢掉。
+     *
+     * <p>⚠️ 非 Map 值一律「传入的赢」:前端表单渲染的是后端 types 下发的字段,
+     * 没渲染的字段不传,正好由这里保住。
+     */
+    static Map<String, Object> mergeConfig(Map<String, Object> existing, Map<String, Object> incoming) {
+        Map<String, Object> merged = new LinkedHashMap<>(existing == null ? Map.of() : existing);
+        if (incoming == null) {
+            return merged;
+        }
+        incoming.forEach((key, value) -> {
+            Object old = merged.get(key);
+            if (value instanceof Map<?, ?> newMap && old instanceof Map<?, ?> oldMap) {
+                merged.put(key, mergeConfig(toStringKeyMap(oldMap), toStringKeyMap(newMap)));
+            } else {
+                merged.put(key, value);
+            }
+        });
+        return merged;
+    }
+
+    /** 把 {@code Map<?,?>}(Jackson 反序列化出来的)转成 {@code Map<String,Object>} */
+    private static Map<String, Object> toStringKeyMap(Map<?, ?> map) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        map.forEach((k, v) -> result.put(String.valueOf(k), v));
+        return result;
+    }
+
+    /**
      * jsonb → map
      */
     public static Map<String, Object> readMap(String raw) {
@@ -281,6 +314,14 @@ public class ToolboxEngineConfigService {
     /**
      * 改一条分区配置 —— 「传了才改」。
      *
+     * <p>⚠️ {@code config} 是<b>深合并</b>,不是整体替换:传入的键覆盖现有的,现有里没被传入的键<b>保留</b>。
+     * 早期版本是整体替换 —— {@code storage/update} 只搬运 7 个连接字段,保存一次就把
+     * {@code useSsl} / {@code forcePathStyle} / {@code useTempBucket} 这些字段静默清成 null,
+     * 用户以为改的是连接地址,实际把别的开关全丢了,而且界面上看不出来。
+     *
+     * <p>⚠️ 密钥不受影响:它们在凭据表里,{@code extractSecrets} 只会把<b>本次新传入的明文</b>
+     * 抽走(已掩码的值含 {@code ****},会被跳过),不会把合并进来的旧掩码再存一遍。
+     *
      * @return 改完的配置
      */
     public EngineConfigVO update(EngineSaveReqVO req) {
@@ -290,7 +331,7 @@ public class ToolboxEngineConfigService {
             throw new BizException(ResponseCodeEnum.ENGINE_CONFIG_INVALID.getErrorCode(), "名称不能为空");
         }
         Map<String, Object> config = req.getConfig() == null
-                ? null : new LinkedHashMap<>(req.getConfig());
+                ? null : mergeConfig(readMap(existing.getConfig()), req.getConfig());
         Map<String, String> secrets = config == null
                 ? Map.of() : extractSecrets(config);
 

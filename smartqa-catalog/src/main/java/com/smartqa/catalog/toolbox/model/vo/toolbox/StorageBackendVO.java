@@ -27,6 +27,12 @@ public class StorageBackendVO {
     private String name;
 
     /**
+     * 说明 —— DB 里有、入参也收,但出参以前没暴露:列表页展示不了、编辑弹窗回填不了
+     * (用户填的说明刷新一下就没了)。纯新增字段,不影响既有前端。
+     */
+    private String description;
+
+    /**
      * 后端类型（minio / aliyun-oss / cos / s3 …）
      */
     private String provider;

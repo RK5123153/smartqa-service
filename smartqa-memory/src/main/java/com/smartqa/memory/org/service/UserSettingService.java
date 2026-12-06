@@ -13,6 +13,7 @@ import org.springframework.stereotype.Service;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 用户设置服务 —— 系统设置 / 助手偏好 / 记忆配置。
@@ -63,6 +64,14 @@ public class UserSettingService {
     private static final String ACCESS_READ_ONLY = "read_only";
     private static final String ACCESS_CONFIRM = "confirm";
     private static final String ACCESS_AUTO_WRITE = "auto_write";
+
+    /**
+     * 记忆写入模式的合法取值 —— 和前端 {@code MEMORY_WRITE_MODES} 一致。
+     *
+     * <p>⚠️ 之前后端<b>不校验</b>这个字段:传 {@code "bogus"} 也 200 落库,
+     * 读出来是前端不认识的枚举值,用户看到「未知」。现在非法值直接拒。
+     */
+    private static final Set<String> WRITE_MODES = Set.of("explicit_only", "auto");
 
     private final UserSettingMapper userSettingMapper;
     private final AuditLogService auditLogService;
@@ -204,22 +213,38 @@ public class UserSettingService {
     }
 
     /**
-     * 保存记忆配置(E-16)。
+     * 保存记忆配置(E-16)—— <b>增量合并</b>,不是整体覆盖。
+     *
+     * <p>⚠️ 早期版本是整体覆盖(new 一个 Map 再 put 全部 11 个字段),没传的字段被静默写成 null:
+     * 前端只传 3 个字段就会抹掉另外 8 个高级配置,而且前端无法察觉。现在只覆盖请求里<b>显式出现</b>
+     * 的字段(见 {@link MemorySettingsUpdateReqVO#getPresentFields()}),语义和
+     * {@link #setMemoryEnabled} 一致 —— 那个接口一直是「读现有 → 改一个键 → 写回」。
      */
     public MemorySettingsVO saveMemorySettings(MemorySettingsUpdateReqVO req) {
         String operator = OrgConstants.resolveOperator(req.getOperatorUserId());
-        Map<String, Object> config = new LinkedHashMap<>();
-        config.put("enabled", Boolean.TRUE.equals(req.getEnabled()));
-        config.put("writeMode", req.getWriteMode() == null ? "explicit_only" : req.getWriteMode());
-        config.put("extractModelId", req.getExtractModelId());
-        config.put("maxItems", req.getMaxItems());
-        config.put("extractDelaySeconds", req.getExtractDelaySeconds());
-        config.put("extractMinIntervalSeconds", req.getExtractMinIntervalSeconds());
-        config.put("extractInstructions", req.getExtractInstructions());
-        config.put("interestThreshold", req.getInterestThreshold());
-        config.put("retrievalConditioning", req.getRetrievalConditioning());
-        config.put("embeddingModelId", req.getEmbeddingModelId());
-        config.put("vectorRecall", req.getVectorRecall());
+
+        // 写入模式必须先校验:后端原先不校验,传 "bogus" 也能 200 落库,
+        // 落进去之后读出来是个前端不认识的枚举值,用户看到的是「未知」。
+        String writeMode = normalizeWriteMode(req.getWriteMode());
+        if (req.getPresentFields().contains("writeMode") && writeMode == null) {
+            throw new BizException(ResponseCodeEnum.PARAM_NOT_VALID.getErrorCode(),
+                    "写入模式只能是 explicit_only / auto");
+        }
+
+        // 读现有配置当底,只覆盖本次显式传入的字段
+        Map<String, Object> config = new LinkedHashMap<>(readUserConfig(operator, KEY_MEMORY));
+        Set<String> present = req.getPresentFields();
+        putIfPresent(config, present, "enabled", req.getEnabled());
+        putIfPresent(config, present, "writeMode", writeMode);
+        putIfPresent(config, present, "extractModelId", req.getExtractModelId());
+        putIfPresent(config, present, "maxItems", req.getMaxItems());
+        putIfPresent(config, present, "extractDelaySeconds", req.getExtractDelaySeconds());
+        putIfPresent(config, present, "extractMinIntervalSeconds", req.getExtractMinIntervalSeconds());
+        putIfPresent(config, present, "extractInstructions", req.getExtractInstructions());
+        putIfPresent(config, present, "interestThreshold", req.getInterestThreshold());
+        putIfPresent(config, present, "retrievalConditioning", req.getRetrievalConditioning());
+        putIfPresent(config, present, "embeddingModelId", req.getEmbeddingModelId());
+        putIfPresent(config, present, "vectorRecall", req.getVectorRecall());
         writeUserConfig(operator, KEY_MEMORY, config);
 
         auditLogService.record(AuditLogDO.builder()
@@ -232,10 +257,34 @@ public class UserSettingService {
                 .requestPath("/v13/settings/memory/update")
                 .requestMethod("POST")
                 .outcome(OrgConstants.OUTCOME_SUCCESS)
-                .details("{}")
+                // 记下这次动了哪些字段,出问题好回溯
+                .details(JsonUtil.toJsonString(Map.of("fields", present)))
                 .build());
 
         return getMemorySettings(operator);
+    }
+
+    /**
+     * 写入模式归一化 —— 非法值返回 null(让调用方抛错)。
+     *
+     * <p>取值域和前端 {@code MEMORY_WRITE_MODES} 保持一致:explicit_only / auto。
+     */
+    private String normalizeWriteMode(String writeMode) {
+        if (writeMode == null || writeMode.isBlank()) {
+            return "explicit_only";
+        }
+        String normalized = writeMode.trim();
+        return WRITE_MODES.contains(normalized) ? normalized : null;
+    }
+
+    /**
+     * 只有请求里显式出现过该字段时才写库(显式传 null 也写 —— 那是「清空」)。
+     */
+    private static void putIfPresent(Map<String, Object> config, Set<String> present,
+                                     String key, Object value) {
+        if (present.contains(key)) {
+            config.put(key, value);
+        }
     }
 
     /**

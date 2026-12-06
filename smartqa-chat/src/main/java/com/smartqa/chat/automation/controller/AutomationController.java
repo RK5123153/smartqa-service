@@ -8,12 +8,14 @@ import com.smartqa.common.utils.Response;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * 自动化任务控制器 —— 契约 §6.3 的 C-1 … C-14。
@@ -38,6 +40,24 @@ public class AutomationController {
 
     public AutomationController(AutomationService automationService) {
         this.automationService = automationService;
+    }
+
+    /**
+     * 枚举取值域 —— <b>新增端点</b>,给前端渲染下拉用。
+     *
+     * <p>sessionMode / misfirePolicy / overlapPolicy / accessLevel 这四个字段以前既不校验也不暴露取值域,
+     * 前端不知道合法值有哪些,只敢做自由文本输入。现在服务端校验 + 这里下发取值域,
+     * 前端可以直接拿 {@code {value, label}} 渲染下拉,不用自己维护一份中文文案。
+     *
+     * <p>⚠️ 纯新增,不改动任何既有端点的契约。
+     *
+     * @return {@code {sessionModes, misfirePolicies, overlapPolicies, accessLevels}},每项是 {@code {value, label}}
+     */
+    @GetMapping("/options")
+    @Operation(summary = "枚举取值域", description = "自动化任务四个枚举字段的合法取值(带中文 label),供前端渲染下拉")
+    @ApiOperationLog(description = "自动化枚举取值域")
+    public Response<Map<String, Object>> options() {
+        return Response.success(AutomationOptions.asMap());
     }
 
     /**
