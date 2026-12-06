@@ -63,6 +63,8 @@
 | 20095 | `AUTH_OLD_PASSWORD_WRONG` | 400 | 改密时原密码不对 |
 | 20096 | `AUTH_PASSWORD_INVALID` | 400 | 新密码 < 8 位 / 与原密码相同 |
 | 20097 | `AUTH_PERMISSION_DENIED` | 403 | **身份层越权**：token 有效，但资源 owner ≠ 当前用户 |
+| 20098 | `AUTH_TOO_MANY_ATTEMPTS` | 429 | 登录失败次数过多，账号在锁定窗口内（防爆破） |
+| 20099 | `AUTH_SERVICE_UNAVAILABLE` | 503 | 鉴权依赖（Redis）不可用，**enforced 模式下拒绝**（吊销查不了 / 失败次数记不了） |
 
 组织域的权限失败**继续用 20069 / 20065 / 20067**（`requireOrgRole` 直接抛 20069，不需要 catch 再换码 —— arch-api 裁决）。
 
@@ -187,8 +189,20 @@ OrgRoleResolver orgRoleResolver(OrganizationMemberMapper mapper) {
 1. 所有模块接线完成（`be-*` 身份接线任务全绿）+ 前端带 token。
 2. 环境变量给所有服务同一把密钥：`SMARTQA_AUTH_JWT_SECRET`（≥ 32 字符），`SMARTQA_AUTH_MODE=enforced`。
    - enforced + 密钥没配 → **启动直接失败**（故意这样，避免「假鉴权」）。
-3. 联调验证清单：无 token 请求 → 401/20090；坏 token → 401/20091；登出后旧 token → 401/20091；初始密码未改 → 403/20094；改密后旧 token 失效；`/internal/**` 不受影响；SSE 正常；CORS 预检（OPTIONS）不被拦。
+3. 联调验证清单：无 token 请求 → 401/20090；坏 token → 401/20091；登出后旧 token → 401/20091；初始密码未改 → 403/20094；改密后旧 token 失效；连续失败 5 次 → 429/20098（锁定 15 分钟）；Redis 停掉 → 请求 / 登出 / 改密一律 503/20099（且改密**不生效**）；`/internal/**` 不受影响；SSE 正常；CORS 预检（OPTIONS）不被拦；`t_audit_log` 里能看到 `auth.login` / `auth.logout` / `auth.password_change` 三类记录。
 4. **验证通过后删掉 shadow 分支**（`AuthMode.SHADOW` + `JwtAuthFilter` 里那条「只解析不拦」的分支），不留长期开关。
+
+### 7.1 🔴 Redis 在 enforced 模式下是**硬依赖**（team-lead 裁决：接受）
+
+enforced 模式下 Redis 不可用 = **带 token 的请求、登录、登出、改密全部 503**（`AUTH_SERVICE_UNAVAILABLE`/20099）。
+这是刻意的「安全优先于可用性」：查不到吊销记录就放行，等于登出 / 改密在 Redis 抖动期间完全失效。
+> 网关本来就已经用 Redis 做限流，所以这不是**新增**的单点 —— 但要把这条写进值班手册。
+
+**应急口径（Redis 故障时）**：
+1. 把环境变量改成 `SMARTQA_AUTH_MODE=shadow`；
+2. **重启服务**（⚠️ **不是热切** —— 模式在启动期读进 `AuthProperties`，改环境变量不重启不生效）；
+3. Redis 恢复后再改回 `enforced` + 再重启一次。
+   - shadow 期间鉴权退化成「只解析不拦」，等于回到了本轮之前的状态 —— 所以这个窗口要尽量短，并且要留记录。
 
 ---
 
@@ -200,7 +214,9 @@ OrgRoleResolver orgRoleResolver(OrganizationMemberMapper mapper) {
 | **bigint 列必须用 Long** | 见 §2.1 的提醒，PG 不做隐式 `bigint = varchar` |
 | **别把角色写进 token** | 角色会变（升 / 降级 / 被移出组织），写进 token 要等过期才生效 → `requireOrgRole` 每次请求现查 |
 | **登录 / 改密接口不许加 `@ApiOperationLog`** | 那个切面打印完整入参 = 明文密码进日志 |
-| **Redis 挂了 = 不吊销（fail-open）** | 登出 / 改密的吊销记录写不进去时会打 WARN 并放行；这是有意的取舍（不让 Redis 抖动把全线打成 401），但要监控这条 WARN |
+| **Redis 不可用时跟着模式走** | **enforced → fail-closed**：吊销查不了 / 失败次数记不了就拒绝（请求 503、登出 503、改密 503 且**密码不会改**）；**shadow → fail-open** 降级 + WARN。两种模式都打 WARN，enforced 那条要能被监控抓到 |
+| **登录防爆破按登录名计数** | 窗口内失败 `smartqa.auth.login.max-attempts`（默认 5）次就锁 `lock-duration`（默认 15 分钟），锁定期间**不管密码对不对**一律 429；登录成功清零。⚠️ **已知代价（本轮接受现状）**：攻击者能故意把某个账号锁住 15 分钟（DoS）。下一轮的缓解选项：① 加 IP 维度（要网关传真实 IP，需额外接线）；② 调小 `smartqa.auth.login.lock-duration`（已经是配置项）。**绝不能**为了缓解它改成「密码正确就放行」—— 那等于没有防爆破 |
+| **登录 / 登出 / 改密都写 `t_audit_log`** | auth 模块自己写（`AuthAuditMapper`，不依赖 memory 的 AuditLogService，避免跨模块依赖）；action = `auth.login` / `auth.logout` / `auth.password_change`，details 里**只有登录名和失败原因，绝不含密码 / token**；写审计失败只 ERROR 不阻断业务 |
 | **token 只认 `Authorization` 头** | 不认 query 参数（URL 会泄露）；前端 SSE 用 `fetchEventSource` 没问题 |
 | **登录失败不区分「用户不存在 / 密码错」** | 统一 20092，防用户名枚举；用户不存在时也会走一次 BCrypt 比对，防时序侧信道 |
 | **`t_user.id` 是 varchar(64)** | 既有 user_id 原样保留（种子脚本不换 ID）；新用户用 `u_` + 随机十六进制 |
@@ -216,6 +232,8 @@ OrgRoleResolver orgRoleResolver(OrganizationMemberMapper mapper) {
 | 种子脚本 | `smartqa-auth/seed/seed_users.py`（幂等；`--dry-run` 可预览）—— 已执行，8 个账号 |
 | 新模块 | `smartqa-auth`（`/v1/auth/login|me|logout|password`，端口 8088，根 pom 已加 module） |
 | common | `com.smartqa.common.auth.*`（AuthProperties / JwtTokenProvider / JwtAuthFilter / AuthContext / OrgRoleResolver / TokenRevocationStore / RedisTokenRevocationStore / AuthContextInitializer） |
-| 错误码 | `ResponseCodeEnum` 新增 20090–20097（只加不改） |
-| 公共配置 | `application-common.yml` 新增 `smartqa.auth.*`（密钥只走环境变量） |
-| 测试 | common 31 个 + auth 3 个，全绿 |
+| 错误码 | `ResponseCodeEnum` 新增 20090–20099（只加不改） |
+| 公共配置 | `application-common.yml` 新增 `smartqa.auth.*`（密钥只走环境变量；`login.*` 是防爆破参数） |
+| 登录防爆破 | `smartqa-auth/.../service/LoginAttemptGuard.java`（Redis 失败计数 + 锁定窗口） |
+| 鉴权审计 | `smartqa-auth/.../domain/mapper/AuthAuditMapper.java` + `service/AuthAuditWriter.java`（直写 `t_audit_log`） |
+| 测试 | common 37 + 1 条门禁 + auth 24 个，全绿 |

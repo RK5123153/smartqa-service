@@ -1,10 +1,19 @@
 HELP.md
 target/
-docs/
+# ⚠️ docs/ 与 db/ 已于 2026-12-06 移出忽略清单 —— 它们是契约与库结构的唯一真相,
+#    不进版本库等于「换台机器就全丢」:
+#      · docs/BACKFILL-API.md      前端接口清单(脚本生成)
+#      · docs/BACKFILL-CONTRACT.md 完整字段契约 / 错误码段 / 表结构
+#      · docs/API-UNIFICATION.md   路径统一规范 + 47 个 Controller 的 old→new 映射表
+#      · db/*.sql                  DDL —— db/README.md 明确写了「这个目录必须进版本库」
+#    已扫过两个目录:无密钥 / 凭据(命中的只有「凭据表设计」的注释)。
+#    ⚠️ docs/deploy/ 继续忽略 —— 里面的 logs/ 有 3.2MB 运行日志,
+#       且实测含**明文 API 密钥**(签发密钥接口的出参被 ApiOperationLogAspect 整个打进日志)。
+#       别把 docs/deploy/ 加回来。
+docs/deploy/
 deploy/
 data/
 .ai-memory/
-db/
 # Log4j2 的日志落盘目录(见 resources/log4j2.xml 的 LOG_DIR,默认 ./logs)
 logs/
 .mvn/wrapper/maven-wrapper.jar
