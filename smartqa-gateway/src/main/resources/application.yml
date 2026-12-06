@@ -82,6 +82,22 @@ spring:
               filters:
                 - RewritePath=/api/(?<seg>.*), /${seg}
 
+            # ── 主聊天流式接口:聊天服务 ─────────────────────────
+            # ⚠️ **这条必须排在 memory-chats 之前**:
+            #   /chat/** 下面挂着两套不同的实现 ——
+            #     /chat/completion      → chat 服务(带记忆+联网+工具的 SSE 主接口)
+            #     /chat/new、/chat/list、/chat/message/list … → memory 服务
+            #   路由顺序 = 匹配顺序,「/chat/**」这条会先命中,
+            #   把 /chat/completion 也打到 memory 去 —— 而 memory 没有这个端点,
+            #   结果是 404 "No static resource chat/completion."(实测踩过)。
+            #   所以要用更具体的路径把它提前摘出来。
+            - id: chat-completion
+              uri: lb://smartqa-chat
+              predicates:
+                - Path=/chat/completion,/api/chat/completion
+              filters:
+                - RewritePath=/api/(?<seg>.*), /${seg}
+
             # ── 知识库文件管理:知识库服务 ──────────────────────
             - id: customer-service-knowledge
               uri: lb://smartqa-knowledge
@@ -98,11 +114,86 @@ spring:
               filters:
                 - RewritePath=/api/(?<seg>.*), /${seg}
 
+            # ══════════════════════════════════════════════════════════
+            # ⚠️ **2026-12-06 契约冻结新增的 5 条 route**。
+            #    归属见 docs/BACKFILL-CONTRACT.md §3(每个实现者一条)。
+            #
+            # ⚠️ 为什么它们放在 memory-chats 前面:
+            #    memory-chats 原来吃整段 /v13/**,新前缀会被它抢走(404 "No static resource")。
+            #    现在 memory-chats 已经收窄成 /v13/chats/**,下面 5 条前缀和它**互不重叠**,
+            #    顺序已经安全 —— 但**仍然排在前面**:以后谁往 memory-chats 加 /v13/xxx,
+            #    这里这 5 条不会被影响,顺序语义保持「更具体的在前」。
+            #
+            # ⚠️ 三条铁律(每条新 route 都适用):
+            #    1. Path 必须成对写 /xxx 和 /api/xxx(前端两种都发);
+            #    2. filters 固定 RewritePath=/api/(?<seg>.*), /${seg};
+            #    3. 前缀段互不重叠,且不许落进既有通配前缀
+            #       (/admin/** /chat/** /v13/chats/** /v2|4|8|ai/** /v9|10|11|12/ai/**)。
+            # ══════════════════════════════════════════════════════════
+
+            # ── 智能体:模型目录服务 ────────────────────────────
+            # impl-agents · catalog · com.smartqa.catalog.agent
+            - id: agent-config
+              uri: lb://smartqa-catalog
+              predicates:
+                - Path=/v13/agent/**,/api/v13/agent/**
+              filters:
+                - RewritePath=/api/(?<seg>.*), /${seg}
+
+            # ── 工具箱 + 引擎配置 + 模型管理:模型目录服务 ──────
+            # impl-toolbox · catalog · com.smartqa.catalog.toolbox
+            # ⚠️ /v13/models/** 和上面 catalog-models 的 /v13/models 会同时命中:
+            #    **catalog-models 在前面,先命中的是它** —— 但两条都指向 smartqa-catalog,
+            #    所以不影响结果(只是想说明:模型清单的读接口归 catalog-models,
+            #    模型管理的写接口 /v13/models/create|update|delete 归本条)。
+            - id: toolbox-config
+              uri: lb://smartqa-catalog
+              predicates:
+                - Path=/v13/toolbox/**,/v13/engine/**,/v13/models/**,/api/v13/toolbox/**,/api/v13/engine/**,/api/v13/models/**
+              filters:
+                - RewritePath=/api/(?<seg>.*), /${seg}
+
+            # ── 产物库:聊天服务 ────────────────────────────────
+            # impl-artifacts · chat · com.smartqa.chat.artifact
+            - id: artifact-library
+              uri: lb://smartqa-chat
+              predicates:
+                - Path=/v13/artifact/**,/api/v13/artifact/**
+              filters:
+                - RewritePath=/api/(?<seg>.*), /${seg}
+
+            # ── 自动化 + 站内通知:聊天服务 ────────────────────
+            # impl-automation · chat · com.smartqa.chat.automation
+            - id: automation-tasks
+              uri: lb://smartqa-chat
+              predicates:
+                - Path=/v13/automation/**,/v13/notification/**,/api/v13/automation/**,/api/v13/notification/**
+              filters:
+                - RewritePath=/api/(?<seg>.*), /${seg}
+
+            # ── 组织 / 成员 / 空间 / 审计 / 密钥 / 设置:记忆服务 ─
+            # impl-org · memory · com.smartqa.memory.org
+            # ⚠️ /v13/settings/** 是 impl-org 的**整个命名空间**:
+            #    助手偏好 /v13/settings/assistant/**、我的记忆 /v13/settings/memory/**、
+            #    系统设置 /v13/settings(根)和 /v13/settings/update —— 全部归 impl-org。
+            - id: org-members
+              uri: lb://smartqa-memory
+              predicates:
+                - Path=/v13/org/**,/v13/member/**,/v13/tenant/**,/v13/audit/**,/v13/apikey/**,/v13/settings/**,/api/v13/org/**,/api/v13/member/**,/api/v13/tenant/**,/api/v13/audit/**,/api/v13/apikey/**,/api/v13/settings/**
+              filters:
+                - RewritePath=/api/(?<seg>.*), /${seg}
+
             # ── 会话管理 + 记忆:记忆服务 ──────────────────────
+            # ⚠️ **这里的 /v13/** 已经收窄成 /v13/chats/**(2026-12-06 契约冻结时改的):
+            #   原来这条吃的是整段 /v13/**,新增能力只要路径挂在 /v13/ 下面就会被它抢走,
+            #   静默打到 memory → 404 "No static resource"(就是 chat-completion 踩过的那个坑)。
+            #   全仓核对过:后端除 catalog 的 /v13/models 和 memory 的 /v13/chats/** 之外,
+            #   再没有第三处 /v13/* —— 收窄是安全的,/v13/ 命名空间就此释放给新能力。
+            # ⚠️ **memory 以后新增 /v13/xxx 端点,必须自己在这里加一条 route**(同理 catalog)。
             - id: memory-chats
               uri: lb://smartqa-memory
               predicates:
-                - Path=/v13/**,/chat/**,/admin/**,/api/v13/**,/api/chat/**,/api/admin/**
+                - Path=/v13/chats/**,/chat/**,/admin/**,/api/v13/chats/**,/api/chat/**,/api/admin/**
               filters:
                 - RewritePath=/api/(?<seg>.*), /${seg}
 

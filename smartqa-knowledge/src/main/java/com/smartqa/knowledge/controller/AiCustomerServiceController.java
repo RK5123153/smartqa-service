@@ -1,40 +1,20 @@
 package com.smartqa.knowledge.controller;
 
-import com.smartqa.common.api.RagHitVO;
 import com.smartqa.common.aspect.ApiOperationLog;
 import com.smartqa.common.utils.PageResponse;
 import com.smartqa.common.utils.Response;
-import com.smartqa.knowledge.model.vo.customer.CheckFileReqVO;
-import com.smartqa.knowledge.model.vo.customer.CheckFileRspVO;
-import com.smartqa.knowledge.model.vo.customer.ChunkUploadReqVO;
-import com.smartqa.knowledge.model.vo.customer.ChunkUploadRspVO;
-import com.smartqa.knowledge.model.vo.customer.KnowledgeBaseVO;
-import com.smartqa.knowledge.model.vo.customer.MdDeleteReqVO;
-import com.smartqa.knowledge.model.vo.customer.MdFileListReqVO;
-import com.smartqa.knowledge.model.vo.customer.MdFileVO;
-import com.smartqa.knowledge.model.vo.customer.MdReVectorizeReqVO;
-import com.smartqa.knowledge.model.vo.customer.MdRemarkReqVO;
-import com.smartqa.knowledge.model.vo.customer.MdUploadRspVO;
-import com.smartqa.knowledge.model.vo.customer.MergeFileReqVO;
-import com.smartqa.knowledge.model.vo.customer.MergeFileRspVO;
-import com.smartqa.knowledge.model.vo.customer.UploadDeleteReqVO;
+import com.smartqa.knowledge.model.vo.customer.*;
 import com.smartqa.knowledge.service.CustomerService;
 import com.smartqa.knowledge.service.KnowledgeBaseService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
 import jakarta.validation.Valid;
-import java.util.List;
 import org.springframework.http.MediaType;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.bind.annotation.RequestPart;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
-import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+
+import java.util.List;
 
 /**
  * AI 智能客服控制器 —— 知识库问答文件的上传与管理。
@@ -73,6 +53,72 @@ public class AiCustomerServiceController {
     @ApiOperationLog(description = "知识库清单")
     public Response<List<KnowledgeBaseVO>> listKnowledgeBases() {
         return Response.success(knowledgeBaseService.listEnabled());
+    }
+
+    /**
+     * 知识库管理列表 —— <b>全部</b>知识库(含停用的)+ 每个库名下的文件统计。
+     *
+     * <p>⚠️ <b>和 {@code GET /knowledge-base/list} 的分工</b>:那个是「上传页下拉框的选项」
+     * (只含启用中的),这个是「知识库管理页的行」—— 停用的库也要看得见,不然没法重新启用。
+     * <b>现有 list 接口的行为不变</b>,这是新增的接口。
+     */
+    @PostMapping("/knowledge-base/list-all")
+    @Operation(summary = "知识库管理列表", description = "全部知识库(含停用),带文件数/切片数/向量数统计;管理页的列表")
+    @ApiOperationLog(description = "知识库管理列表")
+    public Response<List<KnowledgeBaseDetailVO>> listAllKnowledgeBases() {
+        return Response.success(knowledgeBaseService.listAll());
+    }
+
+    /**
+     * 新建知识库。
+     *
+     * <p>⚠️ <b>只传名字就能建</b>:{@code code} 缺省时自动生成({@code kb_时间戳_随机数}),
+     * {@code embeddingModel} 缺省时用当前默认模型,{@code enabled} 默认 true。
+     */
+    @PostMapping("/knowledge-base/create")
+    @Operation(summary = "新建知识库", description = "name 必填;code/embeddingModel 可选,缺省自动补;默认启用")
+    @ApiOperationLog(description = "新建知识库")
+    public Response<KnowledgeBaseDetailVO> createKnowledgeBase(
+            @RequestBody @Valid KnowledgeBaseCreateReqVO req) {
+        return Response.success(knowledgeBaseService.create(req));
+    }
+
+    /**
+     * 更新知识库 —— 只改传了的字段,没传的字段一律不碰。
+     */
+    @PostMapping("/knowledge-base/update")
+    @Operation(summary = "更新知识库", description = "动态更新:只更新传了的字段;code 不允许改")
+    @ApiOperationLog(description = "更新知识库")
+    public Response<Boolean> updateKnowledgeBase(@RequestBody @Valid KnowledgeBaseUpdateReqVO req) {
+        return Response.success(knowledgeBaseService.update(req));
+    }
+
+    /**
+     * 删除知识库。
+     *
+     * <p>⚠️ <b>两条红线</b>(服务端挡):默认知识库({@code code='default'})不许删;
+     * 名下还有文件(已入库的 + 还在传的)不许删 —— 先删文件再删库。
+     */
+    @PostMapping("/knowledge-base/delete")
+    @Operation(summary = "删除知识库", description = "默认知识库禁删;名下还有文件的禁删(先删文件)")
+    @ApiOperationLog(description = "删除知识库")
+    public Response<Boolean> deleteKnowledgeBase(@RequestBody @Valid KnowledgeBaseDeleteReqVO req) {
+        return Response.success(knowledgeBaseService.delete(req.getId()));
+    }
+
+    /**
+     * 知识库详情 —— 基本信息 + 名下文件的统计(文件数 / 切片数 / 向量数)。
+     *
+     * <p>⚠️ <b>路径为什么是 POST {@code /detail} 而不是 GET {@code /{id}}</b>:
+     * 这组接口的风格是「动词路径 + POST」,GET 版容易和 {@code GET /knowledge-base/list}
+     * 抢路径 —— <b>一个接口只留一个路径</b>。
+     */
+    @PostMapping("/knowledge-base/detail")
+    @Operation(summary = "知识库详情", description = "基本信息 + fileCount/chunkCount/vectorCount 统计 + 是否默认库")
+    @ApiOperationLog(description = "知识库详情")
+    public Response<KnowledgeBaseDetailVO> detailKnowledgeBase(
+            @RequestBody @Valid KnowledgeBaseDetailReqVO req) {
+        return Response.success(knowledgeBaseService.detail(req.getId()));
     }
 
     /**
@@ -299,5 +345,38 @@ public class AiCustomerServiceController {
         return customerService.deleteUpload(req);
     }
 
+    /**
+     * 文件内容预览 —— 读磁盘上的文件内容给前端展示。
+     *
+     * <p>⚠️ <b>路径穿越防护</b>:文件路径只从数据库里的 {@code file_path} 拼,
+     * 不接受用户传入的路径;拼完走 {@code normalize + startsWith(存储根目录)} 校验
+     * (在 {@code MarkdownFileStore#resolve} 里)。
+     *
+     * <p>⚠️ <b>PDF 是二进制,不当文本读</b>:返回 {@code fileType=pdf}、{@code content=null},
+     * 前端自己决定怎么处理(下载 / 浏览器插件 / 显示「暂不支持在线预览」)。
+     * {@code fileType}:{@code md/markdown → markdown}、{@code pdf → pdf}、其余 → {@code text}。
+     *
+     * @param id 知识库文件 ID(文件管理列表里 {@code recordType=file} 那行的 id)
+     */
+    @GetMapping("/file/{id}/content")
+    @Operation(summary = "文件内容预览", description = "读文件内容;md→markdown、pdf→pdf(二进制,content 为 null)、其余→text")
+    @ApiOperationLog(description = "文件内容预览")
+    public Response<FileContentVO> fileContent(@PathVariable("id") Long id) {
+        return customerService.fileContent(id);
+    }
 
+    /**
+     * 单个文件的处理状态 —— 前端轮询「向量化好了没」用。
+     *
+     * <p>⚠️ <b>状态码和文件管理列表是同一套</b>(1待处理 2向量化中 3已完成 4失败),
+     * 前端不用为「单查状态」和「列表里的状态」写两套判断。
+     *
+     * @param id 知识库文件 ID(文件管理列表里 {@code recordType=file} 那行的 id)
+     */
+    @GetMapping("/file/{id}/status")
+    @Operation(summary = "文件处理状态", description = "状态码与文件列表同一套(1待处理 2向量化中 3已完成 4失败),带 chunk/vector 数和失败原因")
+    @ApiOperationLog(description = "文件处理状态")
+    public Response<FileStatusVO> fileStatus(@PathVariable("id") Long id) {
+        return customerService.fileStatus(id);
+    }
 }

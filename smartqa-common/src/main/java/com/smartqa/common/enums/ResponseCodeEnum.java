@@ -73,6 +73,304 @@ public enum ResponseCodeEnum implements BaseExceptionInterface {
     /** 文本格式(.md/.txt)的内容不是文本 —— 把二进制改个后缀传上来了 */
     FILE_NOT_TEXT("20021", "文件内容不是文本，请确认文件格式"),
 
+    // ──────────── AI 智能客服(知识库管理)────────────
+    /**
+     * 知识库不存在(查详情 / 更新 / 删除时找不到)
+     */
+    KB_NOT_FOUND("20022", "知识库不存在"),
+    /**
+     * 知识库名称不能为空 —— 入口处还有 @NotBlank 挡一道,这是服务层的兜底
+     */
+    KB_NAME_EMPTY("20023", "知识库名称不能为空"),
+    /**
+     * 知识库下还有文件(已入库的 + 还在传的)—— 删库前要先把文件删干净,不然它们会变成孤儿
+     */
+    KB_HAS_FILES("20024", "该知识库下还有文件，请先删除文件"),
+    /**
+     * 默认知识库不允许删除(code = 'default' 那一行是系统基础数据)
+     */
+    KB_DEFAULT_CANT_DELETE("20025", "默认知识库不允许删除"),
+    /**
+     * 知识库编码已存在(code 列有唯一约束)
+     */
+    KB_CODE_DUPLICATED("20026", "知识库编码已存在"),
+    /**
+     * 知识库编码 default 是系统保留的(默认知识库专用的编码,建一个 code=default 的新库会把口径搅乱)
+     */
+    KB_CODE_RESERVED("20027", "知识库编码 default 为系统保留，请换一个"),
+    /**
+     * 文件内容读取失败(磁盘上的文件读不出来 / 找不到了)
+     */
+    FILE_CONTENT_READ_FAILED("20028", "文件内容读取失败", HttpStatus.INTERNAL_SERVER_ERROR),
+
+    // ═══════════════════════════════════════════════════════════════
+    // ⚠️ 以下 6 个码段是「回填能力」的专属码段,**每段只归一个实现者**。
+    //    段归属(见 docs/BACKFILL-CONTRACT.md):
+    //      20029-20039 智能体            → impl-agents
+    //      20040-20049 产物与文档预览     → impl-artifacts
+    //      20050-20059 自动化            → impl-automation
+    //      20060-20069 组织与成员        → impl-org
+    //      20070-20079 工具箱与引擎配置  → impl-toolbox
+    //      20080-20089 知识库文件夹/队列  → impl-kbfolder
+    //    别的人要用别人段里的码 → 先找 api-architect 挪段,不许硬塞。
+    // ═══════════════════════════════════════════════════════════════
+
+    // ──────────── 智能体(20029-20039)── impl-agents ────────────
+    /**
+     * 智能体不存在(查详情 / 更新 / 删除时找不到)
+     */
+    AGENT_NOT_FOUND("20029", "智能体不存在"),
+    /**
+     * 智能体名称不能为空 —— 入口处有 @NotBlank 挡一道,这是服务层的兜底
+     */
+    AGENT_NAME_EMPTY("20030", "智能体名称不能为空"),
+    /**
+     * 智能体名称重复了(同一个用户下不允许重名)
+     */
+    AGENT_NAME_DUPLICATED("20031", "已经有同名的智能体了，换一个名字吧"),
+    /**
+     * 内置智能体不允许删除
+     */
+    AGENT_BUILTIN_CANT_DELETE("20032", "内置智能体不允许删除"),
+    /**
+     * 内置智能体不允许改配置
+     */
+    AGENT_BUILTIN_CANT_UPDATE("20033", "内置智能体不允许修改"),
+    /**
+     * 智能体已停用,不能拿它去跑
+     */
+    AGENT_DISABLED("20034", "这个智能体已停用，先启用才能用"),
+    /**
+     * 智能体配置不合法(枚举值写错 / 数值越界)
+     */
+    AGENT_CONFIG_INVALID("20035", "智能体配置不合法，请检查后重试"),
+    /**
+     * 智能体绑的模型不存在(模型被删了)
+     */
+    AGENT_MODEL_NOT_FOUND("20036", "智能体绑定的模型不存在"),
+    /**
+     * 共享记录不存在
+     */
+    AGENT_SHARE_NOT_FOUND("20037", "共享记录不存在"),
+    /**
+     * 这个智能体已经共享过了,不用重复共享
+     */
+    AGENT_SHARE_DUPLICATED("20038", "已经共享过了，不用再共享一次"),
+    /**
+     * 收藏写库失败
+     */
+    AGENT_FAVORITE_FAILED("20039", "收藏失败，请稍后重试", HttpStatus.INTERNAL_SERVER_ERROR),
+
+    // ──────────── 产物与文档预览(20040-20049)── impl-artifacts ────────────
+    /**
+     * 产物不存在(已被删除 / 索引对不上)
+     */
+    ARTIFACT_NOT_FOUND("20040", "产物不存在"),
+    /**
+     * 产物记录在,但文件本体没了(磁盘被清过)
+     */
+    ARTIFACT_FILE_MISSING("20041", "产物文件已丢失，无法下载"),
+    /**
+     * 下载产物失败(读文件出错)
+     */
+    ARTIFACT_DOWNLOAD_FAILED("20042", "产物下载失败，请稍后重试", HttpStatus.INTERNAL_SERVER_ERROR),
+    /**
+     * 删除产物失败(写库出错)
+     */
+    ARTIFACT_DELETE_FAILED("20043", "产物删除失败，请稍后重试", HttpStatus.INTERNAL_SERVER_ERROR),
+    /**
+     * 产物还在被引用,删不掉
+     */
+    ARTIFACT_CANT_DELETE("20044", "这个产物正在被引用，删不掉"),
+    /**
+     * 同名产物已存在(同一会话内不允许重名)
+     */
+    ARTIFACT_NAME_DUPLICATED("20045", "已经有同名的产物了，换一个名字吧"),
+    /**
+     * 这个文件类型不支持预览(只支持文本类 / PDF)
+     */
+    ARTIFACT_TYPE_NOT_SUPPORTED("20046", "暂不支持预览这种文件格式"),
+    /**
+     * 读产物内容失败
+     */
+    ARTIFACT_CONTENT_READ_FAILED("20047", "产物内容读取失败", HttpStatus.INTERNAL_SERVER_ERROR),
+    /**
+     * 要预览的文件不存在
+     */
+    PREVIEW_NOT_FOUND("20048", "文件不存在，无法预览"),
+    /**
+     * 预览失败(PDF 解析 / 渲染出错)
+     */
+    PREVIEW_FAILED("20049", "文件预览失败，请稍后重试", HttpStatus.INTERNAL_SERVER_ERROR),
+
+    // ──────────── 自动化(20050-20059)── impl-automation ────────────
+    /**
+     * 自动化任务不存在
+     */
+    AUTOMATION_NOT_FOUND("20050", "自动化任务不存在"),
+    /**
+     * 自动化任务名称不能为空
+     */
+    AUTOMATION_NAME_EMPTY("20051", "自动化任务名称不能为空"),
+    /**
+     * 自动化任务名称重复了
+     */
+    AUTOMATION_NAME_DUPLICATED("20052", "已经有同名的自动化任务了"),
+    /**
+     * 自动化任务的指令不能为空
+     */
+    AUTOMATION_INSTRUCTION_EMPTY("20053", "自动化任务的指令不能为空"),
+    /**
+     * 触发条件不合法(cron 表达式写错 / once 缺 at)
+     */
+    AUTOMATION_TRIGGER_INVALID("20054", "触发条件不合法，请检查 cron 表达式"),
+    /**
+     * 运行记录不存在
+     */
+    AUTOMATION_RUN_NOT_FOUND("20055", "运行记录不存在"),
+    /**
+     * 上一次还没跑完,不允许并发跑(按 overlapPolicy 判)
+     */
+    AUTOMATION_ALREADY_RUNNING("20056", "上一个任务还没跑完，请等它结束"),
+    /**
+     * 正在运行中的自动化不能删
+     */
+    AUTOMATION_CANT_DELETE("20057", "运行中的自动化不能删除，请先暂停"),
+    /**
+     * 自动化执行失败
+     */
+    AUTOMATION_RUN_FAILED("20058", "自动化执行失败，请查看运行记录"),
+    /**
+     * 授权记录不存在
+     */
+    AUTOMATION_GRANT_NOT_FOUND("20059", "授权记录不存在"),
+
+    // ──────────── 组织与成员(20060-20069)── impl-org ────────────
+    /**
+     * 组织不存在
+     */
+    ORG_NOT_FOUND("20060", "组织不存在"),
+    /**
+     * 组织名称不能为空
+     */
+    ORG_NAME_EMPTY("20061", "组织名称不能为空"),
+    /**
+     * 组织名称重复了
+     */
+    ORG_NAME_DUPLICATED("20062", "已经有同名的组织了"),
+    /**
+     * 组织下还有成员,不能直接删
+     */
+    ORG_CANT_DELETE("20063", "组织下还有成员，请先清空成员"),
+    /**
+     * 邀请码无效或已过期
+     */
+    ORG_INVITE_CODE_INVALID("20064", "邀请码无效或已过期"),
+    /**
+     * 成员不存在(不在这个组织里)
+     */
+    ORG_MEMBER_NOT_FOUND("20065", "成员不存在"),
+    /**
+     * 已经是成员了,不用重复加入
+     */
+    ORG_MEMBER_ALREADY_JOINED("20066", "你已经是组织成员了"),
+    /**
+     * 最后一个管理员不能降级 / 移除
+     */
+    ORG_MEMBER_LAST_OWNER("20067", "至少要保留一个管理员，不能移除最后一个"),
+    /**
+     * 角色不合法(只认 admin / editor / viewer)
+     */
+    ORG_ROLE_INVALID("20068", "角色不合法，只能是 admin / editor / viewer"),
+    /**
+     * 权限不够(不是该组织的成员 / 不是管理员)
+     */
+    ORG_PERMISSION_DENIED("20069", "没有权限做这个操作"),
+
+    // ──────────── 工具箱与引擎配置(20070-20079)── impl-toolbox ────────────
+    /**
+     * 服务不存在(MCP 服务 / 技能 / 引擎配置)
+     */
+    TOOLBOX_SERVICE_NOT_FOUND("20070", "服务不存在"),
+    /**
+     * 名称不能为空
+     */
+    TOOLBOX_NAME_EMPTY("20071", "名称不能为空"),
+    /**
+     * 同名的服务已经有了
+     */
+    TOOLBOX_NAME_DUPLICATED("20072", "已经有同名的服务了"),
+    /**
+     * 连不上对方服务(地址不通 / 协议不对)
+     */
+    TOOLBOX_CONNECT_FAILED("20073", "连不上对方服务，请检查地址和凭据", HttpStatus.INTERNAL_SERVER_ERROR),
+    /**
+     * 凭据还没配置(调不通的根因九成是这个)
+     */
+    TOOLBOX_CREDENTIAL_NOT_CONFIGURED("20074", "凭据还没配，请先填上密钥"),
+    /**
+     * 工具不存在
+     */
+    TOOLBOX_TOOL_NOT_FOUND("20075", "找不到这个工具"),
+    /**
+     * 连通性测试没通过
+     */
+    TOOLBOX_TEST_FAILED("20076", "连通性测试没通过"),
+    /**
+     * 这个服务正被智能体引用,删不掉
+     */
+    TOOLBOX_CANT_DELETE("20077", "这个服务正在被智能体使用，删不掉"),
+    /**
+     * 引擎配置不存在
+     */
+    ENGINE_CONFIG_NOT_FOUND("20078", "引擎配置不存在"),
+    /**
+     * 引擎配置不合法(必填项缺了 / 类型不对)
+     */
+    ENGINE_CONFIG_INVALID("20079", "引擎配置不合法"),
+
+    // ──────────── 知识库文件夹 / 任务队列(20080-20089)── impl-kbfolder ────────────
+    /**
+     * 文件夹不存在
+     */
+    FOLDER_NOT_FOUND("20080", "文件夹不存在"),
+    /**
+     * 文件夹名称不能为空
+     */
+    FOLDER_NAME_EMPTY("20081", "文件夹名称不能为空"),
+    /**
+     * 同一层下已经有同名文件夹了
+     */
+    FOLDER_NAME_DUPLICATED("20082", "同一层下已经有同名文件夹了"),
+    /**
+     * 文件夹里还有文件,不能删
+     */
+    FOLDER_NOT_EMPTY("20083", "文件夹里还有文件，请先移走"),
+    /**
+     * 系统文件夹不允许删除
+     */
+    FOLDER_CANT_DELETE("20084", "系统文件夹不允许删除"),
+    /**
+     * 文件夹路径不合法(路径越界 / 名字里带非法字符)
+     */
+    FOLDER_PATH_INVALID("20085", "文件夹路径不合法"),
+    /**
+     * 移动文件到文件夹失败
+     */
+    FILE_MOVE_FAILED("20086", "文件移动失败，请稍后重试", HttpStatus.INTERNAL_SERVER_ERROR),
+    /**
+     * 队列不存在
+     */
+    QUEUE_NOT_FOUND("20087", "队列不存在"),
+    /**
+     * 任务不存在
+     */
+    TASK_NOT_FOUND("20088", "任务不存在"),
+    /**
+     * 任务操作失败(取消 / 立即执行 / 删除)
+     */
+    TASK_ACTION_FAILED("20089", "任务操作失败，请稍后重试", HttpStatus.INTERNAL_SERVER_ERROR),
+
     ;
 
     private final String errorCode;

@@ -7,26 +7,22 @@ import com.smartqa.common.enums.ResponseCodeEnum;
 import com.smartqa.common.exception.BizException;
 import com.smartqa.common.utils.PageResponse;
 import com.smartqa.common.utils.Response;
-import com.smartqa.common.MybatisTestSupport;
 import com.smartqa.knowledge.domain.dos.AiCustomerServiceMdStorageDO;
-import com.smartqa.knowledge.domain.mapper.AiCsKnowledgeBaseMapper;
-import com.smartqa.knowledge.domain.mapper.AiCustomerServiceFileStorageMapper;
-import com.smartqa.knowledge.domain.mapper.AiCustomerServiceMdStorageMapper;
-import com.smartqa.knowledge.domain.mapper.CustomerServiceFileListMapper;
-import com.smartqa.knowledge.domain.mapper.FileChunkInfoMapper;
+import com.smartqa.knowledge.domain.mapper.*;
 import com.smartqa.knowledge.enums.AiCustomerServiceMdStatusEnum;
 import com.smartqa.knowledge.enums.FileListStatusEnum;
 import com.smartqa.knowledge.event.AiCustomerServiceMdReadyEvent;
-import com.smartqa.knowledge.model.vo.customer.MdDeleteReqVO;
-import com.smartqa.knowledge.model.vo.customer.MdFileListReqVO;
-import com.smartqa.knowledge.model.vo.customer.MdFileVO;
-import com.smartqa.knowledge.model.vo.customer.MdReVectorizeReqVO;
-import com.smartqa.knowledge.model.vo.customer.MdRemarkReqVO;
-import com.smartqa.knowledge.model.vo.customer.MdUploadRspVO;
+import com.smartqa.knowledge.model.vo.customer.*;
 import com.smartqa.knowledge.support.FileChunkStore;
 import com.smartqa.knowledge.support.KnowledgeBaseTestSupport;
 import com.smartqa.knowledge.support.MarkdownFileStore;
 import com.smartqa.knowledge.support.StubRetrievalClient;
+import org.apache.ibatis.session.SqlSession;
+import org.apache.ibatis.session.SqlSessionFactory;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.mock.web.MockMultipartFile;
+
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -35,26 +31,8 @@ import java.sql.SQLException;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
-import java.util.UUID;
-import org.apache.ibatis.session.SqlSession;
-import org.apache.ibatis.session.SqlSessionFactory;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import org.springframework.ai.document.Document;
-import org.springframework.mock.web.MockMultipartFile;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * {@link CustomerServiceImpl} 的集成测试 —— 连的是真 PostgreSQL,文件落在临时目录。
@@ -141,7 +119,7 @@ class CustomerServiceTests {
                 //    「标记失败」就落在测试自己这个 SqlSession 上(测试最后 commit,效果一样)。
                 new FileUploadTxService(session.getMapper(AiCustomerServiceFileStorageMapper.class)),
                 // ⚠️ 知识库:请求里没带知识库 ID 时,文件落到「默认知识库」名下
-                new KnowledgeBaseService(session.getMapper(AiCsKnowledgeBaseMapper.class)),
+                new KnowledgeBaseService(session.getMapper(AiCsKnowledgeBaseMapper.class), properties),
                 // ⚠️ 检索服务用桩:向量表和 ES 索引归 retrieval 服务独占,
                 //    knowledge 这边只负责「切块 + 交出去」。
                 retrievalClient,

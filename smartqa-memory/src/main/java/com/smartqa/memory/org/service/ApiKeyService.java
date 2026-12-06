@@ -1,0 +1,254 @@
+package com.smartqa.memory.org.service;
+
+import com.smartqa.common.enums.ResponseCodeEnum;
+import com.smartqa.common.exception.BizException;
+import com.smartqa.common.utils.JsonUtil;
+import com.smartqa.memory.domain.dos.ApiKeyDO;
+import com.smartqa.memory.domain.dos.AuditLogDO;
+import com.smartqa.memory.domain.mapper.ApiKeyMapper;
+import com.smartqa.memory.model.vo.org.*;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
+
+/**
+ * 平台 API 密钥服务 —— 签发 / 列表 / 更新 / 吊销。
+ *
+ * <p>🔴 <b>安全底线(这一类是整个 impl-org 最敏感的代码)</b>:
+ * <ul>
+ *   <li><b>熵</b>:{@link SecureTokenUtil#newApiKey()} 用 {@code SecureRandom} 取
+ *       <b>32 字节</b>(256 位),Base64URL 编码;</li>
+ *   <li><b>只存哈希</b>:表里只有 {@code key_hash}(SHA-256 十六进制)和
+ *       {@code key_prefix}(前 8 位)—— <b>服务端根本拿不回明文</b>;</li>
+ *   <li><b>明文只返回一次</b>:签发那一次响应里给 {@code token},之后任何接口
+ *       都只给掩码(前 4 + 后 4);</li>
+ *   <li><b>审计不记明文</b>:审计的 {@code details} 里只有 {@code apiKeyId} 和
+ *       {@code keyPrefix},明文一次都不进日志。</li>
+ * </ul>
+ */
+@Slf4j
+@Service
+public class ApiKeyService {
+
+    private final ApiKeyMapper apiKeyMapper;
+    private final AuditLogService auditLogService;
+
+    public ApiKeyService(ApiKeyMapper apiKeyMapper, AuditLogService auditLogService) {
+        this.apiKeyMapper = apiKeyMapper;
+        this.auditLogService = auditLogService;
+    }
+
+    /**
+     * 密钥列表(E-8)—— <b>只给掩码</b>。
+     */
+    public List<ApiKeyVO> list(ApiKeyListReqVO req) {
+        String scopeType = normalizeScope(req.getScopeType());
+        return apiKeyMapper.listApiKeys(scopeType).stream().map(ApiKeyVO::of).toList();
+    }
+
+    /**
+     * 签发一把密钥(E-9)—— <b>明文只在这里返回一次</b>。
+     *
+     * @throws BizException 20069 —— 签发<b>平台级</b>密钥必须显式表明操作者是谁
+     */
+    public ApiKeyCreatedVO create(ApiKeyCreateReqVO req) {
+        String operator = OrgConstants.resolveOperator(req.getOperatorUserId());
+        String scopeType = normalizeScope(req.getScopeType());
+        if (OrgConstants.KEY_SCOPE_PLATFORM.equals(scopeType)
+                && (req.getOperatorUserId() == null || req.getOperatorUserId().isBlank())) {
+            // 平台级密钥是「全局有效」的凭据 —— 没有鉴权层的时候,
+            // 至少要求调用方明确表明自己是谁,别让匿名请求发一把全局钥匙出去。
+            throw new BizException(ResponseCodeEnum.ORG_PERMISSION_DENIED.getErrorCode(),
+                    "签发平台级密钥需要明确指定操作者");
+        }
+
+        // 明文只在内存里活这一会儿:算完哈希就丢,后面再也拿不到
+        String plainKey = SecureTokenUtil.newApiKey();
+        String hash = SecureTokenUtil.sha256Hex(plainKey);
+        String prefix = SecureTokenUtil.prefixOf(plainKey);
+
+        List<String> kbIds = req.getKnowledgeBaseIds() == null ? List.of() : req.getKnowledgeBaseIds();
+        List<String> capabilities = req.getCapabilities() == null ? List.of() : req.getCapabilities();
+
+        ApiKeyDO key = ApiKeyDO.builder()
+                .scopeType(scopeType)
+                .name(req.getName().trim())
+                .keyPrefix(prefix)
+                .keyHash(hash)
+                .fullAccess(Boolean.TRUE.equals(req.getFullAccess()))
+                .knowledgeBaseIds(JsonUtil.toJsonString(kbIds))
+                .capabilities(JsonUtil.toJsonString(capabilities))
+                .expiresAt(req.getExpiresAtUnix() == null ? null : Instant.ofEpochSecond(req.getExpiresAtUnix()))
+                .ownerUserId(operator)
+                .build();
+        apiKeyMapper.insertApiKey(key);
+
+        // ⚠️ 必须再查一次拿 ID:MyBatis 的 @Insert 不会把自增主键回填到实体上
+        //    (契约要求「ID 由调用方再查一次」,不要在 @Insert 里写 RETURNING id —— 实测拿回来是 -1)
+        ApiKeyDO inserted = apiKeyMapper.selectByHash(hash);
+        if (inserted == null) {
+            throw new BizException(ResponseCodeEnum.ORG_NOT_FOUND.getErrorCode(), "密钥签发失败");
+        }
+        key.setId(inserted.getId());
+        key.setCreateTime(inserted.getCreateTime());
+
+        // ⚠️ 审计里只有 id 和前缀,没有明文
+        auditLogService.record(AuditLogDO.builder()
+                .actorUserId(operator)
+                .action(OrgConstants.ACTION_APIKEY_CREATE)
+                .scopeType("api_key")
+                .scopeId(String.valueOf(key.getId()))
+                .targetType("api_key")
+                .targetId(String.valueOf(key.getId()))
+                .requestPath("/v13/apikey/create")
+                .requestMethod("POST")
+                .outcome(OrgConstants.OUTCOME_SUCCESS)
+                .details(JsonUtil.toJsonString(java.util.Map.of(
+                        "apiKeyId", String.valueOf(key.getId()),
+                        "scopeType", scopeType,
+                        "keyPrefix", String.valueOf(prefix))))
+                .build());
+
+        return ApiKeyCreatedVO.builder()
+                .id(key.getId())
+                .scopeType(key.getScopeType())
+                .name(key.getName())
+                .apiKey(maskOf(prefix, hash))
+                .token(plainKey)
+                .fullAccess(key.getFullAccess())
+                .knowledgeBaseIds(kbIds)
+                .capabilities(capabilities)
+                .expiresAt(key.getExpiresAt() == null
+                        ? null
+                        : com.smartqa.common.utils.DateTimeUtil.toLocalDateTime(key.getExpiresAt()))
+                .createTime(com.smartqa.common.utils.DateTimeUtil.toLocalDateTime(key.getCreateTime()))
+                .build();
+    }
+
+    /**
+     * 更新密钥(E-10)—— <b>改不了凭据本身</b>。
+     */
+    public ApiKeyVO update(ApiKeyUpdateReqVO req) {
+        String operator = OrgConstants.resolveOperator(req.getOperatorUserId());
+        ApiKeyDO existing = apiKeyMapper.selectById(req.getId());
+        if (existing == null) {
+            throw new BizException(ResponseCodeEnum.ORG_NOT_FOUND.getErrorCode(), "密钥不存在");
+        }
+
+        ApiKeyDO patch = ApiKeyDO.builder()
+                .id(req.getId())
+                .name(req.getName() == null ? null : req.getName().trim())
+                .fullAccess(req.getFullAccess())
+                .knowledgeBaseIds(req.getKnowledgeBaseIds() == null
+                        ? null : JsonUtil.toJsonString(req.getKnowledgeBaseIds()))
+                .capabilities(req.getCapabilities() == null
+                        ? null : JsonUtil.toJsonString(req.getCapabilities()))
+                .expiresAt(req.getExpiresAtUnix() == null
+                        ? null : Instant.ofEpochSecond(req.getExpiresAtUnix()))
+                .build();
+        apiKeyMapper.updateApiKey(patch);
+
+        auditLogService.record(AuditLogDO.builder()
+                .actorUserId(operator)
+                .action(OrgConstants.ACTION_APIKEY_UPDATE)
+                .scopeType("api_key")
+                .scopeId(String.valueOf(req.getId()))
+                .targetType("api_key")
+                .targetId(String.valueOf(req.getId()))
+                .requestPath("/v13/apikey/update")
+                .requestMethod("POST")
+                .outcome(OrgConstants.OUTCOME_SUCCESS)
+                .details("{}")
+                .build());
+
+        return ApiKeyVO.of(apiKeyMapper.selectById(req.getId()));
+    }
+
+    /**
+     * 吊销密钥(E-11)—— 软删,之后这把密钥再也校验不过。
+     */
+    public boolean revoke(ApiKeyIdReqVO req) {
+        String operator = OrgConstants.resolveOperator(req.getOperatorUserId());
+        ApiKeyDO existing = apiKeyMapper.selectById(req.getId());
+        if (existing == null) {
+            throw new BizException(ResponseCodeEnum.ORG_NOT_FOUND.getErrorCode(), "密钥不存在");
+        }
+        apiKeyMapper.revokeById(req.getId());
+
+        auditLogService.record(AuditLogDO.builder()
+                .actorUserId(operator)
+                .action(OrgConstants.ACTION_APIKEY_REVOKE)
+                .scopeType("api_key")
+                .scopeId(String.valueOf(req.getId()))
+                .targetType("api_key")
+                .targetId(String.valueOf(req.getId()))
+                .requestPath("/v13/apikey/delete")
+                .requestMethod("POST")
+                .outcome(OrgConstants.OUTCOME_SUCCESS)
+                .details("{}")
+                .build());
+        return true;
+    }
+
+    /**
+     * 校验一把明文密钥 —— 拿明文算哈希,再去表里找。
+     *
+     * <p><b>不是解密</b>:服务端没有明文可解,只能这样比。
+     * 找到了就顺手更新 {@code last_used_at}。
+     *
+     * <p>⚠️ 这个方法目前<b>没有对应的 HTTP 接口</b>(契约里没有 E-x 校验端点),
+     * 它是给「以后接鉴权中间件」和集成测试用的。
+     */
+    public Optional<ApiKeyDO> verify(String plainKey) {
+        if (plainKey == null || plainKey.isBlank()) {
+            return Optional.empty();
+        }
+        ApiKeyDO key = apiKeyMapper.selectByHash(SecureTokenUtil.sha256Hex(plainKey.trim()));
+        if (key == null) {
+            return Optional.empty();
+        }
+        Instant expiresAt = key.getExpiresAt();
+        if (expiresAt != null && expiresAt.isBefore(Instant.now())) {
+            return Optional.empty();
+        }
+        apiKeyMapper.touchLastUsed(key.getId());
+        return Optional.of(key);
+    }
+
+    /**
+     * 作用域归一化 —— 空 = tenant。
+     */
+    private String normalizeScope(String scopeType) {
+        if (scopeType == null || scopeType.isBlank()) {
+            return OrgConstants.KEY_SCOPE_TENANT;
+        }
+        String normalized = scopeType.trim().toLowerCase(Locale.ROOT);
+        if (!OrgConstants.KEY_SCOPE_TENANT.equals(normalized)
+                && !OrgConstants.KEY_SCOPE_PLATFORM.equals(normalized)) {
+            throw new BizException(ResponseCodeEnum.ORG_ROLE_INVALID.getErrorCode(), "作用域只能是 tenant 或 platform");
+        }
+        return normalized;
+    }
+
+    /**
+     * 掩码 —— 前 4 + 后 4。
+     *
+     * <p>库里没有明文,所以「后 4 位」取的是哈希的后 4 位 —— 对前端来说一样是
+     * 「一个认不出来的尾串」,能区分不同密钥就行。
+     */
+    private String maskOf(String prefix, String hash) {
+        String head = (prefix == null || prefix.length() <= 4) ? String.valueOf(prefix) : prefix.substring(0, 4);
+        String tail = (hash == null || hash.length() <= 4) ? String.valueOf(hash) : hash.substring(hash.length() - 4);
+        if (head.isEmpty() || "null".equals(head)) {
+            head = "****";
+        }
+        if (tail.isEmpty() || "null".equals(tail)) {
+            tail = "****";
+        }
+        return head + "…" + tail;
+    }
+}

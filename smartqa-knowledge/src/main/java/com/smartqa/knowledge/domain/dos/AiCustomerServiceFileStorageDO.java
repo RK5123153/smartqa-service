@@ -3,11 +3,12 @@ package com.smartqa.knowledge.domain.dos;
 import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
-import java.time.Instant;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+
+import java.time.Instant;
 
 /**
  * 文件上传会话 DO —— 对应表 {@code t_ai_customer_service_file_storage}。
@@ -105,6 +106,26 @@ public class AiCustomerServiceFileStorageDO {
 
     /** 软删标记:true = 已删除,查询时要带上 {@code deleted = false} */
     private Boolean deleted;
+
+    /**
+     * 软删时间 —— 和 {@code deleted} 成对。
+     *
+     * <p>⚠️ <b>本列依赖 {@code db/30_knowledge_folder.sql} 的 ALTER</b> —— DDL 要先于代码上线。
+     */
+    private Instant deletedTime;
+
+    /**
+     * 所在文件夹路径 —— <b>路径串模型</b>(照抄 WeKnora 的 {@code Knowledge.FolderPath})。
+     *
+     * <p>⚠️ <b>这一列是「预留列」</b>:文件夹树的唯一真相源是<b>知识库文件表</b>
+     * ({@code t_ai_customer_service_md_storage})—— 这张表记的是「一次分片上传会话」,
+     * 会话还没合并进知识库时它不是「知识库文档」。
+     *
+     * <p>⚠️ <b>所以本期没有任何代码往这一列写值、也没有代码读它</b> ——
+     * 一旦有人写了,就会出现「写 A 表、读 B 表」的分裂,前端看到的文件夹会随机丢文件。
+     * 留着它只是因为契约要求(将来上传接口支持指定文件夹时直接可用)。
+     */
+    private String folderPath;
 
     /** 创建时间(数据库默认值 CURRENT_TIMESTAMP —— <b>插入时别自己填</b>) */
     private Instant createTime;

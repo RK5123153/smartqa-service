@@ -2,19 +2,7 @@ package com.smartqa.knowledge.service;
 
 import com.smartqa.common.utils.PageResponse;
 import com.smartqa.common.utils.Response;
-import com.smartqa.knowledge.model.vo.customer.CheckFileReqVO;
-import com.smartqa.knowledge.model.vo.customer.CheckFileRspVO;
-import com.smartqa.knowledge.model.vo.customer.ChunkUploadReqVO;
-import com.smartqa.knowledge.model.vo.customer.ChunkUploadRspVO;
-import com.smartqa.knowledge.model.vo.customer.MdDeleteReqVO;
-import com.smartqa.knowledge.model.vo.customer.MdFileListReqVO;
-import com.smartqa.knowledge.model.vo.customer.MdFileVO;
-import com.smartqa.knowledge.model.vo.customer.MdReVectorizeReqVO;
-import com.smartqa.knowledge.model.vo.customer.MdRemarkReqVO;
-import com.smartqa.knowledge.model.vo.customer.MdUploadRspVO;
-import com.smartqa.knowledge.model.vo.customer.MergeFileReqVO;
-import com.smartqa.knowledge.model.vo.customer.MergeFileRspVO;
-import com.smartqa.knowledge.model.vo.customer.UploadDeleteReqVO;
+import com.smartqa.knowledge.model.vo.customer.*;
 import org.springframework.web.multipart.MultipartFile;
 
 /**
@@ -157,4 +145,34 @@ public interface CustomerService {
      * @param req 上传会话 ID
      */
     Response<Boolean> deleteUpload(UploadDeleteReqVO req);
+
+    /**
+     * 文件内容预览 —— 读磁盘上的文件内容给前端展示。
+     *
+     * <p>⚠️ <b>路径从数据库里的 {@code file_path} 拼</b>,不接受用户传入的路径;
+     * 拼完走 {@code MarkdownFileStore#resolve} 的 {@code normalize + startsWith(根目录)}
+     * 校验,挡住 {@code ../} 之类的路径穿越。
+     *
+     * <p>⚠️ <b>PDF 是二进制,不当文本读</b>:返回 {@code fileType=pdf}、{@code content=null},
+     * 前端自己决定怎么处理(下载 / 浏览器插件 / 显示「暂不支持在线预览」)。
+     *
+     * @param id 知识库文件 ID
+     * @return 预览类型 + 内容(文本格式才有内容)
+     */
+    Response<FileContentVO> fileContent(Long id);
+
+    /**
+     * 单个文件的处理状态 —— 前端轮询「向量化好了没」用。
+     *
+     * <p>⚠️ <b>状态码和文件管理列表是同一套</b>({@code FileListStatusEnum} 的列表统一状态码:
+     * 1待处理 2向量化中 3已完成 4失败),前端不用写两套判断。
+     *
+     * <p>⚠️ <b>只认知识库文件</b>({@code t_ai_customer_service_md_storage}):
+     * 还没合并完的上传会话({@code recordType=upload})的状态在文件列表里直接带,
+     * 不在这里查。
+     *
+     * @param id 知识库文件 ID
+     * @return 状态码 + 中文说明 + 块数 / 向量数 / 失败原因
+     */
+    Response<FileStatusVO> fileStatus(Long id);
 }

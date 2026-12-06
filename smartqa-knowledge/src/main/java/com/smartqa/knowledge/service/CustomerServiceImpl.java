@@ -17,24 +17,31 @@ import com.smartqa.knowledge.domain.mapper.CustomerServiceFileListMapper;
 import com.smartqa.knowledge.domain.mapper.FileChunkInfoMapper;
 import com.smartqa.knowledge.enums.AiCustomerServiceFileStatusEnum;
 import com.smartqa.knowledge.enums.AiCustomerServiceMdStatusEnum;
+import com.smartqa.knowledge.enums.FileListStatusEnum;
 import com.smartqa.knowledge.event.AiCustomerServiceMdReadyEvent;
-import com.smartqa.knowledge.model.vo.customer.CheckFileReqVO;
-import com.smartqa.knowledge.model.vo.customer.CheckFileRspVO;
-import com.smartqa.knowledge.model.vo.customer.ChunkUploadReqVO;
-import com.smartqa.knowledge.model.vo.customer.ChunkUploadRspVO;
-import com.smartqa.knowledge.model.vo.customer.MdDeleteReqVO;
-import com.smartqa.knowledge.model.vo.customer.MdFileListReqVO;
-import com.smartqa.knowledge.model.vo.customer.MdFileVO;
-import com.smartqa.knowledge.model.vo.customer.MdReVectorizeReqVO;
-import com.smartqa.knowledge.model.vo.customer.MdRemarkReqVO;
-import com.smartqa.knowledge.model.vo.customer.MdUploadRspVO;
-import com.smartqa.knowledge.model.vo.customer.MergeFileReqVO;
-import com.smartqa.knowledge.model.vo.customer.MergeFileRspVO;
-import com.smartqa.knowledge.model.vo.customer.UploadDeleteReqVO;
+import com.smartqa.knowledge.model.vo.customer.*;
 import com.smartqa.knowledge.support.FileChunkStore;
+import com.smartqa.knowledge.support.KnowledgeDocumentReader;
 import com.smartqa.knowledge.support.KnowledgeFileType;
 import com.smartqa.knowledge.support.MarkdownFileStore;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.ai.document.Document;
+import org.springframework.ai.reader.tika.TikaDocumentReader;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.web.multipart.MultipartFile;
+
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.Charset;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -44,13 +51,7 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.regex.Pattern;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
-import org.springframework.web.multipart.MultipartFile;
+import java.util.stream.Collectors;
 
 /**
  * AI 智能客服业务实现 —— 知识库问答文件的上传(整文件 / 分片)。
@@ -989,5 +990,149 @@ public class CustomerServiceImpl implements CustomerService {
             throw new BizException(ResponseCodeEnum.UNSUPPORTED_FILE_TYPE);
         }
         return type;
+    }
+
+    // ────────────────────── 文件预览 / 状态(管理页用)──────────────────────
+
+    /**
+     * GBK —— 中文 Windows 上「记事本另存为」默认的编码
+     */
+    private static final Charset GBK_CHARSET = Charset.forName("GBK");
+
+    /**
+     * 库里记的落盘路径 —— 老数据 / 手工插的行可能没有,直接按「读不到」处理
+     */
+    private static String requireFilePath(AiCustomerServiceMdStorageDO row) {
+        if (row.getFilePath() == null || row.getFilePath().isBlank()) {
+            throw new BizException(ResponseCodeEnum.FILE_CONTENT_READ_FAILED);
+        }
+        return row.getFilePath();
+    }
+
+    /**
+     * 扩展名 → 预览类型 —— 前端按它决定怎么渲染。
+     *
+     * <p>{@code md/markdown → markdown}、{@code pdf → pdf}、其余(doc/docx/txt/未知)→ {@code text}。
+     */
+    private static String toPreviewType(KnowledgeFileType type) {
+        if (type == KnowledgeFileType.MARKDOWN) {
+            return "markdown";
+        }
+        if (type == KnowledgeFileType.PDF) {
+            return "pdf";
+        }
+        return "text";
+    }
+
+    /**
+     * 猜文件是什么编码 —— 先按 UTF-8 严格解,解不了再退到 GBK。
+     *
+     * <p>⚠️ 逻辑和 {@link KnowledgeDocumentReader} 里那份一样(那里是给向量化读的,
+     * 不对外暴露,这里给预览用)。<b>别改成「替换」策略</b>:非法字节会被悄悄吃掉,
+     * 永远走不到 GBK 那一支 —— 必须 REPORT,解不了就抛出来。
+     */
+    private static Charset detectCharset(byte[] bytes) {
+        try {
+            StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(bytes));
+            return StandardCharsets.UTF_8;
+        } catch (CharacterCodingException e) {
+            return GBK_CHARSET;
+        }
+    }
+
+    @Override
+    public Response<FileContentVO> fileContent(Long id) {
+        AiCustomerServiceMdStorageDO row = requireAliveFile(id);
+        KnowledgeFileType type = KnowledgeFileType.of(
+                (row.getOriginalFileName() != null) ? row.getOriginalFileName() : row.getNewFileName());
+        String previewType = toPreviewType(type);
+
+        // ⚠️ PDF 是二进制:不当文本读,content 置 null、fileType 标 pdf ——
+        //    前端自己决定怎么处理(下载 / 浏览器插件 / 显示「暂不支持在线预览」)
+        if (KnowledgeFileType.PDF == type) {
+            return Response.success(FileContentVO.builder()
+                    .id(id)
+                    .originalFileName(row.getOriginalFileName())
+                    .fileType(previewType)
+                    .content(null)
+                    .build());
+        }
+
+        // ⚠️ 路径只从数据库的 file_path 拼,不接受用户传路径;
+        //    MarkdownFileStore#resolve 里有 normalize + startsWith(根目录) 的穿越校验
+        Path path = fileStore.resolve(requireFilePath(row));
+        String content = readPreviewText(path, type);
+        return Response.success(FileContentVO.builder()
+                .id(id)
+                .originalFileName(row.getOriginalFileName())
+                .fileType(previewType)
+                .content(content)
+                .build());
+    }
+
+    @Override
+    public Response<FileStatusVO> fileStatus(Long id) {
+        AiCustomerServiceMdStorageDO row = requireAliveFile(id);
+        // ⚠️ 数据库里的状态码(0待处理/1向量化中/2已完成/3失败)→ 列表统一状态码(+1):
+        //    和文件管理列表同一个口径,前端不用写两套判断
+        int status = FileListStatusEnum.ofMdStatus(row.getStatus());
+        FileListStatusEnum statusEnum = FileListStatusEnum.of(status);
+        return Response.success(FileStatusVO.builder()
+                .id(id)
+                .status(status)
+                .statusDesc((statusEnum != null) ? statusEnum.getDescription() : null)
+                .chunkCount(row.getChunkCount())
+                .vectorCount(row.getVectorCount())
+                .errorMsg(row.getErrorMsg())
+                .build());
+    }
+
+    /**
+     * 按 ID 取一条<b>未删除</b>的知识库文件 —— 预览 / 状态两个接口共用。
+     *
+     * <p>⚠️ <b>软删过的行也要挡</b>:MyBatis Plus 的 {@code selectById} 不认
+     * {@code deleted} 标记,得自己再判一道(和上传会话那张表一个规矩)。
+     */
+    private AiCustomerServiceMdStorageDO requireAliveFile(Long id) {
+        if (id == null) {
+            throw new BizException(ResponseCodeEnum.MD_FILE_NOT_FOUND);
+        }
+        AiCustomerServiceMdStorageDO row = mapper.selectById(id);
+        if (row == null || Boolean.TRUE.equals(row.getDeleted())) {
+            throw new BizException(ResponseCodeEnum.MD_FILE_NOT_FOUND);
+        }
+        return row;
+    }
+
+    /**
+     * 读出预览用的文本 —— 按格式选读法:
+     * <ul>
+     *   <li>Word 是二进制:复用向量化那套的 Tika 抽出纯文本;</li>
+     *   <li>Markdown / TXT:先按 UTF-8 严格解,解不了退 GBK
+     *       (中文 Windows 的记事本另存默认 GBK,硬按 UTF-8 解出来是「锟斤拷」);</li>
+     * </ul>
+     *
+     * <p>⚠️ <b>读失败不把整个接口搞挂</b>:文件坏了 / 被挪走了,返回 null(前端显示「暂无法预览」),
+     * 比一个 500 让用户以为系统坏了强。
+     *
+     * @return 文本内容;读不出来返回 null
+     */
+    private String readPreviewText(Path path, KnowledgeFileType type) {
+        try {
+            if (type == KnowledgeFileType.WORD) {
+                return new TikaDocumentReader(new FileSystemResource(path)).get().stream()
+                        .map(Document::getText)
+                        .filter(Objects::nonNull)
+                        .collect(Collectors.joining("\n"));
+            }
+            byte[] bytes = Files.readAllBytes(path);
+            return new String(bytes, detectCharset(bytes));
+        } catch (IOException | RuntimeException e) {
+            log.warn("[preview] 读文件内容失败:{} ({})", path, e.getMessage());
+            return null;
+        }
     }
 }

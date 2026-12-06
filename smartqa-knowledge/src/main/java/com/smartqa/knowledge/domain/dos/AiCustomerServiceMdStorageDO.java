@@ -3,11 +3,12 @@ package com.smartqa.knowledge.domain.dos;
 import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
-import java.time.Instant;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+
+import java.time.Instant;
 
 /**
  * AI 客服知识库问答文件 DO —— 对应表 {@code t_ai_customer_service_md_storage}。
@@ -111,6 +112,21 @@ public class AiCustomerServiceMdStorageDO {
     private Boolean deleted;
 
     private Instant deletedTime;
+
+    /**
+     * 所在文件夹路径 —— <b>路径串模型</b>(照抄 WeKnora 的 {@code Knowledge.FolderPath})。
+     *
+     * <p>⚠️ <b>文件夹不是一张表</b>:文件夹 = 这张表每一行上的一个路径字符串,
+     * 层级由路径隐式表达( {@code docs/spec} ),树是查的时候按 {@code "/"} 拆段聚合出来的。
+     * 成环在结构上不可能(没有父子指针就没有环)。
+     *
+     * <p>⚠️ <b>根目录是空串 {@code ""}</b>(不是 {@code "/"}):老数据这一列是 NULL,
+     * 语义上等价于根目录,查询时一律 {@code COALESCE(folder_path, '')} 归一。
+     *
+     * <p>⚠️ <b>本列依赖 {@code db/30_knowledge_folder.sql} 的 ALTER</b> —— DDL 要先于代码上线。
+     * 平时它是 null,MyBatis-Plus 的 NOT_NULL 策略不会把它塞进 INSERT 片段。
+     */
+    private String folderPath;
 
     /** 创建时间(数据库默认值 CURRENT_TIMESTAMP —— <b>插入时别自己填</b>) */
     private Instant createTime;

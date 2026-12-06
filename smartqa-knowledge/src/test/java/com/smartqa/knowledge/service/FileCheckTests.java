@@ -5,16 +5,10 @@ import com.smartqa.common.MybatisTestSupport;
 import com.smartqa.common.config.CustomerServiceProperties;
 import com.smartqa.common.enums.ResponseCodeEnum;
 import com.smartqa.common.exception.BizException;
-import com.smartqa.common.utils.Response;
-import com.smartqa.common.MybatisTestSupport;
 import com.smartqa.knowledge.domain.dos.AiCustomerServiceFileStorageDO;
 import com.smartqa.knowledge.domain.dos.AiCustomerServiceMdStorageDO;
 import com.smartqa.knowledge.domain.dos.FileChunkInfoDO;
-import com.smartqa.knowledge.domain.mapper.AiCsKnowledgeBaseMapper;
-import com.smartqa.knowledge.domain.mapper.AiCustomerServiceFileStorageMapper;
-import com.smartqa.knowledge.domain.mapper.AiCustomerServiceMdStorageMapper;
-import com.smartqa.knowledge.domain.mapper.CustomerServiceFileListMapper;
-import com.smartqa.knowledge.domain.mapper.FileChunkInfoMapper;
+import com.smartqa.knowledge.domain.mapper.*;
 import com.smartqa.knowledge.enums.AiCustomerServiceFileStatusEnum;
 import com.smartqa.knowledge.enums.AiCustomerServiceMdStatusEnum;
 import com.smartqa.knowledge.model.vo.customer.CheckFileReqVO;
@@ -23,28 +17,19 @@ import com.smartqa.knowledge.support.FileChunkStore;
 import com.smartqa.knowledge.support.KnowledgeBaseTestSupport;
 import com.smartqa.knowledge.support.MarkdownFileStore;
 import com.smartqa.knowledge.support.StubRetrievalClient;
-import com.smartqa.knowledge.support.StubRetrievalClient;
-import com.smartqa.knowledge.support.StubRetrievalClient;
+import org.apache.ibatis.session.SqlSession;
+import org.apache.ibatis.session.SqlSessionFactory;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.io.TempDir;
+
 import java.nio.file.Path;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
-import org.apache.ibatis.session.SqlSession;
-import org.apache.ibatis.session.SqlSessionFactory;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * 「文件检查」(秒传 / 断点续传)的集成测试 —— 连的是真 PostgreSQL。
@@ -127,7 +112,7 @@ class FileCheckTests {
                 //    「标记失败」就落在测试自己这个 SqlSession 上(测试最后 commit,效果一样)。
                 new FileUploadTxService(session.getMapper(AiCustomerServiceFileStorageMapper.class)),
                 // ⚠️ 知识库:请求里没带知识库 ID 时,文件落到「默认知识库」名下
-                new KnowledgeBaseService(session.getMapper(AiCsKnowledgeBaseMapper.class)),
+                new KnowledgeBaseService(session.getMapper(AiCsKnowledgeBaseMapper.class), properties),
                 // ⚠️ 检索服务用桩:向量表和 ES 索引归 retrieval 服务独占
                 new StubRetrievalClient(),
                 properties);
