@@ -73,6 +73,18 @@ public class ToolboxEngineController {
         }
     }
 
+    /**
+     * map 里放一个非空布尔值。
+     *
+     * <p>⚠️ 显式 false 也要落库 —— 用户关掉开关传过来的就是 false,不落库等于「再也关不掉」。
+     * 存的是真正的 Boolean 而不是字符串:读取侧的 {@code asBoolean} 靠类型区分「没配过」和「显式关掉」。
+     */
+    private static void putIfPresent(Map<String, Object> target, String key, Boolean value) {
+        if (value != null) {
+            target.put(key, value);
+        }
+    }
+
     private static String asString(Object value) {
         return value == null ? null : String.valueOf(value);
     }
