@@ -52,6 +52,8 @@ public class ToolboxOllamaService {
 
     /**
      * 下载任务（内存）：taskId → 任务
+     *
+     * <p>⚠️ <b>未持久化，重启即丢</b> —— 下载到一半重启，进度全没。
      */
     private final Map<String, DownloadTaskVO> tasks = new ConcurrentHashMap<>();
 

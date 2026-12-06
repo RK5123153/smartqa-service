@@ -6,7 +6,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 /**
- * Ollama 里已装的模型 —— {@code POST /v13/engine/ollama/model/list}。
+ * Ollama 里已装的模型 —— {@code POST /v1/engines/ollama/model/list}。
  */
 @Data
 @AllArgsConstructor

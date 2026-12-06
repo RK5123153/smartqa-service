@@ -6,7 +6,7 @@ import lombok.Data;
 import java.util.Map;
 
 /**
- * 凭据子资源的写入入参 —— {@code POST /v13/toolbox/mcp-service/credential/update}。
+ * 凭据子资源的写入入参 —— {@code POST /v1/mcp-services/credential/update}。
  *
  * <p>⚠️ 这是<b>唯一</b>能写密钥的入口（主表的 body 里不写密钥）。
  */

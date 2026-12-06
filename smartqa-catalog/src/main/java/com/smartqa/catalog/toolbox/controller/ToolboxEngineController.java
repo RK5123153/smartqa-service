@@ -15,15 +15,20 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 引擎 / 集成分区接口 —— {@code /v13/engine/**}（ollama / vectorstore / parser / storage / sandbox / websearch）。
+ * 引擎 / 集成分区接口 —— {@code /v1/engines/**}（ollama / vectorstore / parser / storage / sandbox / websearch）。
  *
  * <p>⚠️ <b>所有探测类接口都有超时</b>（默认 4 秒，最多 30 秒）——
  * 探的是用户自己填的地址，对方挂了是常态，没有超时的探测会把网关线程挂死。
  */
 @RestController
-@RequestMapping("/v13/engine")
-@Tag(name = "工具箱 · 引擎配置", description = "/v13/engine —— Ollama / 向量库 / 解析 / 存储 / 沙箱 / 联网搜索 六个分区")
+@RequestMapping("/v1/engines")
+@Tag(name = "工具箱 · 引擎配置", description = "/v1/engines —— Ollama / 向量库 / 解析 / 存储 / 沙箱 / 联网搜索 六个分区")
 public class ToolboxEngineController {
+
+    /**
+     * 探测地址在配置体里的键名 —— 按这个顺序找，先命中先用。
+     */
+    private static final List<String> PROBE_URL_KEYS = List.of("endpoint", "baseUrl", "url");
 
     /**
      * 引擎配置通用服务
@@ -258,7 +263,7 @@ public class ToolboxEngineController {
     @Operation(summary = "向量库连通性测试", description = "测向量库能不能连上（带超时保护）")
     @ApiOperationLog(description = "向量库连通性测试")
     public Response<EngineTestResultVO> vectorStoreTest(@RequestBody EngineTestReqVO req) {
-        return Response.success(testEngine(ToolboxEngineConfigService.CATEGORY_VECTOR_STORE, req));
+        return Response.success(testEngine(req));
     }
 
     /**
@@ -490,7 +495,7 @@ public class ToolboxEngineController {
     @Operation(summary = "存储后端连通性测试", description = "测存储后端能不能连上（带超时保护）")
     @ApiOperationLog(description = "存储后端连通性测试")
     public Response<EngineTestResultVO> storageTest(@RequestBody EngineTestReqVO req) {
-        return Response.success(testEngine(ToolboxEngineConfigService.CATEGORY_STORAGE, req));
+        return Response.success(testEngine(req));
     }
 
     /**
@@ -728,7 +733,7 @@ public class ToolboxEngineController {
     @Operation(summary = "联网搜索连通性测试", description = "测联网搜索供应商能不能连上（带超时保护）")
     @ApiOperationLog(description = "联网搜索连通性测试")
     public Response<EngineTestResultVO> webSearchTest(@RequestBody EngineTestReqVO req) {
-        return Response.success(testEngine(ToolboxEngineConfigService.CATEGORY_WEB_SEARCH, req));
+        return Response.success(testEngine(req));
     }
 
     /**
@@ -736,30 +741,11 @@ public class ToolboxEngineController {
      *
      * <p>⚠️ 探测一律带超时（默认 4 秒）。
      */
-    private EngineTestResultVO testEngine(String category, EngineTestReqVO req) {
-        Map<String, Object> config = req.getConfig();
-        String url = null;
-        if (config != null) {
-            Object candidate = config.get("endpoint");
-            if (candidate == null) {
-                candidate = config.get("baseUrl");
-            }
-            if (candidate == null) {
-                candidate = config.get("url");
-            }
-            url = candidate == null ? null : String.valueOf(candidate);
-        }
+    private EngineTestResultVO testEngine(EngineTestReqVO req) {
+        String url = findProbeUrl(req.getConfig());
         if (url == null && req.getId() != null && !req.getId().isBlank()) {
             EngineConfigVO saved = engine.detail(req.getId());
-            Map<String, Object> savedConfig = saved.getConfig() == null ? Map.of() : saved.getConfig();
-            Object candidate = savedConfig.get("endpoint");
-            if (candidate == null) {
-                candidate = savedConfig.get("baseUrl");
-            }
-            if (candidate == null) {
-                candidate = savedConfig.get("url");
-            }
-            url = candidate == null ? null : String.valueOf(candidate);
+            url = findProbeUrl(saved.getConfig());
         }
         if (url == null || url.isBlank()) {
             return EngineTestResultVO.builder()
@@ -776,6 +762,36 @@ public class ToolboxEngineController {
                 .statusCode(outcome.statusCode())
                 .elapsedMs(outcome.elapsedMs())
                 .build();
+    }
+
+    /**
+     * 在配置体里找探测地址 —— 顶层优先，找不到就往下递归。
+     *
+     * <p>⚠️ <b>必须递归</b>：各分区把地址存的位置不一样 —— 向量库在
+     * {@code connectionConfig.url}、存储后端在 {@code connection.endpoint}、
+     * 联网搜索在 {@code parameters.baseUrl}。只查顶层的话，三个 test 端点
+     * 恒返回「没填地址，测不了」，用户明明填了地址却测不了。
+     */
+    private static String findProbeUrl(Object node) {
+        if (!(node instanceof Map<?, ?> map)) {
+            return null;
+        }
+        for (String key : PROBE_URL_KEYS) {
+            Object candidate = map.get(key);
+            if (candidate != null) {
+                String text = String.valueOf(candidate).trim();
+                if (!text.isBlank()) {
+                    return text;
+                }
+            }
+        }
+        for (Object value : map.values()) {
+            String nested = findProbeUrl(value);
+            if (nested != null) {
+                return nested;
+            }
+        }
+        return null;
     }
 
     /**

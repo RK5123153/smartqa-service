@@ -12,14 +12,14 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * 浏览器连接状态 —— 工具箱页面的第三个标签页（{@code GET /v13/toolbox/browser/status}）。
+ * 浏览器连接状态 —— 工具箱页面的第三个标签页（{@code GET /v1/browsers/status}）。
  *
  * <p>⚠️ smartqa 现在<b>没有</b>浏览器扩展通道，所以永远是「不可用」。
  * 但接口形状先定死 —— 前端照着这个类型实现，以后接上只改后端。
  */
 @RestController
-@RequestMapping("/v13/toolbox/browser")
-@Tag(name = "工具箱 · 浏览器连接", description = "/v13/toolbox/browser —— 本地浏览器扩展的连接状态")
+@RequestMapping("/v1/browsers")
+@Tag(name = "工具箱 · 浏览器连接", description = "/v1/browsers —— 本地浏览器扩展的连接状态")
 public class ToolboxBrowserController {
 
     /**

@@ -4,7 +4,7 @@ import jakarta.validation.constraints.NotBlank;
 import lombok.Data;
 
 /**
- * 启动一个 Ollama 模型下载 —— {@code POST /v13/engine/ollama/model/download}。
+ * 启动一个 Ollama 模型下载 —— {@code POST /v1/engines/ollama/model/download}。
  */
 @Data
 public class OllamaDownloadReqVO {

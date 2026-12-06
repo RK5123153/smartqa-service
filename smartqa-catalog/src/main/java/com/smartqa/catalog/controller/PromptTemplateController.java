@@ -50,8 +50,8 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
  * <p>系统角色 = 「身份」+ 输出格式规则,身份按 {@code ?system=} → 模板的 {@code #!role=system} 段 → 默认身份 依次取,输出格式规则永远保留。
  */
 @RestController
-@RequestMapping("/v7/ai")
-@Tag(name = "对话 · 提示词模板", description = "/v7/ai/** —— 从 .st 文件加载提示词模板,支持自定义占位符与多角色")
+@RequestMapping("/v1/prompt-templates")
+@Tag(name = "对话 · 提示词模板", description = "/v1/prompt-templates/** —— 从 .st 文件加载提示词模板,支持自定义占位符与多角色")
 public class PromptTemplateController {
 
     /** SSE 超时配置(app.sse.timeout-ms) */
@@ -157,7 +157,7 @@ public class PromptTemplateController {
     /**
      * 只渲染、不调模型 —— 预览这次会发给模型的完整提示词。
      *
-     * <p>返回模板原文(按角色分段)、渲染后的每段文本,以及最终 Prompt 的消息结构(和 {@code /v3/ai/prompt} 一个口径)。
+     * <p>返回模板原文(按角色分段)、渲染后的每段文本,以及最终 Prompt 的消息结构(和 {@code /v1/prompts} 一个口径)。
      */
     @GetMapping("/template")
     public Map<String, Object> template(

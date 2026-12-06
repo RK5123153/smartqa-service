@@ -8,11 +8,11 @@ import lombok.NoArgsConstructor;
 import java.util.Map;
 
 /**
- * MCP 服务（连接器）出参 —— {@code GET /v13/toolbox/mcp-service/list} / {@code detail} / 增删改的返回体。
+ * MCP 服务（连接器）出参 —— {@code GET /v1/mcp-services/list} / {@code detail} / 增删改的返回体。
  *
  * <p>⚠️ <b>凭据永不回明文</b>：{@code credentials} 里每个字段只有
  * {@code {configured, masked}} —— 前端据此显示「已配置 / 未配置」，
- * 想知道是哪一把钥匙就看掩码，想换钥匙走 {@code /v13/toolbox/mcp-service/credential/update}。
+ * 想知道是哪一把钥匙就看掩码，想换钥匙走 {@code /v1/mcp-services/credential/update}。
  *
  * <p>⚠️ {@code authConfig} 里也<b>不含</b> apiKey / token / clientSecret
  * （这三个字段在 {@link McpAuthConfigVO} 的出参形态里被剥掉了）。

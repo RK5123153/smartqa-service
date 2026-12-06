@@ -8,7 +8,7 @@ import lombok.NoArgsConstructor;
 import java.util.List;
 
 /**
- * 联网搜索供应商的类型元数据 —— {@code GET /v13/engine/web-search/types}。
+ * 联网搜索供应商的类型元数据 —— {@code GET /v1/engines/web-search/types}。
  */
 @Data
 @AllArgsConstructor

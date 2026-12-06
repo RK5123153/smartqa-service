@@ -13,11 +13,11 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 技能目录接口 —— {@code /v13/toolbox/skill/**}。
+ * 技能目录接口 —— {@code /v1/skills/**}。
  */
 @RestController
-@RequestMapping("/v13/toolbox/skill")
-@Tag(name = "工具箱 · 技能", description = "/v13/toolbox/skill —— 技能的注册 / 安装 / 文件查看")
+@RequestMapping("/v1/skills")
+@Tag(name = "工具箱 · 技能", description = "/v1/skills —— 技能的注册 / 安装 / 文件查看")
 public class ToolboxSkillController {
 
     /**

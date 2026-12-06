@@ -46,6 +46,22 @@ public interface ToolboxEngineConfigMapper extends BaseMapper<ToolboxEngineConfi
     ToolboxEngineConfigDO selectByCode(@Param("code") String code);
 
     /**
+     * 把一条已软删的行改名 —— 腾出 {@code code} 给新行用。
+     *
+     * <p>⚠️ 条件更新（带 {@code code} + {@code deleted} 判定）靠影响行数判断有没有抢到：
+     * 并发下两个请求都会看到「code 被死行占着」，只有一个能改成功，另一个重新读状态再判断。
+     * 少了这个条件，更名会变成「谁都以为是自己改的」。
+     */
+    @Update("""
+            UPDATE t_toolbox_engine_config
+               SET code = #{newCode}, update_time = CURRENT_TIMESTAMP
+             WHERE id = #{id} AND code = #{code} AND deleted = true
+            """)
+    int releaseDeletedCode(@Param("id") Long id,
+                           @Param("code") String code,
+                           @Param("newCode") String newCode);
+
+    /**
      * 插入一行
      */
     @Insert("""

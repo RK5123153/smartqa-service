@@ -8,7 +8,7 @@ import lombok.NoArgsConstructor;
 import java.util.Map;
 
 /**
- * 向量库引擎的实体 —— {@code /v13/engine/vector-store/*} 的返回体。
+ * 向量库引擎的实体 —— {@code /v1/engines/vector-store/*} 的返回体。
  */
 @Data
 @AllArgsConstructor

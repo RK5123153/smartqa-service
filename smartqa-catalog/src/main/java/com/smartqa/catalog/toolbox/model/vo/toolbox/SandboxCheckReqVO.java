@@ -5,7 +5,7 @@ import lombok.Data;
 import java.util.Map;
 
 /**
- * 沙箱探活入参 —— {@code POST /v13/engine/sandbox/check}。
+ * 沙箱探活入参 —— {@code POST /v1/engines/sandbox/check}。
  */
 @Data
 public class SandboxCheckReqVO {

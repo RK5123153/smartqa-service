@@ -234,7 +234,7 @@ public class ToolboxSkillService {
     }
 
     /**
-     * 技能清单（{@code POST /v13/toolbox/skill/list}）。
+     * 技能清单（{@code POST /v1/skills/list}）。
      *
      * <p>⚠️ {@code skillsAvailable=false} 时前端要隐藏 / 置灰技能 UI。
      */

@@ -18,7 +18,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 模型管理服务 —— {@code /v13/models/create|update|delete} + {@code /v13/models/credential/update}。
+ * 模型管理服务 —— {@code /v1/models/create|update|delete} + {@code /v1/models/credential/update}。
  *
  * <p><b>⚠️ 凭据红线</b>：{@code apiKey} <b>不进 {@code t_ai_model}</b> —— 那张表里不放任何明文密钥。
  * 它走 {@code t_toolbox_credential}（owner_type=model，密文），和 MCP 服务、联网搜索同一套保管逻辑。

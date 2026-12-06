@@ -8,7 +8,7 @@ import lombok.NoArgsConstructor;
 import java.util.List;
 
 /**
- * 一个解析引擎 —— {@code GET /v13/engine/parser/list} 的元素。
+ * 一个解析引擎 —— {@code GET /v1/engines/parser/list} 的元素。
  *
  * <p>⚠️ 字段名<b>小写开头</b>（WeKnora 那边是大写，Java 侧要显式映射）。
  */

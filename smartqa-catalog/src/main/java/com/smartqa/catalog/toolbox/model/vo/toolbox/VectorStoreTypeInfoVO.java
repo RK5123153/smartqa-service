@@ -8,7 +8,7 @@ import lombok.NoArgsConstructor;
 import java.util.List;
 
 /**
- * 向量库引擎类型的元数据 —— {@code GET /v13/engine/vector-store/types}。
+ * 向量库引擎类型的元数据 —— {@code GET /v1/engines/vector-store/types}。
  */
 @Data
 @AllArgsConstructor

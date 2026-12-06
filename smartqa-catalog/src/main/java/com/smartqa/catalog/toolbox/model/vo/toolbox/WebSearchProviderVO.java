@@ -8,7 +8,7 @@ import lombok.NoArgsConstructor;
 import java.util.Map;
 
 /**
- * 联网搜索供应商实例 —— {@code /v13/engine/web-search/*} 的返回体。
+ * 联网搜索供应商实例 —— {@code /v1/engines/web-search/*} 的返回体。
  *
  * <p>⚠️ {@code parameters.apiKey} 是秘密：写库前挪进凭据表，返回时只给掩码；
  * {@code credentials.api_key.configured} 说明「配没配」。

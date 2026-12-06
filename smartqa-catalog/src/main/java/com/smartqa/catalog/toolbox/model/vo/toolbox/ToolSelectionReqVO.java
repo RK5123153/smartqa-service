@@ -4,7 +4,7 @@ import jakarta.validation.constraints.NotBlank;
 import lombok.Data;
 
 /**
- * 工具启停选择的入参 —— {@code POST /v13/toolbox/tools/selection}。
+ * 工具启停选择的入参 —— {@code POST /v1/tools/selection}。
  *
  * <p>⚠️ 前端已有类型 {@code ToolsSelection}（A 类）：值是 {@code all} / {@code none} /
  * 逗号分隔的工具名，一个字都不许改。

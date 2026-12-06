@@ -4,7 +4,7 @@ import jakarta.validation.constraints.NotBlank;
 import lombok.Data;
 
 /**
- * 联网搜索供应商的「只改展示属性」入参 —— {@code /v13/engine/web-search/patch}。
+ * 联网搜索供应商的「只改展示属性」入参 —— {@code /v1/engines/web-search/patch}。
  */
 @Data
 public class WebSearchProviderPatchReqVO {

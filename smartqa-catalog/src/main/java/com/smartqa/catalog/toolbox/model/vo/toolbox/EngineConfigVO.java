@@ -11,7 +11,7 @@ import java.util.Map;
  * 引擎 / 集成分区配置的通用出参 —— 6 类分区共用一张表，所以形状也统一。
  *
  * <p>分区自己的字段（向量库的 engineType、存储的 provider、沙箱的 sandboxType…）都在
- * {@code config} 里；分区特有形状的接口（{@code /v13/engine/vector-store/list} 等）会另外映射一份。
+ * {@code config} 里；分区特有形状的接口（{@code /v1/engines/vector-store/list} 等）会另外映射一份。
  */
 @Data
 @AllArgsConstructor

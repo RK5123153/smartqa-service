@@ -10,6 +10,7 @@ import com.smartqa.common.utils.JsonUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.time.format.DateTimeFormatter;
@@ -74,6 +75,11 @@ public class ToolboxEngineConfigService {
      */
     public static final String FIELD_TOKEN = "token";
     private static final Logger log = LoggerFactory.getLogger(ToolboxEngineConfigService.class);
+
+    /**
+     * 腾 code 的重试次数 —— 每次失败都是「被别人抢到了」，重读状态再判断。
+     */
+    private static final int CODE_RELEASE_ATTEMPTS = 3;
     private final ToolboxEngineConfigMapper mapper;
 
     private final ToolboxCredentialService credentials;
@@ -246,6 +252,7 @@ public class ToolboxEngineConfigService {
      * @param req      配置内容
      * @return 建好的配置
      */
+    @Transactional(rollbackFor = Exception.class)
     public EngineConfigVO create(String category, EngineSaveReqVO req) {
         requireCategory(category);
         String name = trimToNull(req.getName());
@@ -256,10 +263,7 @@ public class ToolboxEngineConfigService {
         if (code == null) {
             code = category + ":" + slugify(name);
         }
-        if (mapper.selectByCode(code) != null) {
-            throw new BizException(ResponseCodeEnum.TOOLBOX_NAME_DUPLICATED.getErrorCode(),
-                    "已经有同名的配置了:" + code);
-        }
+        freeCodeForCreate(code);
         Map<String, Object> config = req.getConfig() == null
                 ? new LinkedHashMap<>() : new LinkedHashMap<>(req.getConfig());
         Map<String, String> secrets = extractSecrets(config);
@@ -290,6 +294,37 @@ public class ToolboxEngineConfigService {
     }
 
     /**
+     * 让出 {@code code} —— 软删的行还占着这个唯一键时，先把它改名腾出位置。
+     *
+     * <p>⚠️ <b>查重只算没删的行</b>：软删的行在列表 / 详情 / 默认项里全查不到，
+     * 却仍然占着 {@code code}，于是「删掉 → 用同名重建」会一直撞「已经有同名的配置了」。
+     *
+     * <p>⚠️ 改名用条件更新，靠影响行数抢：并发下两个请求都会看到 code 被占，
+     * 只有一个能改成功，另一个重新读状态再判断 —— 谁都以为是自己改的就会写坏数据。
+     *
+     * @throws BizException 活着的行占着这个 code（真重名），或连续几次都没抢到腾位
+     */
+    private void freeCodeForCreate(String code) {
+        for (int attempt = 0; attempt < CODE_RELEASE_ATTEMPTS; attempt++) {
+            ToolboxEngineConfigDO same = mapper.selectByCode(code);
+            if (same == null) {
+                return;
+            }
+            if (!Boolean.TRUE.equals(same.getDeleted())) {
+                throw new BizException(ResponseCodeEnum.TOOLBOX_NAME_DUPLICATED.getErrorCode(),
+                        "已经有同名的配置了:" + code);
+            }
+            int moved = mapper.releaseDeletedCode(same.getId(), code, code + "#deleted-" + same.getId());
+            if (moved > 0) {
+                return;
+            }
+            // 没抢到（别人先改了）→ 重新读一次状态再判断
+        }
+        throw new BizException(ResponseCodeEnum.TOOLBOX_NAME_DUPLICATED.getErrorCode(),
+                "已经有同名的配置了:" + code);
+    }
+
+    /**
      * 新建或覆盖某个分区的<b>单例</b>配置（解析引擎 / Ollama 这种一个分区只有一条的）。
      *
      * <p>单例分区的 {@code code} 就是分区名本身 —— 所以「改」和「建」走同一个入口，
@@ -299,6 +334,7 @@ public class ToolboxEngineConfigService {
      * @param req      配置内容
      * @return 存好的配置
      */
+    @Transactional(rollbackFor = Exception.class)
     public EngineConfigVO createOrUpdateSingleton(String category, EngineSaveReqVO req) {
         requireCategory(category);
         ToolboxEngineConfigDO existing = mapper.selectByCode(category);

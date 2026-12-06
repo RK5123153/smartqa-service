@@ -35,12 +35,12 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 /**
  * Prompt 说明书 —— 把 Spring AI 的「提示词容器」(一组 Message + 可选 ChatOptions)摊开给调用方看。
  *
- * <p>四个接口:{@code GET /v3/ai/prompt}(只构造不调用)、{@code GET /v3/ai/roles}(MessageType 角色说明)、{@code GET /v3/ai/generate}(同步)、{@code GET /v3/ai/generateStream}(流式);与 {@code /ai/**} 的区别是支持本次请求临时换角色、临时改采样参数。
+ * <p>四个接口:{@code GET /v1/prompts}(只构造不调用)、{@code GET /v1/prompts/roles}(MessageType 角色说明)、{@code GET /v1/prompts/generate}(同步)、{@code GET /v1/prompts/generateStream}(流式);与对话链路其它入口的区别是支持本次请求临时换角色、临时改采样参数。
  * <p><b>事件分流</b>:正文 {@code event: message}、思考链 {@code event: thinking}、错误 {@code event: error};data 是 JSON 信封 {@code {"v":"分片原文"}}。
  */
 @RestController
-@RequestMapping("/v3/ai")
-@Tag(name = "对话 · Prompt 与消息角色", description = "/v3/ai/** —— Prompt 容器结构、动态系统角色、MessageType 角色说明")
+@RequestMapping("/v1/prompts")
+@Tag(name = "对话 · Prompt 与消息角色", description = "/v1/prompts/** —— Prompt 容器结构、动态系统角色、MessageType 角色说明")
 public class PromptController {
 
     /** SSE 超时配置(app.sse.timeout-ms) */
@@ -61,7 +61,7 @@ public class PromptController {
     /**
      * 把 Prompt 的内部结构摊开 —— <b>只构造 Prompt,不调用模型</b>(不烧 token)。
      */
-    @GetMapping("/prompt")
+    @GetMapping
     public Map<String, Object> prompt(
             @RequestParam(value = "message", defaultValue = "现在是什么模型") String message,
             @RequestParam(value = "system", defaultValue = "") String system,
@@ -84,7 +84,7 @@ public class PromptController {
     }
 
     /**
-     * MessageType 四种角色的说明书 —— {@code tool}(工具角色)本项目在 {@code /v2/ai/**} 上已接入
+     * MessageType 四种角色的说明书 —— {@code tool}(工具角色)本项目在 {@code /v1/chat/**} 上已接入
      * ({@code ?tools=datetime,weather}),但这条说明书路径不带工具,这里只作概念说明。
      */
     @GetMapping("/roles")
@@ -113,7 +113,7 @@ public class PromptController {
     }
 
     /**
-     * 事件协议与 {@code /ai/**}、{@code /v2/ai/**} 完全一致。
+     * 事件协议与 {@code /v1/chat-models/**}、{@code /v1/chat/**} 完全一致。
      */
     @GetMapping(value = "/generateStream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter generateStream(

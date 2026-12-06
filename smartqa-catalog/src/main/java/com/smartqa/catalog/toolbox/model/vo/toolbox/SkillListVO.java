@@ -8,7 +8,7 @@ import lombok.NoArgsConstructor;
 import java.util.List;
 
 /**
- * 技能清单 —— {@code POST /v13/toolbox/skill/list} 的返回体。
+ * 技能清单 —— {@code POST /v1/skills/list} 的返回体。
  *
  * <p>⚠️ {@code skillsAvailable=false} 时前端要<b>隐藏 / 置灰技能 UI</b>：
  * 说明沙箱那边还没配好技能能力，硬给一个空列表只会让用户以为「技能被清空了」。

@@ -11,15 +11,15 @@ import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;
 
 /**
- * 工具目录接口 —— {@code /v13/toolbox/tools/**}。
+ * 工具目录接口 —— {@code /v1/tools/**}。
  *
- * <p>⚠️ <b>和既有 {@code GET /v2/ai/tools} 无关</b>：那个接口返<b>裸数组</b>、
+ * <p>⚠️ <b>和 chat 服务的 {@code GET /v1/chat/tools} 无关</b>：那个接口返<b>裸数组</b>、
  * 前端已经在用，<b>一个字都不许改</b>。这里是<b>新增</b>的管理侧接口：
  * 三段式工具目录（照搬 WeKnora 的 {@code AgentToolCatalog}）+ 工具启停的持久化。
  */
 @RestController
-@RequestMapping("/v13/toolbox/tools")
-@Tag(name = "工具箱 · 工具目录", description = "/v13/toolbox/tools —— 三段式工具目录 + 工具启停")
+@RequestMapping("/v1/tools")
+@Tag(name = "工具箱 · 工具目录", description = "/v1/tools —— 三段式工具目录 + 工具启停")
 public class ToolboxToolsController {
 
     /**

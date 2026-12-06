@@ -6,7 +6,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 /**
- * 存储后端实例 —— {@code /v13/engine/storage/*} 的返回体。
+ * 存储后端实例 —— {@code /v1/engines/storage/*} 的返回体。
  *
  * <p>⚠️ {@code config.secretAccessKey} 是秘密：服务层会把它挪进凭据表（密文），
  * 返回时只给掩码。

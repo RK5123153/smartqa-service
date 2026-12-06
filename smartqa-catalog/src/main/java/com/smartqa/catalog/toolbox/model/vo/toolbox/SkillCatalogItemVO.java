@@ -8,7 +8,7 @@ import lombok.NoArgsConstructor;
 import java.util.List;
 
 /**
- * 技能目录项 —— {@code POST /v13/toolbox/skill/catalog/list} 的返回体。
+ * 技能目录项 —— {@code POST /v1/skills/catalog/list} 的返回体。
  */
 @Data
 @AllArgsConstructor

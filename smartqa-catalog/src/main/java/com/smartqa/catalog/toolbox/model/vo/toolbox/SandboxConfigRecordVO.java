@@ -8,7 +8,7 @@ import lombok.NoArgsConstructor;
 import java.util.Map;
 
 /**
- * 沙箱配置记录 —— {@code /v13/engine/sandbox/config/*} 的返回体。
+ * 沙箱配置记录 —— {@code /v1/engines/sandbox/config/*} 的返回体。
  */
 @Data
 @AllArgsConstructor

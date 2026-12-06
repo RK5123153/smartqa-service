@@ -104,7 +104,10 @@ CREATE TABLE IF NOT EXISTS t_toolbox_engine_config (
     create_time  timestamptz  NOT NULL DEFAULT CURRENT_TIMESTAMP,
     update_time  timestamptz  NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
-CREATE UNIQUE INDEX IF NOT EXISTS uk_toolbox_engine_config_code ON t_toolbox_engine_config (code);
+-- ⚠️ 唯一索引必须**排除已软删的行**：软删的行在列表 / 详情 / 默认项里全查不到，
+--    却仍然占着 code —— 不排除的话「删掉 → 用同名重建」会一直撞「已经有同名的配置了」。
+CREATE UNIQUE INDEX IF NOT EXISTS uk_toolbox_engine_config_code
+    ON t_toolbox_engine_config (code) WHERE deleted = false;
 CREATE INDEX        IF NOT EXISTS idx_toolbox_engine_config_list ON t_toolbox_engine_config (category, deleted, id) WHERE (deleted = false);
 CREATE INDEX        IF NOT EXISTS idx_toolbox_engine_config_default ON t_toolbox_engine_config (category, is_default) WHERE (deleted = false);
 
@@ -135,3 +138,21 @@ CREATE INDEX        IF NOT EXISTS idx_toolbox_credential_owner ON t_toolbox_cred
 --    模型的 API Key 走 t_toolbox_credential（owner_type='model', field_name='apiKey'），
 --    和 MCP 服务、联网搜索的凭据是同一套保管逻辑（密文 + 掩码）。
 ALTER TABLE t_ai_model ADD COLUMN IF NOT EXISTS base_url varchar(512);
+
+-- ============ 已部署库的迁移（幂等，可重复执行）============
+--
+-- ⚠️ 老库上 uk_toolbox_engine_config_code 是「不排除软删行」的版本，
+--    软删的行会一直占着 code —— 「删掉 → 用同名重建」撞 20072。
+--
+--    这条迁移把索引换成 partial（排除 deleted = false）的版本。
+--
+--    ⚠️ 迁移与应用发布的顺序**没有硬依赖**：应用侧
+--       （ToolboxEngineConfigService.freeCodeForCreate）已经会把占位的死行改名腾位，
+--       所以老索引下也能正常建同名配置；换完索引后应用侧那条兜底分支自然就不触发了。
+--
+--    ⚠️ 换索引前先确认没有「未删除行之间 code 重复」的数据，否则 CREATE UNIQUE INDEX 会失败：
+--       SELECT code, count(*) FROM t_toolbox_engine_config WHERE deleted = false
+--       GROUP BY code HAVING count(*) > 1;
+DROP INDEX IF EXISTS uk_toolbox_engine_config_code;
+CREATE UNIQUE INDEX uk_toolbox_engine_config_code
+    ON t_toolbox_engine_config (code) WHERE deleted = false;

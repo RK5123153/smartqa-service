@@ -6,7 +6,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 /**
- * Ollama 服务状态 —— {@code GET /v13/engine/ollama/status}。
+ * Ollama 服务状态 —— {@code GET /v1/engines/ollama/status}。
  */
 @Data
 @AllArgsConstructor

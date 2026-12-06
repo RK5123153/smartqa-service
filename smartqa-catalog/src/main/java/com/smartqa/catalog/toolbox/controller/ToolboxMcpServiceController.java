@@ -16,7 +16,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * MCP 服务（连接器）管理接口 —— {@code /v13/toolbox/mcp-service/**}。
+ * MCP 服务（连接器）管理接口 —— {@code /v1/mcp-services/**}。
  *
  * <p>⚠️ <b>凭据红线</b>：本控制器<b>没有任何一个接口</b>会返回密钥明文。
  * 密钥只能通过 {@code /credential/update} 写进来，出去的时候只有
@@ -26,8 +26,8 @@ import java.util.Map;
  * 密钥会被写进日志文件（等于换个地方又明文落了一次）。
  */
 @RestController
-@RequestMapping("/v13/toolbox/mcp-service")
-@Tag(name = "工具箱 · MCP 服务", description = "/v13/toolbox/mcp-service —— MCP 连接器的增删改查 / 连通性测试 / 凭据保管")
+@RequestMapping("/v1/mcp-services")
+@Tag(name = "工具箱 · MCP 服务", description = "/v1/mcp-services —— MCP 连接器的增删改查 / 连通性测试 / 凭据保管")
 public class ToolboxMcpServiceController {
 
     /**

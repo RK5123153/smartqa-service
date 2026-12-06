@@ -4,7 +4,7 @@ import jakarta.validation.constraints.NotBlank;
 import lombok.Data;
 
 /**
- * 重连 docreader 的入参 —— {@code POST /v13/engine/parser/reconnect}。
+ * 重连 docreader 的入参 —— {@code POST /v1/engines/parser/reconnect}。
  */
 @Data
 public class ParserReconnectReqVO {

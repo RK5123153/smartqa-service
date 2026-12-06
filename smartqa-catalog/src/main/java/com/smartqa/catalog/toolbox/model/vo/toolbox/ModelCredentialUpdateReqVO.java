@@ -6,7 +6,7 @@ import lombok.Data;
 import java.util.Map;
 
 /**
- * 模型凭据子资源的写入入参 —— {@code POST /v13/models/credential/update}。
+ * 模型凭据子资源的写入入参 —— {@code POST /v1/models/credential/update}。
  */
 @Data
 public class ModelCredentialUpdateReqVO {
