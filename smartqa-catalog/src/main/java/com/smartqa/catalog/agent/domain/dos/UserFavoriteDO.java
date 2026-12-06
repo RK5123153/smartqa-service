@@ -15,7 +15,7 @@ import java.time.Instant;
  *
  * <p><b>这是一张全局收藏表</b>:{@code resource_type} 区分资源种类
  * (agent / kb / artifact …),{@code resource_id} 是资源的<b>不透明字符串</b>。
- * 本轮只有智能体在用,但表是通用的 —— 知识库收藏将来直接复用,不用再开一张表。
+ * 目前只有智能体在用,但表是通用的 —— 知识库收藏将来直接复用,不用再开一张表。
  *
  * <p>⚠️ {@code resource_id} 存字符串而不是 bigint:不同资源的 ID 形态不一样
  * (智能体是自增 bigint,知识库是业务编码,产物是 UUID),统一存字符串省得以后改表。

@@ -11,8 +11,7 @@ import java.util.List;
 /**
  * 智能体列表项 / 详情共用的<b>展示形状</b>。
  *
- * <p>字段名是<b>定死的</b>(前端 {@code src/types/} 下原本一个智能体类型都没有,
- * 前端会照这份契约实现)—— 改名字就是两边对不上。
+ * <p>字段名是<b>定死的</b>(前端 {@code src/types/agent.ts} 照这份契约实现)—— 改名字就是两边对不上。
  *
  * <p>来源:WeKnora {@code frontend/src/api/agent/index.ts}(见
  * {@code .ai-memory/20261205/scout-frontend.md} §6.1.1),逐字段对应。

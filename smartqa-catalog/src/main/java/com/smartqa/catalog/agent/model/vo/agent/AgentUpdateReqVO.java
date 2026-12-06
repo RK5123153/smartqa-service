@@ -11,12 +11,8 @@ import lombok.Data;
  * {@code internal/handler/custom_agent.go:214-222} 的 {@code UpdateAgentRequest})。
  * WeKnora 的注释里写明了为什么:以前 PUT 只带 config,会静默把 avatar 清零却仍返回 200。
  *
- * <p>所以三个展示字段都用包装类型:
- * <ul>
- *   <li>{@code name} 没传 = 保留;传空串 = 非法(报 {@code 20030});</li>
- *   <li>{@code description} 没传 = 保留;传空串 = 清空;</li>
- *   <li>{@code avatar} 没传 = 保留;传空串 = 清空。</li>
- * </ul>
+ * <p>所以展示字段都用包装类型:{@code name} 没传 = 保留、传空串 = 非法(报 {@code 20030});
+ * {@code description} / {@code avatar} 没传 = 保留、传空串 = 清空。
  */
 @Data
 public class AgentUpdateReqVO {

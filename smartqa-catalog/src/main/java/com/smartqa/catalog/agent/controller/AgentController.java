@@ -15,18 +15,17 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 
 /**
- * 智能体接口 —— {@code /v13/agent/**}。
+ * 智能体接口 —— {@code /v1/agents/**}。
  *
- * <p>网关 {@code agent-config} 路由把 {@code /v13/agent/**}(以及带 {@code /api} 前缀的那一份)
- * 转到本服务;{@code RewritePath} 只剥 {@code /api},所以后端看到的路径就是 {@code /v13/agent/**}。
+ * <p>网关 {@code v1-catalog} 路由把 {@code /v1/agents/**}(含带 {@code /api} 前缀的那一份)
+ * 转到本服务,{@code RewritePath} 只剥 {@code /api}。
  *
- * <p>响应统一走 {@link Response} / {@link PageResponse} 信封;
- * <b>失败不拼错误体</b> —— 抛 {@code BizException},由全项目唯一的
- * {@code ApiExceptionHandler} 转成 Spring 默认形状。
+ * <p>响应统一走 {@link Response} / {@link PageResponse} 信封;<b>失败不拼错误体</b> ——
+ * 抛 {@code BizException},由全项目唯一的 {@code ApiExceptionHandler} 转成 Spring 默认形状。
  */
 @RestController
-@RequestMapping("/v13/agent")
-@Tag(name = "智能体", description = "/v13/agent/** —— 智能体的增删改查 / 启停 / 复制 / 收藏 / 编辑器目录")
+@RequestMapping("/v1/agents")
+@Tag(name = "智能体", description = "/v1/agents/** —— 智能体的增删改查 / 启停 / 复制 / 收藏 / 编辑器目录")
 public class AgentController {
 
     private final AgentService agentService;
@@ -41,10 +40,8 @@ public class AgentController {
     }
 
     /**
-     * 智能体列表 —— 分页。
-     *
-     * <p>三个筛选可以叠加:{@code creator}(all / mine / others)、{@code keyword}(搜名称/说明/code)、
-     * {@code scope}(all / mine / favorites / recents)。
+     * 智能体列表 —— 分页。三个筛选可叠加:{@code creator}(all / mine / others)、
+     * {@code keyword}(搜名称/说明/code)、{@code scope}(all / mine / favorites / recents)。
      *
      * <p>分页字段在<b>信封顶层</b>({@code total / size / current / pages}),{@code data} 只是数组。
      */

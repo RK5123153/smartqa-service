@@ -113,7 +113,9 @@ public class AgentConfigVO {
     private Boolean reflectionEnabled;
 
     /**
-     * 权限范围:read_only | confirm | auto_write(空 = auto_write)
+     * 权限范围:read_only | confirm | auto_write。
+     *
+     * <p>新建智能体默认 {@code confirm}(没显式传就落 confirm,不落 auto_write);存量数据里可能为空。
      */
     private String accessLevel;
 
@@ -233,14 +235,14 @@ public class AgentConfigVO {
     private String fallbackResponse;
 
     /**
-     * 开场推荐问题 —— A-13 {@code /v13/agent/suggested-questions} 返回的就是它。
+     * 开场推荐问题 —— A-13 {@code POST /v1/agents/suggested-questions} 返回的就是它。
      *
      * <p>对应 WeKnora {@code question_suggestions.starters.items}
      * ({@code internal/types/custom_agent.go:399-430})。
      *
      * <p>⚠️ <b>这是契约 §4.2 之外新增的可选字段</b>:WeKnora 的「根据知识库内容自动生成推荐问题」
      * 需要读知识库里的 FAQ/问题表,那是另一个服务的数据(ArchUnit 规则 3 + Maven 依赖限制,
-     * 本模块够不着)。所以本轮改成「智能体自己配一组开场问题」—— 能真的用起来,也不编数据。
+     * 本模块够不着)。所以这里取「智能体自己配的一组开场问题」—— 不编数据。
      */
     private List<String> starterQuestions;
 }

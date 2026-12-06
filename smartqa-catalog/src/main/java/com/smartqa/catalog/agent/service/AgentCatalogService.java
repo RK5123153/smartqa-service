@@ -8,11 +8,8 @@ import java.util.List;
 /**
  * 智能体的<b>静态目录</b> —— 占位符、类型预设、工具目录。
  *
- * <p>这三份都是「编辑器要展示什么」的固定清单,不是用户数据,写死在代码里:
- * 改了就要发版,而它们本来就很少变(WeKnora 那边也是 YAML / Go 常量)。
- *
- * <p>⚠️ 本服务<b>没有</b> Yaml 依赖(根 pom 的依赖树里没有 SnakeYAML 的使用),
- * 所以 YAML 里的内容直接写成了 Java 常量 —— 照抄 WeKnora 的原值,不改一个字。
+ * <p>⚠️ 这三份是写死在代码里的常量(改了要发版),<b>不是</b> YAML:本服务没有 SnakeYAML 依赖,
+ * WeKnora 的 YAML 内容直接落成了 Java 常量,原值照抄。
  */
 @Service
 public class AgentCatalogService {

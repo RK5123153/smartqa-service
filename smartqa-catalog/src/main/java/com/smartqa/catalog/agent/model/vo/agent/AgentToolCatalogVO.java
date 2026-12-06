@@ -8,7 +8,7 @@ import lombok.NoArgsConstructor;
 import java.util.List;
 
 /**
- * 智能体工具目录(A-12 {@code GET /v13/agent/tools})。
+ * 智能体工具目录(A-12 {@code GET /v1/agents/tools})。
  *
  * <p>对应 WeKnora {@code internal/agent/tools/catalog.go:20-28} 的 {@code AgentToolCatalog}:
  * <ul>

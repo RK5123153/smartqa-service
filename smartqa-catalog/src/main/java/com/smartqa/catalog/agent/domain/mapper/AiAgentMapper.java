@@ -22,9 +22,8 @@ public interface AiAgentMapper extends BaseMapper<AiAgentDO> {
     /**
      * 列表 / 计数的<b>公共过滤条件</b>。
      *
-     * <p>⚠️ Java 里的 {@code static final String} 常量可以参与注解里的字符串拼接
-     * (编译期常量折叠),所以「列表 SQL」和「count SQL」天生用的是同一段条件 ——
-     * 不会出现「改了列表忘了改计数」这种坑。
+     * <p>⚠️ Java 里的 {@code static final String} 常量可以参与注解里的字符串拼接(编译期常量折叠),
+     * 所以「列表 SQL」和「count SQL」天生用的是同一段条件 —— 不会出现「改了列表忘了改计数」这种坑。
      *
      * <p>可空参数一律 {@code CAST(... AS ...)}:MyBatis 给 null 参数发的是「类型未定」,
      * PG 靠 CAST 推类型,不 CAST 直接报 {@code could not determine data type of parameter}。

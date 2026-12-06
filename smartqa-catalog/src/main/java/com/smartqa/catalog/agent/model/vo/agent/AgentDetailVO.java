@@ -13,9 +13,8 @@ import java.util.List;
  *
  * <p>⚠️ <b>为什么不用继承</b>:出参 VO 的约定是
  * {@code @Data @AllArgsConstructor @NoArgsConstructor @Builder} 四个注解齐全,
- * 而 Lombok 的 {@code @Builder} 只收集<b>本类</b>的字段 —— 继承过来就得换
- * {@code @SuperBuilder},和项目里其它 VO 的写法就不一致了。
- * 这里把展示字段原样摊平,形状仍然是「AgentVO + config」,前端不用多解一层。
+ * 而 Lombok 的 {@code @Builder} 只收集<b>本类</b>的字段 —— 继承就得换 {@code @SuperBuilder},
+ * 和项目里其它 VO 的写法不一致。所以把展示字段原样摊平,前端不用多解一层。
  */
 @Data
 @Builder

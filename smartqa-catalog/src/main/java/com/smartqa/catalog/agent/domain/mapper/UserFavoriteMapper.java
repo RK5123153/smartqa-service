@@ -13,7 +13,7 @@ import java.util.List;
  * 用户收藏 Mapper —— 对应表 {@code t_user_favorite}(库 pg_catalog)。
  *
  * <p>表是<b>全局</b>的(会话/智能体/知识库…都往里放),用 {@code resource_type} 区分。
- * 本轮只有智能体在用,但接口层已经是「按资源类型 + 资源 ID」的形状,以后加种类不用改表。
+ * 目前只有智能体在用,但接口层已经是「按资源类型 + 资源 ID」的形状,以后加种类不用改表。
  *
  * <p>⚠️ 没有 XML mapper:SQL 写在 Java 文本块里。
  */

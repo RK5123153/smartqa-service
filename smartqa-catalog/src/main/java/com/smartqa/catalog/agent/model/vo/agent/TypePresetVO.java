@@ -6,7 +6,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 /**
- * 智能体类型预设(A-11 {@code GET /v13/agent/type-presets})。
+ * 智能体类型预设(A-11 {@code GET /v1/agents/type-presets})。
  *
  * <p>对应 WeKnora {@code internal/types/agent_type_preset.go:42-47} 的 {@code AgentTypePresetEntry}
  * + {@code config/agent_type_presets.yaml}。

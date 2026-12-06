@@ -18,15 +18,13 @@ import java.util.*;
 /**
  * 智能体服务 —— 智能体的增删改查 / 启停 / 复制 / 收藏。
  *
- * <p><b>两层结构</b>(照抄 WeKnora {@code internal/types/custom_agent.go:100-130}):
- * 主表只放展示字段,其余全在 {@code config} 这一列 jsonb 里。
+ * <p><b>两层结构</b>(照抄 WeKnora {@code internal/types/custom_agent.go:100-130}):主表只放展示字段,
+ * 其余全在 {@code config} 这一列 jsonb 里。
  *
- * <p><b>跨服务引用一律存不透明字符串</b>:知识库 ID / MCP 服务 ID / 工具名 / 技能名
- * 都是 {@code string[]},不建外键、不跨服务校验(ArchUnit 规则 3 + Maven 模块依赖限制,
- * 本模块够不着知识库服务)。要拿模型清单走 {@link ModelCatalog} 契约。
+ * <p><b>跨服务引用一律存不透明字符串</b>:知识库 ID / MCP 服务 ID / 工具名 / 技能名都是 {@code string[]},
+ * 不建外键、不跨服务校验(本模块够不着知识库服务)。要拿模型清单走 {@link ModelCatalog} 契约。
  *
- * <p><b>「没带 = 保留」的全指针语义</b>:更新时先读出 jsonb → 反序列化 → 只覆盖非 null 的字段
- * → 序列化写回(照搬 WeKnora {@code internal/handler/custom_agent.go:214-222})。
+ * <p><b>「没带 = 保留」的全指针语义</b>:更新时读出 jsonb → 反序列化 → 只覆盖非 null 的字段 → 序列化写回。
  */
 @Service
 public class AgentService {
@@ -82,9 +80,8 @@ public class AgentService {
     // ------------------------------------------------------------------
 
     /**
-     * 智能体列表 —— 分页。
-     *
-     * <p>三个筛选项可以叠加:{@code creator}(谁建的)、{@code keyword}(搜什么)、{@code scope}(看哪一批)。
+     * 智能体列表 —— 分页。三个筛选可叠加:{@code creator}(谁建的)、{@code keyword}(搜什么)、
+     * {@code scope}(看哪一批)。
      *
      * @param req    入参(current / size 来自 {@code BasePageQuery})
      * @param userId 当前用户 —— 「我创建的」「我收藏的」靠它区分
@@ -243,9 +240,8 @@ public class AgentService {
     /**
      * 复制智能体 —— 副本名字加「副本」后缀,内置标记清掉(副本是新的自定义智能体)。
      *
-     * <p>依据 WeKnora {@code internal/handler/custom_agent.go:858-921} 的 {@code CopyAgent}:
-     * 复制前要校验知识库可见范围。本项目够不着知识库服务(跨服务),所以<b>不</b>做那一步校验 ——
-     * 绑定的是不透明 ID 数组,复制过去的是同一组 ID,含义不变。
+     * <p>⚠️ WeKnora 的 {@code CopyAgent} 复制前要校验知识库可见范围;本模块够不着知识库服务,
+     * 所以<b>不</b>做那一步 —— 绑定的是不透明 ID 数组,复制的是同一组 ID,含义不变。
      */
     public AgentDetailVO copy(AgentIdReqVO req, long userId, String userName) {
         AiAgentDO src = requireAgent(req.getId());
@@ -344,10 +340,8 @@ public class AgentService {
     /**
      * 推荐问题 —— 返回智能体自己配的开场问题。
      *
-     * <p>⚠️ <b>与 WeKnora 的差别</b>:WeKnora 是「读知识库里的 FAQ/问题表,再让模型生成」;
-     * 那是知识库服务的数据,本模块<b>够不着</b>(ArchUnit 规则 3 + Maven 模块依赖限制,
-     * 业务模块之间只依赖 common)。所以本轮改成「智能体自己配一组开场问题」——
-     * 能真的用起来,也不编数据。
+     * <p>⚠️ WeKnora 是「读知识库里的 FAQ/问题表,再让模型生成」,那是知识库服务的数据,
+     * 本模块<b>够不着</b>(业务模块之间只依赖 common)—— 所以取智能体自己配的开场问题,不编数据。
      */
     public List<SuggestedQuestionVO> suggestedQuestions(SuggestedQuestionReqVO req) {
         AiAgentDO row = requireAgent(req.getId());
@@ -466,8 +460,7 @@ public class AgentService {
     /**
      * 合并配置 —— <b>patch 里非 null 的字段覆盖 base,base 里的其它字段保留</b>。
      *
-     * <p>实现方式是「两边都摊成 Map 再叠加」:这样新增字段时不会漏掉某一处
-     * (手写三十多个字段的逐个赋值,漏一个就是一个静默的 bug)。
+     * <p>实现方式是「两边都摊成 Map 再叠加」:手写三十多个字段的逐个赋值,漏一个就是一个静默的 bug。
      */
     private AgentConfigVO mergeConfig(AgentConfigVO base, AgentConfigVO patch) {
         Map<String, Object> merged = toMap(base);
@@ -510,10 +503,9 @@ public class AgentService {
         base.setVectorThreshold(0.5);
         base.setRerankTopK(5);
         base.setFallbackStrategy("model");
-        // ⚠️ 默认权限档位从 auto_write 改成 confirm:auto_write 意味着「助手可以不经确认就写数据」,
-        //    而这是**每个新建智能体的默认值** —— 用户没选过任何东西,拿到的就是一个能直接改数据的助手。
-        //    WeKnora 对未设置 / 未知档位一律落到 confirm(internal/types/assistant.go:54)。
-        //    只影响「没显式传 accessLevel」的新建智能体,存量数据不动;前端如果自己传了值,行为不变。
+        // ⚠️ 默认档位是 confirm 而不是 auto_write:auto_write = 「助手可以不经确认就写数据」,
+        //    而这是**每个新建智能体的默认值** —— 用户没选过就拿到一个能直接改数据的助手。
+        //    WeKnora 对未设置 / 未知档位一律落 confirm(internal/types/assistant.go:54);存量数据不动。
         base.setAccessLevel("confirm");
         base.setKbSelectionMode(SELECTION_NONE);
         base.setMcpSelectionMode(SELECTION_NONE);

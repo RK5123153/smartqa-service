@@ -13,13 +13,11 @@ import java.time.Instant;
 /**
  * 智能体 DO —— 对应表 {@code t_ai_agent}(库 pg_catalog)。
  *
- * <p><b>两层结构</b>(照抄 WeKnora {@code internal/types/custom_agent.go:100-130}):
- * 主表只放「展示字段」,其余配置全在 {@code config} 这一列 jsonb 里 ——
- * 智能体的配置项有三十多个,而且还在长;摊成列的话每加一项就要改表。
+ * <p><b>两层结构</b>(照抄 WeKnora {@code internal/types/custom_agent.go:100-130}):主表只放「展示字段」,
+ * 其余配置全在 {@code config} 这一列 jsonb 里 —— 配置项有三十多个而且还在长,摊成列的话每加一项就要改表。
  *
- * <p>{@code config} 在 Java 侧用 {@link String} 存(见
- * {@code docs/BACKFILL-DB-CONVENTIONS.md} §3),Service 层用 Jackson 读写。
- * 写库时 SQL 里显式 {@code CAST(#{config} AS jsonb)} —— 免得 pgjdbc 把字符串按 varchar 塞进去。
+ * <p>{@code config} 在 Java 侧用 {@link String} 存(见 {@code docs/BACKFILL-DB-CONVENTIONS.md} §3),
+ * Service 层用 Jackson 读写;写库时 SQL 里显式 {@code CAST(#{config} AS jsonb)} —— 免得 pgjdbc 按 varchar 塞进去。
  *
  * <p>⚠️ 软删字段 {@code deleted / deleted_time} <b>手写条件</b>,不用 {@code @TableLogic}
  * (PG 的 boolean 会让 MyBatis-Plus 的逻辑删报错)。

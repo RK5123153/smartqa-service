@@ -6,7 +6,7 @@ import lombok.Data;
 import java.util.List;
 
 /**
- * 推荐问题入参(A-13 {@code /v13/agent/suggested-questions})。
+ * 推荐问题入参(A-13 {@code POST /v1/agents/suggested-questions})。
  *
  * <p>对应 WeKnora {@code internal/handler/custom_agent.go:1000-1040}:
  * {@code knowledge_base_ids} / {@code knowledge_ids} 都是<b>逗号分隔的字符串</b>,
