@@ -89,12 +89,16 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                         tokenPresentButBad = true;
                     }
                 } catch (TokenRevocationUnavailableException e) {
-                    // ⚠️ enforced 模式下 Redis 不可用:查不到吊销记录 → 拒绝(fail-closed),回 503。
-                    //    「查不到就当没吊销」等于登出 / 改密在 Redis 抖动期间完全失效。
-                    log.warn("[auth] {} {} -> 503:{}", request.getMethod(), request.getRequestURI(), e.getMessage());
-                    reject(request, response, HttpStatus.SERVICE_UNAVAILABLE,
-                            ResponseCodeEnum.AUTH_SERVICE_UNAVAILABLE);
-                    return;
+                    if (properties.isEnforced()) {
+                        // ⚠️ enforced 模式下 Redis 不可用:查不到吊销记录 → 拒绝(fail-closed),回 503。
+                        //    「查不到就当没吊销」等于登出 / 改密在 Redis 抖动期间完全失效。
+                        log.warn("[auth] {} {} -> 503:{}", request.getMethod(), request.getRequestURI(), e.getMessage());
+                        reject(request, response, HttpStatus.SERVICE_UNAVAILABLE,
+                                ResponseCodeEnum.AUTH_SERVICE_UNAVAILABLE);
+                        return;
+                    }
+                    // shadow:不拦请求,身份照填(token 签名已经校验通过)
+                    log.debug("[auth] shadow 模式:吊销存储不可用,按未吊销继续 path={}", path);
                 }
             } else {
                 tokenPresentButBad = true;
