@@ -40,8 +40,8 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
  * <p>⚠️ 取正文不能用 {@code getResult()}:开着深度思考时第一个 Generation 是思考草稿、最后一个才是正文,统一用 {@link ChatContentSupport#extractAnswer} 取最后一个;历史靠滑动窗口 + 会话数 LRU 上限,防止上下文撑爆。
  */
 @RestController
-@RequestMapping("/v4/ai")
-@Tag(name = "对话 · 手写聊天记忆", description = "/v4/ai/** —— 手写 Map<chatId, List<Message>> 实现记忆,内存版,重启即丢")
+@RequestMapping("/v1/manual-memories")
+@Tag(name = "对话 · 手写聊天记忆", description = "/v1/manual-memories/** —— 手写 Map<chatId, List<Message>> 实现记忆,内存版,重启即丢")
 public class ManualMemoryController {
 
     /** SSE 超时配置(app.sse.timeout-ms) */
@@ -70,7 +70,7 @@ public class ManualMemoryController {
      *
      * @param chatId  对话唯一标识 —— 相同 chatId 共享历史,不同 chatId 互不干扰
      * @param system  系统角色(可选):不传用全局默认身份;只对本次请求生效,不进历史
-     * @param model   模型标识(可选),与 /ai/** 同一套路由规则
+     * @param model   模型标识(可选),与 /v1/chat-models/** 同一套路由规则
      */
     @GetMapping("/generate")
     public String generate(
@@ -178,7 +178,7 @@ public class ManualMemoryController {
 
     /**
      * 清空某个会话(释放内存)—— 内存版没有持久化,删了就是真没了;
-     * 需要保留历史的业务请用 /v2/ai/**(Cassandra 版,重启不丢)。
+     * 需要保留历史的业务请用 /v1/chat/**(Cassandra 版,重启不丢)。
      */
     @DeleteMapping("/chats/{chatId}")
     public Map<String, Object> clearChat(@PathVariable String chatId) {

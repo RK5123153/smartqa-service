@@ -35,9 +35,9 @@ import reactor.core.publisher.Flux;
 /**
  * 流式对话 —— 把「动态选模型 + 会话记忆 + 联网搜索 + 工具调用」整合到一次请求里。
  *
- * <p>对应 {@code POST /chat/completion}(入参 {@code AiChatReqVO},出参 SSE)。
+ * <p>对应 {@code POST /v1/chat/completions}(入参 {@code AiChatReqVO},出参 SSE)。
  *
- * <p><b>为什么不用 {@code /v2/ai/**} 那套</b>:那边用的是注入进来的那个 ChatClient,
+ * <p><b>为什么不用 {@code /v1/chat/**} 那套</b>:那边用的是注入进来的那个 ChatClient,
  * 它绑死在「默认 provider 的默认模型」上,没法按请求换模型。本类自己按 (provider, model)
  * 取 ChatModel 并缓存对应的 ChatClient,才能做到「同一个接口,这次用 M3、下次用 deepseek」。
  *
@@ -123,7 +123,7 @@ public class ChatCompletionService {
                 webSearch, resolved.provider(), resolved.model());
 
         // ── 3. 组装本次请求:历史 + 本轮提问 + 工具 ──
-        //    委托给 ChatPromptFactory:这样 /chat/completion 和 /v2/ai/** 发给模型的请求是同一套。
+        //    委托给 ChatPromptFactory:这样 /v1/chat/completions 和 /v1/chat/** 发给模型的请求是同一套。
         List<Message> history = chatSupport.history(chatId);
         List<Object> tools = toolRegistry.resolve(req.getTools());
         ChatClient.ChatClientRequestSpec spec = promptFactory.build(
@@ -201,7 +201,7 @@ public class ChatCompletionService {
      * 取(并缓存)这个模型对应的 ChatClient。
      *
      * <p>advisor 链和系统提示词跟默认那个 ChatClient 完全一致(共用 {@code ChatClientConfig} 里的同一份),
-     * 免得「同一个问题,走这个接口和走 /v2/ai 的日志格式不一样」。
+     * 免得「同一个问题,走这个接口和走 /v1/chat 的日志格式不一样」。
      */
     private ChatClient clientOf(Resolved resolved, ChatModel chatModel) {
         return clients.computeIfAbsent(resolved.provider() + ":" + resolved.model(),

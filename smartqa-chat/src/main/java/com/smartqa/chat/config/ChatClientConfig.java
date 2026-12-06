@@ -77,7 +77,7 @@ public class ChatClientConfig {
     /**
      * 所有 ChatClient 实例共用的 advisor 链。
      *
-     * <p>⚠️ 抽成方法只有一个原因:动态选模型的路径({@code /chat/completion})要自己建 ChatClient,
+     * <p>⚠️ 抽成方法只有一个原因:动态选模型的路径({@code /v1/chat/completions})要自己建 ChatClient,
      * 两处各写一份 advisor 列表,改一处忘了另一处,日志和 token 统计就会时有时无。
      *
      * <p>四个 advisor 都是无状态的,多个 ChatClient 共用同一批实例没问题。

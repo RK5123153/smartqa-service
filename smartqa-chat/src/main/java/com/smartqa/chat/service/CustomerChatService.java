@@ -137,7 +137,7 @@ public class CustomerChatService {
 
         // ── 4. 组装请求:系统提示词(客服身份)+ 本轮提问 ──
         //    委托给 ChatPromptFactory:「请求长什么样」只有它说了算,
-        //    这样客服问答和 /v2/ai/**、/chat/completion 发给模型的请求是同一套。
+        //    这样客服问答和 /v1/chat/**、/v1/chat/completions 发给模型的请求是同一套。
         ChatClient.ChatClientRequestSpec spec = promptFactory.build(
                 clientOf(resolved, chatModel), options, List.of(), CUSTOMER_ROLE, question, List.of());
 
@@ -191,7 +191,7 @@ public class CustomerChatService {
      *
      * <p>advisor 链跟默认那个 ChatClient 一致(共用 {@code ChatClientConfig#defaultAdvisors}),
      * 但<b>系统提示词不一样</b>:用 {@code composeSystem(CUSTOMER_ROLE)} 把身份换成客服角色、只保留共用的格式规则,
-     * 免得「同一个问题,走这个接口和走 /v2/ai 的输出格式不一样」。
+     * 免得「同一个问题,走这个接口和走 /v1/chat 的输出格式不一样」。
      */
     private ChatClient clientOf(Resolved resolved, ChatModel chatModel) {
         return clients.computeIfAbsent(resolved.provider() + ":" + resolved.model(),

@@ -22,18 +22,15 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 /**
  * AI 客服问答 —— <b>在 chat 服务这边</b>。
  *
- * <p>⚠️ <b>为什么从 knowledge 服务挪过来了</b>:这两个接口要的是「检索 + 拼提示词 + 调模型 + SSE 输出」,
- * 整条链路都在 chat 那边。留在 knowledge 服务里,就得让 knowledge 依赖 chat
- * (或者反过来让 chat 依赖 knowledge)—— 两个服务互相依赖,谁都不好发版。
- * knowledge 服务只管「文件」,chat 服务只管「问答」,边界就清楚了。
+ * <p>⚠️ <b>为什么在 chat 而不在 knowledge</b>:这两个接口要的是「检索 + 拼提示词 + 调模型 + SSE 输出」,
+ * 整条链路都在 chat。留在 knowledge 就得让两个服务互相依赖,谁都不好发版。
  *
- * <p>⚠️ <b>对外路径一个字没变</b>(还是 {@code /customer-service/**}):
- * 网关按路径把 {@code /customer-service/chat}、{@code /customer-service/md/search}
- * 路由到本服务,其余的路由到 knowledge 服务。前端零改动。
+ * <p>⚠️ <b>网关按路径分流</b>:只有 {@code /v1/customer-services/chat} 与
+ * {@code /v1/customer-services/md/search} 路由到本服务,knowledge 的其余客服端点走它自己。
  */
 @RestController
-@RequestMapping("/customer-service")
-@Tag(name = "AI 客服 · 问答", description = "/customer-service/chat、/customer-service/md/search —— 检索知识库后作答")
+@RequestMapping("/v1/customer-services")
+@Tag(name = "AI 客服 · 问答", description = "/v1/customer-services/chat、/v1/customer-services/md/search —— 检索知识库后作答")
 @Slf4j
 public class CustomerChatController {
 

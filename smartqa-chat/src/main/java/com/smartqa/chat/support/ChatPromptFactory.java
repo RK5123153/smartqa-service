@@ -12,10 +12,9 @@ import org.springframework.stereotype.Component;
 /**
  * 请求组装工厂 —— 「这一轮要发给模型的完整请求长什么样」,只有这一处说了算。
  *
- * <p><b>为什么抽出来</b>:两条对话路径都要「历史 + 系统提示词 + 本轮提问 + 工具」这四样东西,
- * 以前各写一份({@code /v2/ai/**}、{@code /mcp/ai/**} 走 {@code ChatSupport.spec()},
- * {@code /chat/completion} 在 {@code ChatCompletionService} 里内联了一段)。
- * 改一处忘了另一处,同一个问题走两个接口发给模型的请求就不一样了。
+ * <p><b>为什么抽出来</b>:所有对话路径({@code /v1/chat/**}、{@code /v1/mcp-chats/**}、
+ * {@code /v1/chat/completions})都要「历史 + 系统提示词 + 本轮提问 + 工具」这四样东西;
+ * 各写一份的话改一处忘了另一处,同一个问题走两个接口发给模型的请求就不一样了。
  *
  * <p>组装出来的 Prompt 顺序由 Spring AI 决定,固定是
  * <b>[system] + [历史] + [本轮提问]</b>(见 {@code DefaultChatClientUtils#toChatClientRequest}),

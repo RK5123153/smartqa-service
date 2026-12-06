@@ -164,7 +164,7 @@ public class ToolRegistry {
     }
 
     /**
-     * 一个工具的清单条目 —— {@code GET /v2/ai/tools} 的返回结构。
+     * 一个工具的清单条目 —— {@code GET /v1/chat/tools} 的返回结构。
      *
      * @param name             短名,发请求时用它({@code ?tools=datetime,amap})
      * @param label            中文标签,前端做按钮标签用
@@ -189,7 +189,7 @@ public class ToolRegistry {
     }
 
     /**
-     * 工具清单 —— 给 {@code GET /v2/ai/tools} 用(前端拿它做工具开关)。
+     * 工具清单 —— 给 {@code GET /v1/chat/tools} 用(前端拿它做工具开关)。
      *
      * <p>⚠️ {@code defaultEnabled} 要如实标:前端据此预先勾选,否则勾选状态和实际生效的工具对不上。
      */

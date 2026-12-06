@@ -14,7 +14,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 /**
- * 流式对话接口 —— {@code POST /chat/completion}。
+ * 流式对话接口 —— {@code POST /v1/chat/completions}。
  *
  * <p>把「各项能力」整合到一个接口里:<b>动态选模型</b>、<b>会话记忆</b>、<b>联网搜索</b>、<b>工具调用</b>。
  *
@@ -33,8 +33,8 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
  * 带参数会匹配失败 → 406。
  */
 @RestController
-@RequestMapping("/chat")
-@Tag(name = "对话 · 流式对话", description = "/chat/** —— POST 入参的 SSE 流式对话(动态模型 + 记忆 + 联网搜索 + 工具)")
+@RequestMapping("/v1/chat")
+@Tag(name = "对话 · 流式对话", description = "/v1/chat/completions —— POST 入参的 SSE 流式对话(动态模型 + 记忆 + 联网搜索 + 工具)")
 public class ChatCompletionController {
 
     @Resource
@@ -43,7 +43,7 @@ public class ChatCompletionController {
     /**
      * @param aiChatReqVO 入参(消息 / 会话 ID / 模型名 / 联网搜索 / 温度 / 工具);message 为空会被校验拦下 → 400
      */
-    @PostMapping(value = "/completion", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    @PostMapping(value = "/completions", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     @ApiOperationLog(description = "流式对话")
     public SseEmitter completion(@RequestBody @Valid AiChatReqVO aiChatReqVO) {
         return chatCompletionService.complete(aiChatReqVO);

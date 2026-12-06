@@ -16,14 +16,14 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 /**
- * 「用外部工具对话」的入口 —— 默认把所有 MCP 服务器的工具都打开(那边 {@code /v2/ai/**} 要靠 {@code ?tools=xxx} 点名)。
+ * 「用外部工具对话」的入口 —— 默认把所有 MCP 服务器的工具都打开(那边 {@code /v1/chat/**} 要靠 {@code ?tools=xxx} 点名)。
  *
- * <p>底层完全共用 {@link ChatSupport}(记忆、思考链分流、SSE 协议与 {@code /v2/ai/**} 一致,复制一份迟早漂移)。
+ * <p>底层完全共用 {@link ChatSupport}(记忆、思考链分流、SSE 协议与 {@code /v1/chat/**} 一致,复制一份迟早漂移)。
  * ⚠️ MCP 工具要能在服务端连上(见 {@code spring.ai.mcp.client.*}),连不上时本入口直接报「没有可用的 MCP 工具」。
  */
 @RestController
-@RequestMapping("/mcp/ai")
-@Tag(name = "对话 · MCP 工具", description = "/mcp/ai/** —— 默认打开全部 MCP 工具的对话入口")
+@RequestMapping("/v1/mcp-chats")
+@Tag(name = "对话 · MCP 工具", description = "/v1/mcp-chats/** —— 默认打开全部 MCP 工具的对话入口")
 public class McpChatClientController {
 
     @Resource
@@ -38,7 +38,7 @@ public class McpChatClientController {
     private McpToolGroups mcpGroups;
 
     /**
-     * 流式对话:SSE 输出(和 /v2/ai/generateStream 协议一致)。
+     * 流式对话:SSE 输出(和 /v1/chat/generateStream 协议一致)。
      *
      * @param chatId  会话 ID(上下文按它存)
      * @param system  临时换角色(可选)

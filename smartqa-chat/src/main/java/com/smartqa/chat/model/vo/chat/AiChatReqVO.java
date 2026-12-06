@@ -8,7 +8,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 /**
- * 流式对话的入参 —— {@code POST /chat/completion}。
+ * 流式对话的入参 —— {@code POST /v1/chat/completions}。
  *
  * <p><b>为什么用 POST 而不是 GET</b>:GET 的参数长度有上限(各网关还不一样),
  * 用户贴一大段代码或长文时会被截断、直接 414;对话接口天生就是「长文本进」,POST + JSON 才靠谱。

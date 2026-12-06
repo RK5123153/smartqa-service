@@ -32,18 +32,18 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
  * ChatClient 入口 —— Spring AI 的高层门面写法,带会话记忆、工具调用、回滚与反馈。
  *
  * <p><b>事件分流</b>:正文 {@code event: message}、思考链 {@code event: thinking}、错误 {@code event: error};data 统一是 JSON 信封 {@code {"v":"分片原文"}}(见 {@code StreamPayload}),前端 {@code parseChunkPayload} 新旧格式都认。
- * <p><b>记忆里不写思考链</b>:不用内置 {@code MessageChatMemoryAdvisor}(它会把思考 Generation 也写进记忆,导致模型自我强化用英文思考),改为显式只写「用户提问 + 助手正文」(实现见 {@link ChatSupport},{@code /mcp/ai/**} 复用同一套)。
+ * <p><b>记忆里不写思考链</b>:不用内置 {@code MessageChatMemoryAdvisor}(它会把思考 Generation 也写进记忆,导致模型自我强化用英文思考),改为显式只写「用户提问 + 助手正文」(实现见 {@link ChatSupport},{@code /v1/mcp-chats/**} 复用同一套)。
  */
 @RestController
-@RequestMapping("/v2/ai")
-@Tag(name = "对话 · ChatClient + 会话记忆", description = "/v2/ai/** —— 带记忆的对话、工具调用(Tool Calling)、回滚、历史查询、点赞点踩")
+@RequestMapping("/v1/chat")
+@Tag(name = "对话 · ChatClient + 会话记忆", description = "/v1/chat/** —— 带记忆的对话、工具调用(Tool Calling)、回滚、历史查询、点赞点踩")
 public class ChatClientController {
 
     private static final Logger log = LoggerFactory.getLogger(ChatClientController.class);
 
     /**
      * 聊天管线(组装请求 / 跑模型 / 回写记忆 / SSE 输出)——
-     * 抽出来是为了让 {@code /mcp/ai/**} 复用同一套逻辑,复制一份迟早漂移。
+     * 抽出来是为了让 {@code /v1/mcp-chats/**} 复用同一套逻辑,复制一份迟早漂移。
      */
     @Resource
     private ChatSupport chatSupport;
@@ -113,9 +113,9 @@ public class ChatClientController {
     // ⚠️ 安全:这几个接口目前是裸的,任何人拿到 chatId 就能读别人的会话历史;
     //    生产环境必须加鉴权(至少校验 chatId 的归属)—— UUID 只能算"不好猜",不能算访问控制。
     //
-    // ⚠️ 「回滚最后一轮」已经搬到新栈了(DELETE /chat/{uuid}/last-turn,见 ChatTurnController):
-    //    那边的回滚会连归档(PostgreSQL)一起退,只退记忆窗口的话,
-    //    用户刷新页面会看到同一个问题问了两遍 —— 语义不能只做一半。
+    // ⚠️ 本类<b>不提供</b>「回滚最后一轮」:回滚在 memory 侧(DELETE /v1/chats/{uuid}/last-turn,
+    //    见 ChatTurnController),那边的实现会连归档(PostgreSQL)一起退 ——
+    //    只退记忆窗口的话,用户刷新页面会看到同一个问题问了两遍,语义不能只做一半。
 
     /**
      * 查某个会话的历史消息 —— 前端「分享链接」和「刷新页面恢复对话」用。

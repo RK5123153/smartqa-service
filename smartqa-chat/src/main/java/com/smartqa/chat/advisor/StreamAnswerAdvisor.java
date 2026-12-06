@@ -27,8 +27,8 @@ import reactor.core.publisher.Flux;
  * 所以 99 = 离模型最近 —— 看到的是模型吐出来的原始分片,不受外层 advisor 加工影响。
  *
  * <p><b>覆盖范围</b>:只有走 ChatClient 的路径才有 advisor 链
- * ({@code /chat/completion}、{@code /v2/ai/**} 等);直连 ChatModel 的路径
- * ({@code /ai/**}、{@code /v3/ai/**}、{@code /v9/ai/**} 等)由 {@code SseChatSupport.stream()} 负责打,
+ * ({@code /v1/chat/completions}、{@code /v1/chat/**} 等);直连 ChatModel 的路径
+ * ({@code /v1/chat-models/**}、{@code /v1/prompts/**}、{@code /v1/multimodal-chats/**} 等)由 {@code SseChatSupport.stream()} 负责打,
  * 两边不会重复打同一份回答。
  */
 public class StreamAnswerAdvisor implements CallAdvisor, StreamAdvisor {

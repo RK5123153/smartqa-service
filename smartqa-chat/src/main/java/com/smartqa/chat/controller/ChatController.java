@@ -33,8 +33,8 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
  * ⚠️ produces 不能带 {@code ;charset=UTF-8}:浏览器原生 EventSource 固定发不带参数的 Accept,带参数会匹配失败 → 406。
  */
 @RestController
-@RequestMapping("/ai")
-@Tag(name = "对话 · ChatModel 直连", description = "/ai/** —— 直接拿 ChatModel,可读 metadata(深度思考标记等)")
+@RequestMapping("/v1/chat-models")
+@Tag(name = "对话 · ChatModel 直连", description = "/v1/chat-models/** —— 直接拿 ChatModel,可读 metadata(深度思考标记等)")
 public class ChatController {
 
     /** SSE 超时配置(app.sse.timeout-ms) */
@@ -55,7 +55,7 @@ public class ChatController {
 
     /**
      * 模型路由:把 {@code ?model=} 解析成 (provider, 模型 ID),再取到对应的 ChatModel;
-     * {@code /ai/**} 和 {@code /v3/ai/**} 共用同一套规则。
+     * {@code /v1/chat-models/**} 和 catalog 的 {@code /v1/prompts/**} 共用同一套规则。
      */
     @Resource
     private ChatModelRouter router;

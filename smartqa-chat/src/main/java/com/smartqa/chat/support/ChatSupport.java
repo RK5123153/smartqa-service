@@ -34,7 +34,7 @@ import reactor.core.publisher.Flux;
 /**
  * 聊天管线 —— 组装请求、跑模型、回写记忆,SSE 输出。
  *
- * <p>抽出来是为了让 {@code /mcp/ai/**} 复用同一套逻辑。
+ * <p>抽出来是为了让 {@code /v1/mcp-chats/**} 复用同一套逻辑。
  *
  * <p>一轮对话结束后会写两处:<b>上下文记忆</b>(Cassandra,滑动窗口)给模型当上下文,
  * <b>完整归档</b>(PostgreSQL 的 t_chat / t_chat_message)留着以后查历史 ——
@@ -165,7 +165,7 @@ public class ChatSupport {
      * 组装本次请求的 spec —— 消息的<b>角色</b>在这一步定下来。
      *
      * <p>委托给 {@link ChatPromptFactory}:「请求长什么样」只有它说了算,
-     * 这样 {@code /chat/completion} 和 {@code /v2/ai/**} 发给模型的请求才是同一套。
+     * 这样 {@code /v1/chat/completions} 和 {@code /v1/chat/**} 发给模型的请求才是同一套。
      *
      * @param history 历史对话(记忆里存的只有干净的正文)
      * @param system  本次请求的系统角色(空 → 用全局默认身份)
@@ -384,7 +384,7 @@ public class ChatSupport {
     /**
      * 从模型响应里取「模型名 + token 用量」—— 兜底模型名由调用方给。
      *
-     * <p>动态选模型的路径({@code /chat/completion})知道本次用的是哪个模型,
+     * <p>动态选模型的路径({@code /v1/chat/completions})知道本次用的是哪个模型,
      * 兜底就该用它,而不是全局的默认模型名。
      *
      * @param cr             模型响应

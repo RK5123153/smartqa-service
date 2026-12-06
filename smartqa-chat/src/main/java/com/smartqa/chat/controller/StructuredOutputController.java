@@ -43,8 +43,8 @@ import org.springframework.web.server.ResponseStatusException;
  * <p>本路径无状态(不接 {@code ChatMemory}):结构化输出没有对话语义,记忆里存 JSON 反而会污染后续对话。
  */
 @RestController
-@RequestMapping("/v8/ai")
-@Tag(name = "对话 · 结构化输出", description = "/v8/ai/** —— 模型输出 JSON,直接转成 Bean / Map / List")
+@RequestMapping("/v1/structured-outputs")
+@Tag(name = "对话 · 结构化输出", description = "/v1/structured-outputs/** —— 模型输出 JSON,直接转成 Bean / Map / List")
 public class StructuredOutputController {
 
     private static final Logger log = LoggerFactory.getLogger(StructuredOutputController.class);

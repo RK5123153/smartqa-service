@@ -14,7 +14,7 @@ public interface AiTool {
     String toolName();
 
     /**
-     * 工具说明 —— 给人看的(接口 {@code /v2/ai/tools} 会把它列出来)。
+     * 工具说明 —— 给人看的(接口 {@code /v1/chat/tools} 会把它列出来)。
      *
      * <p>⚠️ 注意和 {@code @Tool(description = ...)} 的区别:模型读的是方法上的 {@code @Tool(description)},这里只给人看。
      */

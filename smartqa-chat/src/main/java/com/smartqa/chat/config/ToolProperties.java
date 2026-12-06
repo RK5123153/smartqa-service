@@ -18,7 +18,7 @@ import org.springframework.stereotype.Component;
 public class ToolProperties {
 
     /**
-     * 请求<b>没带</b> {@code ?tools=} 时默认开启哪些工具(短名,见 {@code GET /v2/ai/tools});
+     * 请求<b>没带</b> {@code ?tools=} 时默认开启哪些工具(短名,见 {@code GET /v1/chat/tools});
      * 默认只开零成本、不调外部服务的 {@code datetime}。置成空列表 = 默认一个工具都不开。
      */
     private List<String> defaultTools = new ArrayList<>(List.of("datetime"));
