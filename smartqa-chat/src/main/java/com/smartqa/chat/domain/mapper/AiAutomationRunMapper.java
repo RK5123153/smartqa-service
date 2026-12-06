@@ -143,6 +143,97 @@ public interface AiAutomationRunMapper extends BaseMapper<AiAutomationRunDO> {
     AiAutomationRunDO selectAlive(@Param("id") String id);
 
     /**
+     * 认领一条排队中的运行 —— <b>原子 CAS,抢不到就别跑</b>。
+     *
+     * <p>⚠️ <b>为什么必须有这一步</b>:排队运行在真正开跑之前,库里的状态一直是 {@code queued}。
+     * 「调度轮询兜底起跑」和「收工时起下一条」两条路都可能同时看到同一条 queued 运行并各自提交一次,
+     * 靠 Java 侧的判断挡不住(两个线程读到的都是 queued)。这里用
+     * {@code WHERE status = 'queued'} 让数据库裁决,只有一条 UPDATE 能命中。
+     *
+     * <p>⚠️ <b>顺带堵住「取消后还跑」</b>:排队中的运行被取消后状态是 {@code cancelled},
+     * 已经提交到线程池的那次执行在这里认领失败、直接返回 —— 不会跑一个用户已经取消的任务。
+     *
+     * @param id  运行记录 ID
+     * @param now 认领时刻(写进 started_at,已有值则保留)
+     * @return 影响行数(1 = 认领成功;0 = 已经不是 queued,别跑)
+     */
+    @Update("""
+            UPDATE t_ai_automation_run SET
+                status = 'running',
+                started_at = COALESCE(started_at, #{now}),
+                update_time = CURRENT_TIMESTAMP
+            WHERE id = CAST(#{id} AS uuid)
+              AND status = 'queued'
+              AND deleted = false
+            """)
+    int claimQueued(@Param("id") String id, @Param("now") Instant now);
+
+    /**
+     * 排队中(还没开始跑)的运行有几条 —— {@code overlap_policy=queue} 要「最多排一条」。
+     *
+     * <p>⚠️ 排在 {@code running} / {@code awaiting_approval} 前面判:那两个状态是「占着自动化」,
+     * 这个是「在等位子」。queue 档只允许一条在等,再来一槽就跳过。
+     *
+     * @param automationId 自动化 ID
+     * @return 排队中的条数
+     */
+    @Select("""
+            SELECT COUNT(*)
+              FROM t_ai_automation_run
+             WHERE deleted = false
+               AND automation_id = CAST(#{automationId} AS uuid)
+               AND status = 'queued'
+            """)
+    long countQueued(@Param("automationId") String automationId);
+
+    /**
+     * 取最早那条「可以起跑」的排队运行 —— 前一次运行收工后由它接上(FIFO)。
+     *
+     * <p>⚠️ <b>NOT EXISTS 是必须的</b>:还有 {@code running} / {@code awaiting_approval} 占着自动化时
+     * 必须返回 null,否则「前一次还没跑完就把排队的那条也拉起来」,queue 档又退化成并发。
+     *
+     * @param automationId 自动化 ID
+     * @return 可以起跑的排队运行;没有 / 还有别的在跑时 null
+     */
+    @Select("""
+            SELECT * FROM t_ai_automation_run q
+             WHERE q.deleted = false
+               AND q.automation_id = CAST(#{automationId} AS uuid)
+               AND q.status = 'queued'
+               AND NOT EXISTS (
+                   SELECT 1 FROM t_ai_automation_run h
+                    WHERE h.deleted = false
+                      AND h.automation_id = q.automation_id
+                      AND h.status IN ('running', 'awaiting_approval'))
+             ORDER BY q.create_time ASC, q.id ASC
+             LIMIT 1
+            """)
+    AiAutomationRunDO selectOldestQueued(@Param("automationId") String automationId);
+
+    /**
+     * 有排队运行、且当前没有任何运行占着自动化的那些自动化 ID —— 调度轮询用来兜底起跑。
+     *
+     * <p>⚠️ <b>为什么调度器要自己再扫一遍</b>:正常链路是「前一次收工 → 立刻起下一条」,
+     * 但进程重启 / 收工那步抛异常会留下「永远排着队没人起」的运行。只靠收工回调会漏。
+     *
+     * @param limit 一轮最多处理多少个自动化
+     * @return 可以起跑的自动化 ID 列表
+     */
+    @Select("""
+            SELECT DISTINCT q.automation_id
+              FROM t_ai_automation_run q
+             WHERE q.deleted = false
+               AND q.status = 'queued'
+               AND NOT EXISTS (
+                   SELECT 1 FROM t_ai_automation_run h
+                    WHERE h.deleted = false
+                      AND h.automation_id = q.automation_id
+                      AND h.status IN ('running', 'awaiting_approval'))
+             LIMIT #{limit}
+            """)
+    List<String> listStartableAutomationIds(@Param("limit") int limit);
+
+    /**
      * 软删一条运行记录。
      *
      * @param id 运行记录 ID

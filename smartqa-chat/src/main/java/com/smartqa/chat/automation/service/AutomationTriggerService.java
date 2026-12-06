@@ -52,6 +52,22 @@ public class AutomationTriggerService {
     public static final int DEFAULT_NEXT_RUNS = 3;
 
     /**
+     * 两次触发之间允许的最短间隔(分钟)—— 与 WeKnora 的 {@code DefaultMinInterval} 一致。
+     *
+     * <p>⚠️ <b>没有下限时 {@code * * * * * *} 这种每秒 cron 也能落库</b>:配上 30 秒轮询 + 无界队列,
+     * 一个这样的任务就能把调度器和模型调用打满 —— 自伤式 DoS。
+     *
+     * <p>⚠️ <b>回退方式:把这个常量改成 0</b>,{@link #checkInterval} 会直接短路放行,
+     * 单文件单常量、不用回滚任何代码。
+     */
+    public static final long MIN_INTERVAL_MINUTES = 5L;
+
+    /**
+     * 检查间隔下限要看未来多少次触发 —— 64 次足以覆盖「每天 1 次」也能看出一周内的疏密。
+     */
+    private static final int INTERVAL_CHECK_SAMPLES = 64;
+
+    /**
      * 构造「触发条件不合法」的业务异常。
      *
      * <p>⚠️ <b>必须用 {@code new BizException(code.getErrorCode(), 文案)}</b>:
@@ -89,6 +105,43 @@ public class AutomationTriggerService {
         // 时区单独校验:类型对了但时区写错,也不能让调度器拿着一个错的时区去算时间
         zoneOf(trigger.getTimezone());
     }
+
+    /**
+     * 拒绝「两次触发挨得太近」的 cron —— 照 WeKnora 的 {@code CheckInterval}。
+     *
+     * <p>⚠️ <b>看的是未来 64 次的相邻间隔,不是「最小间隔字段」</b>:这样「每秒一次」
+     * 和「每 2 秒一次」这类「看着不像高频、实际某一刻会连发」的表达式都能拦住。
+     *
+     * @param trigger 触发条件(只对 cron 生效)
+     * @throws BizException 存在间隔小于下限的触发对(20054)
+     */
+    public void checkInterval(AutomationTriggerVO trigger) {
+        if (MIN_INTERVAL_MINUTES <= 0 || !TYPE_CRON.equals(trim(trigger.getType()))) {
+            return;
+        }
+        ZoneId zone = zoneOf(trigger.getTimezone());
+        CronExpression cron = parseCron(trigger.getExpr());
+        long minSeconds = MIN_INTERVAL_MINUTES * 60L;
+        LocalDateTime cursor = LocalDateTime.ofInstant(Instant.now(), zone);
+        LocalDateTime previous = null;
+        for (int i = 0; i < INTERVAL_CHECK_SAMPLES; i++) {
+            LocalDateTime next = cron.next(cursor);
+            if (next == null) {
+                return;
+            }
+            if (previous != null) {
+                long gap = next.toEpochSecond(zone.getRules().getOffset(next))
+                        - previous.toEpochSecond(zone.getRules().getOffset(previous));
+                if (gap < minSeconds) {
+                    throw invalid("两次触发只隔 " + gap + " 秒,最短间隔是 " + MIN_INTERVAL_MINUTES
+                            + " 分钟(把 cron 调稀一点)");
+                }
+            }
+            previous = next;
+            cursor = next;
+        }
+    }
+
 
     /**
      * 算下一次触发时间。

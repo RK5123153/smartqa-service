@@ -390,16 +390,35 @@ class AutomationServiceTests {
     }
 
     @Test
-    @DisplayName("授权:建 → 查 → 撤;撤销不存在的授权返回 20059")
+    @DisplayName("授权:乱填 promptId 被拒;对着等放行的运行建 → 查 → 撤")
     void grantLifecycle() {
         try (SqlSession session = factory.openSession()) {
             AutomationServiceImpl service = service(session, new FakeRunner(false));
             String id = createOne(session, service);
 
-            AutomationGrantVO grant = service.createGrant(id, "prompt-123");
+            // ⚠️ 核心:乱填的 promptId 必须被拒 —— 否则一条乱填的 grant 就能永久免掉该自动化的审批
+            assertEquals(ResponseCodeEnum.PARAM_NOT_VALID.getErrorCode(),
+                    assertThrows(BizException.class,
+                            () -> service.createGrant(id, "prompt-123")).getErrorCode());
+            assertEquals(0, service.listGrants(id).size(), "被拒的 grant 不该落库");
+
+            // 造一次「正在等放行」的运行 —— 它身上的 pendingPromptId 才是合法的 promptId
+            String promptId = UUID.randomUUID().toString();
+            session.getMapper(AiAutomationRunMapper.class).insertRow(AiAutomationRunDO.builder()
+                    .id(UUID.randomUUID().toString())
+                    .automationId(id)
+                    .scheduledAt(Instant.now())
+                    .triggerKind(AutomationRunService.TRIGGER_MANUAL)
+                    .status(AutomationRunService.STATUS_AWAITING_APPROVAL)
+                    .pendingPromptId(promptId)
+                    .cancelRequested(false)
+                    .deleted(false)
+                    .build());
+
+            AutomationGrantVO grant = service.createGrant(id, promptId);
             assertNotNull(grant.getId());
-            assertEquals("prompt-123", grant.getPromptId());
-            assertEquals("prompt-123", grant.getGrantKey());
+            assertEquals(promptId, grant.getPromptId());
+            assertEquals(promptId, grant.getGrantKey());
 
             List<AutomationGrantVO> grants = service.listGrants(id);
             assertEquals(1, grants.size());

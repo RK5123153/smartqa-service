@@ -56,7 +56,7 @@ public class AutomationScheduler {
     private static final String MISFIRE_RUN_ONCE = "run_once";
 
     /**
-     * 重叠策略:排队(不跳过)
+     * 重叠策略:排队 —— 上一次没跑完时这一槽进队列等着,同一自动化最多排一条。
      */
     private static final String OVERLAP_QUEUE = "queue";
 
@@ -85,17 +85,21 @@ public class AutomationScheduler {
         try {
             Instant now = Instant.now();
             List<AiAutomationDO> due = automationMapper.selectDue(now, BATCH_LIMIT);
-            if (due.isEmpty()) {
-                return;
-            }
-            log.info("[automation] 有 {} 个任务到点了", due.size());
-            for (AiAutomationDO automation : due) {
-                try {
-                    handle(automation, now);
-                } catch (Exception e) {
-                    // ⚠️ 一个任务出问题不能带倒其它的
-                    log.warn("[automation] 处理任务失败 id={}: {}", automation.getId(), e.getMessage());
+            if (!due.isEmpty()) {
+                log.info("[automation] 有 {} 个任务到点了", due.size());
+                for (AiAutomationDO automation : due) {
+                    try {
+                        handle(automation, now);
+                    } catch (Exception e) {
+                        // ⚠️ 一个任务出问题不能带倒其它的
+                        log.warn("[automation] 处理任务失败 id={}: {}", automation.getId(), e.getMessage());
+                    }
                 }
+            }
+            // ⚠️ 兜底:排着队但没人占着自动化的那些运行(收工那步抛异常 / 进程重启留下的孤儿)
+            int started = runService.startOrphanedQueued(BATCH_LIMIT);
+            if (started > 0) {
+                log.info("[automation] 兜底起跑 {} 条排队中的运行", started);
             }
         } catch (Exception e) {
             log.warn("[automation] 调度轮询出错: {}", e.getMessage());
@@ -122,12 +126,22 @@ public class AutomationScheduler {
             return;
         }
 
-        // ⚠️ 重叠策略 skip(默认):上一次还没跑完就跳过这一槽
-        if (!OVERLAP_QUEUE.equals(automation.getOverlapPolicy()) && runService.activeRun(automation.getId()) != null) {
-            runService.markSkipped(automation, scheduledAt,
-                    "上一次运行还没结束(overlap_policy=skip)");
-            reschedule(automation, now);
-            return;
+        // ⚠️ 重叠策略:上一次还没跑完时,skip 直接跳过这一槽;
+        //    queue 允许排队,但最多排一条 —— 已经有一条在等就跳过,不然队列无界增长。
+        boolean live = runService.activeRun(automation.getId()) != null;
+        if (live) {
+            if (!OVERLAP_QUEUE.equals(automation.getOverlapPolicy())) {
+                runService.markSkipped(automation, scheduledAt,
+                        "上一次运行还没结束(overlap_policy=skip)");
+                reschedule(automation, now);
+                return;
+            }
+            if (runService.queuedCount(automation.getId()) > 0) {
+                runService.markSkipped(automation, scheduledAt,
+                        "已经有一条在排队(overlap_policy=queue 最多排一条)");
+                reschedule(automation, now);
+                return;
+            }
         }
 
         // ⚠️ 先把下次触发时间挪走,再执行 ——
@@ -137,6 +151,13 @@ public class AutomationScheduler {
         AiAutomationRunDO run = runService.createRun(automation, triggerKind, scheduledAt);
         if (run == null) {
             // 槽位已被占(别的进程/上一轮已经跑过)—— 不用再跑
+            return;
+        }
+        if (live) {
+            // ⚠️ 排队:这条留在 queued,上一次收工时由 startQueued 接上。
+            //    这里立刻执行就又变成并发了 —— queue 档要的就是「不并发」。
+            log.info("[automation] 排队等待上一次运行结束: automationId={} runId={}",
+                    automation.getId(), run.getId());
             return;
         }
         runService.executeAsync(automation, run);

@@ -6,7 +6,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 /**
- * 产物删除结果 —— {@code POST /v13/artifact/delete}(契约 B-2)的出参。
+ * 产物删除结果 —— {@code POST /v1/artifacts/delete}(契约 B-2)的出参。
  *
  * <p>⚠️ <b>{@code deleted} 是「删掉了几行」,不是字节数</b>:一行 = 一份源文件,
  * 按三元组删的时候可能一次删掉多行(历史上同一份文件被拆成多行的老数据)。

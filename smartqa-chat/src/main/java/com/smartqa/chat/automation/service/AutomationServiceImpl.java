@@ -54,15 +54,10 @@ public class AutomationServiceImpl implements AutomationService {
     private static final int DEFAULT_APPROVAL_TIMEOUT = 30;
 
     /**
-     * 校验一个枚举字段 —— 非法值直接拒,不再「传什么都 200 落库」。
-     *
-     * <p>⚠️ 以前这四个字段(sessionMode / misfirePolicy / overlapPolicy / accessLevel)不校验,
-     * 传 {@code "bogus"} 也照样落库,读出来是个前端不认识的枚举值,用户看到「未知」,
-     * 而且调度器按字符串比对策略,非法值等于静默按默认行为跑 —— 用户以为配了「排队」,实际是「跳过」。
+     * 校验一个枚举字段 —— 非法值直接拒。
      *
      * <p>⚠️ 错误码用通用的 {@code 10001}:自动化段 20050-20059 已经占满,
-     * 而枚举文件明确写了「别的人要用别人段里的码 → 先找 api-architect 挪段,不许硬塞」,
-     * 所以不去新造 20090。message 里带上合法取值,前端可以直接展示。
+     * 要新码得先找 api-architect 挪段,不许硬塞。message 里带上合法取值,前端可以直接展示。
      *
      * @param value   待校验的值(空 / null 表示没传,交给调用方走默认值)
      * @param allowed 合法取值(取自 {@link AutomationOptions})
@@ -136,6 +131,22 @@ public class AutomationServiceImpl implements AutomationService {
     }
 
     /**
+     * 校验运行限制 —— 负数直接拒。
+     *
+     * <p>⚠️ <b>负数不能静默当「不限」</b>:执行链路按 {@code > 0} 判「有没有设上限」,
+     * 传 {@code -5} 会被当成没设 —— 用户以为配了 5 分钟,实际是没上限。
+     */
+    private static void validateLimits(AutomationLimitsVO limits) {
+        if (limits == null || limits.getMaxDurationMinutes() == null) {
+            return;
+        }
+        if (limits.getMaxDurationMinutes() < 0) {
+            throw new BizException(ResponseCodeEnum.PARAM_NOT_VALID.getErrorCode(),
+                    "limits.maxDurationMinutes 不能是负数(不限制就别传)");
+        }
+    }
+
+    /**
      * 便捷方法:把限制对象转成 JSON(给 mapper 用)。
      *
      * @param limits 限制
@@ -176,6 +187,8 @@ public class AutomationServiceImpl implements AutomationService {
         }
         // ⚠️ 触发条件先校验:cron 写错了要在落库之前就拒掉,不能让调度器拿着脏数据炸
         triggerService.validate(req.getTrigger());
+        triggerService.checkInterval(req.getTrigger());
+        validateLimits(req.getLimits());
         if (automationMapper.countByName(name, null) > 0) {
             throw notFound("已经有同名的自动化任务了", ResponseCodeEnum.AUTOMATION_NAME_DUPLICATED);
         }
@@ -231,7 +244,9 @@ public class AutomationServiceImpl implements AutomationService {
         }
         if (req.getTrigger() != null) {
             triggerService.validate(req.getTrigger());
+            triggerService.checkInterval(req.getTrigger());
         }
+        validateLimits(req.getLimits());
 
         // ⚠️ 只把「这次真传了的字段」填进去 —— 没传的保持 null,
         //    mapper 那边的 COALESCE 语义就是「没带的保持原值」
@@ -351,6 +366,13 @@ public class AutomationServiceImpl implements AutomationService {
         if (prompt.isEmpty()) {
             throw new BizException(ResponseCodeEnum.PARAM_NOT_VALID.getErrorCode(), "promptId 不能为空");
         }
+        // ⚠️ promptId 必须是本自动化下某次「正在等放行」的运行在等的那一个。
+        //    不校验的话,随便填一个字符串就能建出一条 grant,而 execute() 见到 grant 就放行 ——
+        //    等于一条乱填的 grant 永久免掉该自动化的人工审批。
+        if (!runService.isAwaitingPrompt(current.getId(), prompt)) {
+            throw new BizException(ResponseCodeEnum.PARAM_NOT_VALID.getErrorCode(),
+                    "promptId 不是本自动化正在等待放行的运行(从 /runs/list 的 pendingPromptId 取)");
+        }
         // ⚠️ 同一个自动化下 grant_key 唯一 —— 授权键就用 promptId
         AiAutomationGrantDO existing = grantMapper.selectByKey(current.getId(), prompt);
         if (existing != null) {
@@ -366,8 +388,8 @@ public class AutomationServiceImpl implements AutomationService {
                 .deleted(false)
                 .build();
         grantMapper.insertRow(row);
-        // ⚠️ 放行之后把等审批的运行推上队列 —— 不然它会一直卡在 awaiting_approval
-        runService.releaseAwaiting(current.getId());
+        // ⚠️ 只放行 promptId 对得上的那一次运行,不是该自动化的全部等审批运行
+        runService.releaseAwaiting(current.getId(), prompt);
         return AutomationGrantVO.from(grantMapper.selectAlive(row.getId()));
     }
 

@@ -9,7 +9,7 @@ import lombok.NoArgsConstructor;
 import java.util.List;
 
 /**
- * 产物列表入参 —— {@code POST /v13/artifact/list}(契约 B-1)。
+ * 产物列表入参 —— {@code POST /v1/artifacts/list}(契约 B-1)。
  *
  * <p>⚠️ <b>继承 {@link BasePageQuery} 拿 {@code current} / {@code size}</b>,
  * 并且<b>绝对不许加 {@code @Builder}</b>:Lombok 的 {@code @Builder} 只收集本类字段,

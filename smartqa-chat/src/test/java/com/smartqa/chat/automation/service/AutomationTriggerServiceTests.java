@@ -143,4 +143,66 @@ class AutomationTriggerServiceTests {
         assertEquals(ResponseCodeEnum.AUTOMATION_TRIGGER_INVALID.getErrorCode(),
                 assertThrows(BizException.class, () -> service.validate(trigger)).getErrorCode());
     }
+
+    // ─────────────────── 最小触发间隔(行为变更) ───────────────────
+
+    @Test
+    @DisplayName("每秒触发 → 20054(没有下限时它能落库,配上 30s 轮询就是自伤式 DoS)")
+    void everySecondRejected() {
+        AutomationTriggerVO trigger = AutomationTriggerVO.builder()
+                .type("cron").expr("* * * * * *").build();
+
+        BizException e = assertThrows(BizException.class, () -> service.checkInterval(trigger));
+        assertEquals(ResponseCodeEnum.AUTOMATION_TRIGGER_INVALID.getErrorCode(), e.getErrorCode());
+        assertTrue(e.getMessage().contains("最短间隔"), "文案要说出是间隔的问题:" + e.getMessage());
+    }
+
+    @Test
+    @DisplayName("每分钟触发 → 20054(1 分钟 < 5 分钟下限)")
+    void everyMinuteRejected() {
+        AutomationTriggerVO trigger = AutomationTriggerVO.builder()
+                .type("cron").expr("0 * * * * *").build();
+
+        assertEquals(ResponseCodeEnum.AUTOMATION_TRIGGER_INVALID.getErrorCode(),
+                assertThrows(BizException.class, () -> service.checkInterval(trigger)).getErrorCode());
+    }
+
+    @Test
+    @DisplayName("每 5 分钟触发 → 放行(正好等于下限)")
+    void everyFiveMinutesAllowed() {
+        AutomationTriggerVO trigger = AutomationTriggerVO.builder()
+                .type("cron").expr("0 */5 * * * *").build();
+
+        assertDoesNotThrow(() -> service.checkInterval(trigger));
+    }
+
+    @Test
+    @DisplayName("每天 9 点 → 放行(间隔远大于下限)")
+    void dailyAllowed() {
+        AutomationTriggerVO trigger = AutomationTriggerVO.builder()
+                .type("cron").expr("0 0 9 * * *").build();
+
+        assertDoesNotThrow(() -> service.checkInterval(trigger));
+    }
+
+    @Test
+    @DisplayName("间隔检查只管 cron,一次性触发不受影响")
+    void onceTriggerNotSubjectToInterval() {
+        AutomationTriggerVO trigger = AutomationTriggerVO.builder()
+                .type("once").at("2030-01-01T00:00:00Z").build();
+
+        assertDoesNotThrow(() -> service.checkInterval(trigger));
+    }
+
+    @Test
+    @DisplayName("间隔检查不改 validate() 的语义 —— 调度器重算下次触发时间不会被它拦")
+    void validateUnaffectedByInterval() {
+        // ⚠️ 存量秒级 cron 已经在库里了:调度器每轮都要重算它们的 next_run_at,
+        //    如果把间隔检查塞进 validate(),这些任务会静默停止调度(等于偷偷改用户数据)。
+        AutomationTriggerVO trigger = AutomationTriggerVO.builder()
+                .type("cron").expr("* * * * * *").build();
+
+        assertDoesNotThrow(() -> service.validate(trigger));
+        assertDoesNotThrow(() -> service.nextRunAt(trigger, Instant.parse("2026-12-06T00:00:00Z")));
+    }
 }

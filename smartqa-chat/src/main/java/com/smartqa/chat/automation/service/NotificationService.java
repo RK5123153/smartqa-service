@@ -5,6 +5,8 @@ import com.smartqa.chat.domain.mapper.AiNotificationMapper;
 import com.smartqa.chat.model.vo.automation.NotificationListVO;
 import com.smartqa.chat.model.vo.automation.NotificationVO;
 import com.smartqa.chat.model.vo.automation.PendingNotificationVO;
+import com.smartqa.common.enums.ResponseCodeEnum;
+import com.smartqa.common.exception.BizException;
 import com.smartqa.common.utils.JsonUtil;
 import org.springframework.stereotype.Service;
 
@@ -122,5 +124,19 @@ public class NotificationService {
      */
     public int markAllRead() {
         return notificationMapper.markAllRead();
+    }
+
+    /**
+     * 删掉一批通知(墓碑软删)。
+     *
+     * @param ids 要删的通知 ID
+     * @return 实际删掉的条数(小于请求条数 = 有 id 不存在 / 已经删过)
+     * @throws com.smartqa.common.exception.BizException ids 为空(10001)
+     */
+    public int delete(List<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            throw new BizException(ResponseCodeEnum.PARAM_NOT_VALID.getErrorCode(), "ids 不能为空");
+        }
+        return notificationMapper.softDeleteByIds(ids);
     }
 }

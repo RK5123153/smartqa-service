@@ -5,16 +5,11 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 自动化任务四个枚举字段的<b>取值域</b> —— 服务层校验和前端下拉共用同一份。
+ * 自动化任务四个枚举字段的<b>取值域</b> —— 服务层校验和前端下拉共用同一份,
+ * 通过 {@code GET /v1/automations/options} 下发。
  *
- * <p>⚠️ 这四个字段以前<b>既不校验也不暴露取值域</b>:传什么字符串都能 200 落库,
- * 前端因为不知道合法值有哪些,只敢做自由文本输入,用户填错了后端也不拦。
- * 现在:写入时校验(非法值拒),并通过 {@code GET /v13/automation/options} 把取值域下发给前端。
- *
- * <p>取值和 WeKnora 的 {@code internal/application/service/automation.go} 保持一致
- * (那四个 case 分支就是它的校验),也和自己已有的常量对得上
- * ({@code AutomationRunService.SESSION_MODE_PER_RUN} 等),所以<b>存量数据不受影响</b> ——
- * 校验只在 create / update 时做,已经落库的行照常读。
+ * <p>⚠️ <b>校验只在 create / update 时做</b>,已经落库的行照常读 —— 存量数据不受影响。
+ * 取值和 WeKnora 的 {@code internal/application/service/automation.go} 保持一致。
  */
 public final class AutomationOptions {
 
@@ -50,7 +45,7 @@ public final class AutomationOptions {
     }
 
     /**
-     * 取值域 —— {@code GET /v13/automation/options} 的响应体。
+     * 取值域 —— {@code GET /v1/automations/options} 的响应体。
      *
      * <p>每一项是 {@code {value, label}}:前端直接拿去渲染下拉,不用自己维护一份中文文案。
      */

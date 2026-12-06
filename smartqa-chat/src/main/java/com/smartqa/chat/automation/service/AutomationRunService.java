@@ -6,6 +6,7 @@ import com.smartqa.chat.domain.dos.AiAutomationRunDO;
 import com.smartqa.chat.domain.mapper.AiAutomationGrantMapper;
 import com.smartqa.chat.domain.mapper.AiAutomationMapper;
 import com.smartqa.chat.domain.mapper.AiAutomationRunMapper;
+import com.smartqa.chat.model.vo.automation.AutomationLimitsVO;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -16,9 +17,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /**
  * 自动化运行的编排 —— 建运行记录、后台执行、结算状态。
@@ -121,6 +125,19 @@ public class AutomationRunService {
         return t;
     });
 
+    /**
+     * 真正调模型的那一层 —— 只在设了 {@code limits.maxDurationMinutes} 时才用。
+     *
+     * <p>⚠️ <b>为什么要单独一个池</b>:超时是靠 {@code Future.get(timeout)} 实现的,
+     * 被超时的那次调用可能还占着线程(见 {@link #runWithTimeout})。
+     * 放在 {@link #executor} 里的话,两次超时就能把 2 个执行线程全占死,后面的运行再也起不来。
+     */
+    private final ExecutorService callExecutor = Executors.newCachedThreadPool(r -> {
+        Thread t = new Thread(r, "automation-call");
+        t.setDaemon(true);
+        return t;
+    });
+
     public AutomationRunService(AiAutomationMapper automationMapper, AiAutomationRunMapper runMapper,
                                 AiAutomationGrantMapper grantMapper, AutomationRunner runner,
                                 AutomationTemplateService templateService,
@@ -147,8 +164,10 @@ public class AutomationRunService {
     @PreDestroy
     public void shutdown() {
         executor.shutdownNow();
+        callExecutor.shutdownNow();
         try {
             executor.awaitTermination(5, TimeUnit.SECONDS);
+            callExecutor.awaitTermination(5, TimeUnit.SECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
@@ -206,15 +225,21 @@ public class AutomationRunService {
     public void execute(AiAutomationDO automation, AiAutomationRunDO run) {
         Instant startedAt = Instant.now();
         try {
+            // ── 0. 认领:抢不到就说明别的线程已经在跑它 / 它已被取消 ──
+            if (runMapper.claimQueued(run.getId(), startedAt) == 0) {
+                log.info("[automation] 运行已被别的线程认领或已取消,跳过 runId={}", run.getId());
+                return;
+            }
+
             // ── 1. 权限档位:confirm 要先有人放行 ──
+            //    只认「promptId 与本次运行对得上」的那条授权 —— 有任意一条 grant 就放行
+            //    等于一条乱填的 grant 永久免掉该自动化的审批。
             if (ACCESS_LEVEL_CONFIRM.equals(automation.getAccessLevel())) {
-                AiAutomationGrantDO grant = latestGrant(automation.getId());
+                AiAutomationGrantDO grant = grantFor(automation.getId(), run.getPendingPromptId());
                 if (grant == null) {
                     markAwaitingApproval(automation, run);
                     return;
                 }
-                run.setPendingPromptId(grant.getPromptId());
-                runMapper.updateRow(run);
                 grantMapper.touchLastUsed(grant.getId());
             }
 
@@ -232,7 +257,7 @@ public class AutomationRunService {
             runMapper.updateRow(run);
             setActiveStatus(automation, STATUS_RUNNING);
 
-            String answer = runner.execute(automation, instruction, sessionId);
+            String answer = runWithTimeout(automation, instruction, sessionId);
 
             // ── 5. 结算 ──
             if (isCancelRequested(run.getId())) {
@@ -264,22 +289,29 @@ public class AutomationRunService {
             run.setCancelRequested(true);
             runMapper.updateRow(run);
             clearActiveStatus(run.getAutomationId());
+            startQueued(run.getAutomationId());
         }
         return runMapper.selectAlive(run.getId());
     }
 
     /**
-     * 授权放行之后,把等审批的运行重新推上队列。
+     * 授权放行之后,把<b>正在等这个 promptId</b> 的那次运行重新推上队列。
+     *
+     * <p>⚠️ <b>只放行 promptId 对得上的那一条</b>:按自动化整批放行的话,
+     * 一次授权会把同一自动化下别的、还没人批的运行一起放出去。
      *
      * @param automationId 自动化 ID
+     * @param promptId     被放行的 promptId
      * @return 被放行的运行条数
      */
-    public int releaseAwaiting(String automationId) {
-        List<AiAutomationRunDO> waiting = runMapper.listAwaitingApproval(automationId);
+    public int releaseAwaiting(String automationId, String promptId) {
+        AiAutomationDO automation = automationMapper.selectAlive(automationId);
+        if (automation == null) {
+            return 0;
+        }
         int released = 0;
-        for (AiAutomationRunDO run : waiting) {
-            AiAutomationDO automation = automationMapper.selectAlive(automationId);
-            if (automation == null) {
+        for (AiAutomationRunDO run : runMapper.listAwaitingApproval(automationId)) {
+            if (promptId == null || !promptId.equals(run.getPendingPromptId())) {
                 continue;
             }
             run.setStatus(STATUS_QUEUED);
@@ -328,6 +360,78 @@ public class AutomationRunService {
         return runMapper.selectActive(automationId);
     }
 
+    /**
+     * 排队中的运行有几条 —— {@code overlap_policy=queue} 要「最多排一条」。
+     *
+     * @param automationId 自动化 ID
+     * @return 排队中的条数
+     */
+    public long queuedCount(String automationId) {
+        return runMapper.countQueued(automationId);
+    }
+
+    /**
+     * 这个 promptId 是不是本自动化下某次运行<b>正在等</b>放行的那个。
+     *
+     * <p>⚠️ <b>{@code grant/create} 的准入闸</b>:不校验就等于允许随便填一个字符串建出授权,
+     * 而授权是「免掉人工审批」的凭证。
+     *
+     * @param automationId 自动化 ID
+     * @param promptId     待校验的 promptId
+     * @return true = 确有运行在等它
+     */
+    public boolean isAwaitingPrompt(String automationId, String promptId) {
+        if (promptId == null || promptId.isBlank()) {
+            return false;
+        }
+        for (AiAutomationRunDO run : runMapper.listAwaitingApproval(automationId)) {
+            if (promptId.equals(run.getPendingPromptId())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 起跑下一条排队的运行 —— 前一次收工后调用。
+     *
+     * <p>⚠️ <b>暂停的自动化不再起跑</b>(与 WeKnora 不同):用户点了暂停就该真的停,
+     * 把暂停前排进去的那条再拉起来跑会让「暂停」看起来没生效。
+     *
+     * @param automationId 自动化 ID
+     * @return true = 起跑了一条
+     */
+    public boolean startQueued(String automationId) {
+        AiAutomationDO automation = automationMapper.selectAlive(automationId);
+        if (automation == null || !Boolean.TRUE.equals(automation.getEnabled())) {
+            return false;
+        }
+        AiAutomationRunDO next = runMapper.selectOldestQueued(automationId);
+        if (next == null) {
+            return false;
+        }
+        executeAsync(automation, next);
+        return true;
+    }
+
+    /**
+     * 调度轮询兜底:把「排着队但没人占着自动化」的那些起起来。
+     *
+     * <p>正常链路是收工时立刻起下一条;这里兜的是「收工那步抛异常 / 进程重启」留下的孤儿。
+     *
+     * @param limit 一轮最多处理多少个自动化
+     * @return 起跑的条数
+     */
+    public int startOrphanedQueued(int limit) {
+        int started = 0;
+        for (String automationId : runMapper.listStartableAutomationIds(limit)) {
+            if (startQueued(automationId)) {
+                started++;
+            }
+        }
+        return started;
+    }
+
     private void markQueued(AiAutomationDO automation, AiAutomationRunDO run) {
         automation.setLastRunAt(Instant.now());
         automation.setLastRunStatus(STATUS_QUEUED);
@@ -338,6 +442,11 @@ public class AutomationRunService {
     private void markAwaitingApproval(AiAutomationDO automation, AiAutomationRunDO run) {
         run.setStatus(STATUS_AWAITING_APPROVAL);
         run.setStartedAt(Instant.now());
+        if (run.getPendingPromptId() == null || run.getPendingPromptId().isBlank()) {
+            // ⚠️ 这个 promptId 是「本次运行要等的那张审批单」的编号,grant/create 只能凭它放行。
+            //    已经有过就保留 —— 重新生成会让用户手里那张单子失效,再也放行不了。
+            run.setPendingPromptId(UUID.randomUUID().toString());
+        }
         runMapper.updateRow(run);
         setActiveStatus(automation, STATUS_AWAITING_APPROVAL);
         notificationService.notify(NotificationService.KIND_APPROVAL,
@@ -366,6 +475,7 @@ public class AutomationRunService {
                     "自动化「" + automation.getName() + "」已跑完。",
                     payload(automation, run));
         }
+        startQueued(automation.getId());
     }
 
     private void markFailed(AiAutomationDO automation, AiAutomationRunDO run, String error) {
@@ -396,6 +506,8 @@ public class AutomationRunService {
                     "自动化「" + automation.getName() + "」连续失败 " + failures + " 次,已自动暂停。",
                     payload(automation, run));
         }
+        // ⚠️ 自动暂停后 startQueued 自己会拒绝起跑 —— 暂停了就不该再跑
+        startQueued(automation.getId());
     }
 
     private void markCancelled(AiAutomationDO automation, AiAutomationRunDO run) {
@@ -407,6 +519,7 @@ public class AutomationRunService {
         automation.setLastRunStatus(STATUS_CANCELLED);
         automation.setActiveRunStatus(null);
         automationMapper.updateRunState(automation);
+        startQueued(automation.getId());
     }
 
     private void setActiveStatus(AiAutomationDO automation, String status) {
@@ -461,8 +574,69 @@ public class AutomationRunService {
         return "上一次运行的结果:\n" + last.getAnswer() + "\n\n本次任务:\n" + instruction;
     }
 
-    private AiAutomationGrantDO latestGrant(String automationId) {
-        List<AiAutomationGrantDO> grants = grantMapper.listByAutomation(automationId);
-        return grants.isEmpty() ? null : grants.get(0);
+    /**
+     * 找「放行本次运行」的那条授权 —— <b>promptId 必须对得上</b>。
+     *
+     * @param automationId 自动化 ID
+     * @param promptId     本次运行正在等的 promptId(新建的运行为空)
+     * @return 授权;没有对得上的就返回 null(调用方据此停等审批)
+     */
+    private AiAutomationGrantDO grantFor(String automationId, String promptId) {
+        if (promptId == null || promptId.isBlank()) {
+            return null;
+        }
+        return grantMapper.selectByKey(automationId, promptId);
+    }
+
+    /**
+     * 跑模型 —— 设了 {@code limits.maxDurationMinutes} 就带超时。
+     *
+     * <p>⚠️ <b>超时的保证范围要说清楚</b>:{@code Future.get(timeout)} 只能保证「到点就把这次运行结算成
+     * failed、线程不再等它」,底层那次模型调用不保证真的被打断(Spring AI 的阻塞调用不认中断)。
+     * 所以这是<b>运行级别的兜底</b>,不是服务端算力的硬上限 —— 要硬上限得在模型客户端那一层加超时。
+     *
+     * <p>⚠️ <b>没设上限就不套超时</b>:WeKnora 有 30 分钟默认值,这里故意不加,
+     * 免得给所有存量自动化凭空加一个它们没配过的上限。
+     *
+     * @param automation  自动化任务
+     * @param instruction 渲染后的指令
+     * @param sessionId   会话 ID
+     * @return 模型正文
+     */
+    private String runWithTimeout(AiAutomationDO automation, String instruction, String sessionId) {
+        int minutes = maxDurationMinutes(automation);
+        if (minutes <= 0) {
+            return runner.execute(automation, instruction, sessionId);
+        }
+        Future<String> future = callExecutor.submit(() -> runner.execute(automation, instruction, sessionId));
+        try {
+            return future.get(minutes, TimeUnit.MINUTES);
+        } catch (TimeoutException e) {
+            future.cancel(true);
+            throw new IllegalStateException("本次运行超过 limits.maxDurationMinutes(" + minutes + " 分钟),已终止");
+        } catch (ExecutionException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof RuntimeException re) {
+                throw re;
+            }
+            throw new IllegalStateException(cause == null ? e.toString() : cause.toString(), cause);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            future.cancel(true);
+            throw new IllegalStateException("运行被中断");
+        }
+    }
+
+    /**
+     * 这次运行的时间上限(分钟);0 = 不限。
+     *
+     * <p>⚠️ <b>不含排队和等审批的时间</b> —— 只算「模型真的在跑」的那一段(和 WeKnora 一致)。
+     */
+    private int maxDurationMinutes(AiAutomationDO automation) {
+        AutomationLimitsVO limits = AutomationLimitsVO.fromJson(automation.getLimits());
+        if (limits == null || limits.getMaxDurationMinutes() == null) {
+            return 0;
+        }
+        return limits.getMaxDurationMinutes();
     }
 }

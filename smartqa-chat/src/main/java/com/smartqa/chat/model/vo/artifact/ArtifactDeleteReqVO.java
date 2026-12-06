@@ -3,7 +3,7 @@ package com.smartqa.chat.model.vo.artifact;
 import lombok.Data;
 
 /**
- * 产物删除入参 —— {@code POST /v13/artifact/delete}(契约 B-2)。
+ * 产物删除入参 —— {@code POST /v1/artifacts/delete}(契约 B-2)。
  *
  * <p>⚠️ <b>两种寻址方式,至少给一组</b>:
  * <ul>

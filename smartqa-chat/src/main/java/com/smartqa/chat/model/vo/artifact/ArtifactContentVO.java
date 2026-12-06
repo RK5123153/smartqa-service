@@ -6,11 +6,11 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 /**
- * 产物内容预览 —— {@code GET /v13/artifact/content}(契约 B-4)。
+ * 产物内容预览 —— {@code GET /v1/artifacts/content}(契约 B-4)。
  *
  * <p>⚠️ <b>{@code content} 对 PDF 是 {@code null}</b>:PDF 是二进制,不当文本读
  * (和前端已有的 {@code FileContentResponse} 一个口径)。前端拿到 {@code fileType=pdf}
- * 就改走下载端点 {@code GET /v13/artifact/download}。
+ * 就改走下载端点 {@code GET /v1/artifacts/download}。
  *
  * <p>⚠️ <b>{@code fileType} 用的是「预览类型」那套词({@code markdown} / {@code pdf} / {@code text})</b>,
  * 和前端 {@code DocumentPreview} 组件已有的判断一致;而列表项 {@code ArtifactVO.fileType}

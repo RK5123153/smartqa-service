@@ -125,4 +125,25 @@ public interface AiNotificationMapper extends BaseMapper<AiNotificationDO> {
              WHERE id = #{id} AND deleted = false
             """)
     AiNotificationDO selectAlive(@Param("id") Long id);
+
+    /**
+     * 墓碑软删一批通知 —— {@code POST /v1/notifications/delete} 用。
+     *
+     * <p>⚠️ <b>空列表必须由调用方挡住</b>:MyBatis 的 {@code foreach} 在空集合上会拼出
+     * {@code IN ()} 这种非法 SQL,直接报语法错而不是「删了 0 条」。
+     *
+     * @param ids 要删的通知 ID(非空)
+     * @return 影响行数
+     */
+    @Update("""
+            <script>
+            UPDATE t_ai_notification SET
+                deleted = true,
+                update_time = CURRENT_TIMESTAMP
+            WHERE deleted = false
+              AND id IN
+              <foreach item="id" collection="ids" open="(" separator="," close=")">#{id}</foreach>
+            </script>
+            """)
+    int softDeleteByIds(@Param("ids") List<Long> ids);
 }

@@ -13,7 +13,7 @@ import java.time.Instant;
  * <p>⚠️ <b>这是「B 类」字段名</b>(前端 {@code src/types/} 下原本一个类型都没有),
  * 契约把名字定死了,前端会照抄 —— <b>改字段名 = 两边对不上</b>。
  *
- * <p>⚠️ <b>列表里不返存储 URL</b>:字节必须走单独的下载端点({@code GET /v13/artifact/download}),
+ * <p>⚠️ <b>列表里不返存储 URL</b>:字节必须走单独的下载端点({@code GET /v1/artifacts/download}),
  * 下载时服务端<b>重新校验归属</b>(WeKnora 的做法:无权访问和「不存在」统一返 404,不泄漏存在性)。
  * 这里返的是 {@code sourcePath}(相对存储根目录的路径),它只是元信息,不是可直接访问的地址。
  *

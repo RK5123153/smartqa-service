@@ -18,18 +18,17 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 /**
- * 产物库控制器 —— {@code /v13/artifact/**}(契约 B-1 … B-5)。
+ * 产物库控制器 —— {@code /v1/artifacts/**}(契约 B-1 … B-5)。
  *
- * <p>⚠️ <b>网关前缀 {@code /v13/artifact/**} → {@code lb://smartqa-chat}</b>
- * (route id {@code artifact-library},架构师已加好)。前端两种形态都发:
- * 带 {@code /api} 前缀和不带 —— 网关的 RewritePath 会把 {@code /api} 剥掉。
+ * <p>⚠️ <b>网关 {@code /v1/artifacts/**} → {@code lb://smartqa-chat}</b>,{@code /api} 前缀由
+ * {@code RewritePath} 剥掉;旧前缀由网关的 {@code legacy-v13-artifact} 别名兜底一个周期。
  *
  * <p>⚠️ <b>下载(B-3)返的是二进制,不是信封</b>:列表/详情走 {@code Response} 信封,
  * 下载走 {@code Content-Disposition: attachment} 的字节流(前端用 blob 收)。
  */
 @RestController
-@RequestMapping("/v13/artifact")
-@Tag(name = "产物库", description = "/v13/artifact/** —— 产物(会话/任务产出)的列表、下载、预览、删除")
+@RequestMapping("/v1/artifacts")
+@Tag(name = "产物库", description = "/v1/artifacts/** —— 产物(会话/任务产出)的列表、下载、预览、删除")
 public class ArtifactController {
 
     private final ArtifactService artifactService;
@@ -41,7 +40,7 @@ public class ArtifactController {
     /**
      * 产物列表(分页)—— 契约 B-1。
      *
-     * <p>⚠️ <b>列表不返存储 URL</b>:只返元数据。字节走 {@code GET /v13/artifact/download}。
+     * <p>⚠️ <b>列表不返存储 URL</b>:只返元数据。字节走 {@code GET /v1/artifacts/download}。
      */
     @PostMapping("/list")
     @Operation(summary = "产物列表",
@@ -107,7 +106,7 @@ public class ArtifactController {
      * 分类扩展名白名单 —— 契约 B-5。
      *
      * <p>⚠️ <b>返的是扩展名(不是类别名)</b>:前端按分类 tab 把对应的扩展名数组传给
-     * {@code POST /v13/artifact/list} 的 {@code fileTypes}。
+     * {@code POST /v1/artifacts/list} 的 {@code fileTypes}。
      */
     @GetMapping("/categories")
     @Operation(summary = "产物分类扩展名", description = "返白名单里的全部扩展名(小写、不带点),供前端按分类过滤")
