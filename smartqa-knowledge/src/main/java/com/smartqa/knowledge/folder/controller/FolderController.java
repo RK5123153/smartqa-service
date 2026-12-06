@@ -14,21 +14,16 @@ import org.springframework.web.bind.annotation.*;
 /**
  * 知识库文件夹树控制器 —— <b>路径串模型</b>(照抄 WeKnora 的知识库文件夹)。
  *
- * <p>⚠️ <b>路径前缀是 {@code /customer-service/folder/**}</b>:
- * 网关的 {@code customer-service-knowledge} 那条 route 已经把 {@code /customer-service/**}
- * 整体指向 knowledge 服务了,所以这里<b>不需要新增网关路由</b>。
- *
- * <p>⚠️ <b>和既有 {@code /customer-service/file/*} 接口的关系</b>:
- * 那套接口管的是「文件本身」(上传 / 删除 / 备注),这套管的是「文件挂在哪个文件夹下」。
- * 两套互不影响,既有接口的签名一个字没改。
+ * <p>⚠️ <b>和 {@code /v1/files/**} 的关系</b>:那套接口管的是「文件本身」(上传 / 删除 / 备注),
+ * 这套管的是「文件挂在哪个文件夹下」。两套互不影响。
  *
  * <p>⚠️ <b>路径里没有「文件夹 ID」,只有路径字符串</b>(和 WeKnora 一致):
  * 前端拿到的每个节点都带一个规范 {@code path}(根目录是空串),
  * 后续的移动 / 重命名 / 列文件都拿这个 path 去调。
  */
 @RestController
-@RequestMapping("/customer-service/folder")
-@Tag(name = "知识库文件夹", description = "/customer-service/folder/** —— 知识库文件夹树(路径串模型)")
+@RequestMapping("/v1/folders")
+@Tag(name = "知识库文件夹", description = "/v1/folders/** —— 知识库文件夹树(路径串模型)")
 public class FolderController {
 
     /**
@@ -91,7 +86,7 @@ public class FolderController {
      * 列某个文件夹里的文件(直属,不含子文件夹)。
      *
      * <p>⚠️ <b>翻页信息在信封层</b>({@code total/size/current/pages}),{@code data} 是本页数组 ——
-     * 和既有 {@code /customer-service/file/list} 一个形状。
+     * 和 {@code POST /v1/files/list} 一个形状。
      *
      * @param req 知识库 ID + 文件夹路径 + 分页参数
      */

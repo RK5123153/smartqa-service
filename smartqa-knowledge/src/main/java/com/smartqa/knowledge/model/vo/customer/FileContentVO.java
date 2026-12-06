@@ -6,7 +6,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 /**
- * 文件内容预览的响应 —— {@code GET /customer-service/file/{id}/content}。
+ * 文件内容预览的响应 —— {@code GET /v1/files/{id}/content}。
  *
  * <p>⚠️ <b>{@code content} 可能为 null,前端要能兜住</b>:
  * <ul>

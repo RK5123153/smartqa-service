@@ -9,7 +9,7 @@ import lombok.NoArgsConstructor;
  * 知识库 —— 给前端下拉框用的选项。
  *
  * <p>⚠️ <b>前端不要硬编码知识库 ID</b>(「1 是星球、2 是商城」这种):
- * 选项从 {@code GET /customer-service/knowledge-base/list} 拿,
+ * 选项从 {@code GET /v1/knowledge-bases/list} 拿,
  * 库里加一行知识库,前端不用改代码。
  */
 @Data

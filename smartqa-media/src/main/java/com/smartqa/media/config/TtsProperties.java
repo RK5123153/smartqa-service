@@ -14,8 +14,8 @@ import org.springframework.stereotype.Component;
 public class TtsProperties {
 
     /**
-     * 开关。关掉时 {@code /v2/ai/speech} 返回 501(前端回退到浏览器内置 TTS),
-     * {@code /v11/ai/text2audio} 返回 503。⚠️ TTS <b>按量计费</b>,生产环境默认关。
+     * 开关。关掉时 {@code POST /v1/speeches} 返回 501(前端回退到浏览器内置 TTS),
+     * {@code POST /v1/audios/text2audio} 返回 503。⚠️ TTS <b>按量计费</b>,生产环境默认关。
      */
     private boolean enabled;
 
@@ -35,7 +35,7 @@ public class TtsProperties {
     /** 单次合成最多多少字(超了截断) */
     private int maxChars = 5000;
 
-    /** 可用音色清单(实测 status_code=0 的那些),供 {@code /v11/ai/voices} 返回 */
+    /** 可用音色清单(实测 status_code=0 的那些),供 {@code GET /v1/audios/voices} 返回 */
     private List<Voice> voices = new ArrayList<>();
 
     /**

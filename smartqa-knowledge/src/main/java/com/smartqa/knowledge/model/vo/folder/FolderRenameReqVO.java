@@ -4,7 +4,7 @@ import jakarta.validation.constraints.NotNull;
 import lombok.Data;
 
 /**
- * 重命名文件夹 —— {@code POST /customer-service/folder/rename}。
+ * 重命名文件夹 —— {@code POST /v1/folders/rename}。
  *
  * <p>⚠️ <b>路径串模型下「重命名」= 给整棵子树换前缀</b>:
  * 把 {@code /a} 改名成 {@code /b},{@code /a} 和 {@code /a/x} 里的文件一起变成 {@code /b} 和 {@code /b/x}。

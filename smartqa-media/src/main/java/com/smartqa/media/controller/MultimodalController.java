@@ -45,8 +45,8 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
  * <p>本路径无状态(不接 {@code ChatMemory}):记忆里只存文本,图片存不进去,下一轮模型看不见那张图,上下文对不上。
  */
 @RestController
-@RequestMapping("/v9/ai")
-@Tag(name = "对话 · 多模态(看图说话)", description = "/v9/ai/** —— 带图片提问,让多模态模型识别 / 描述图片内容")
+@RequestMapping("/v1/multimodal-chats")
+@Tag(name = "对话 · 多模态(看图说话)", description = "/v1/multimodal-chats/** —— 带图片提问,让多模态模型识别 / 描述图片内容")
 public class MultimodalController {
 
     /** SSE 超时配置(app.sse.timeout-ms) */
@@ -219,7 +219,8 @@ public class MultimodalController {
      */
     private org.springframework.ai.chat.prompt.ChatOptions mergeOptions(ChatModel chatModel, Resolved r,
                                                                       Double temperature, Integer maxTokens) {
-        // 与 /v3/ai/** 共用同一份实现 —— 以前这里漏了「思考预算校验」,同一个坑只堵了一条路径。
+        // ⚠️ 复用 PromptOptionsSupport(和 catalog 的 /v1/prompts/** 同一份实现):
+        // 自己另写一份会漏掉「思考预算校验」。
         return PromptOptionsSupport.merge(chatModel, router.thinkingBudgetOf(r.provider()),
                 temperature, maxTokens);
     }

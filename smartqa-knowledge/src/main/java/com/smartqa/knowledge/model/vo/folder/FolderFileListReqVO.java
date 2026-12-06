@@ -7,7 +7,7 @@ import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
 
 /**
- * 列出某个文件夹里的文件 —— {@code POST /customer-service/folder/file/list}。
+ * 列出某个文件夹里的文件 —— {@code POST /v1/folders/file/list}。
  *
  * <p>⚠️ <b>子类绝对不许加 {@code @Builder}</b>:Lombok 的 {@code @Builder} 只收集本类字段,
  * 父类的 {@code current} / {@code size} 会被<b>静默丢掉</b>(编译能过,调用方却设不进去)。

@@ -6,9 +6,9 @@ import lombok.Data;
 /**
  * 查知识库详情的入参。
  *
- * <p>⚠️ <b>路径为什么是 POST {@code /knowledge-base/detail} 而不是
- * GET {@code /knowledge-base/{id}}</b>:这组接口的现有风格是「动词路径 + POST」,
- * 而且 GET 版容易和 {@code GET /knowledge-base/list} 抢路径 ——
+ * <p>⚠️ <b>路径是 POST {@code /v1/knowledge-bases/detail} 而不是
+ * GET {@code /v1/knowledge-bases/{id}}</b>:这组接口统一「动词路径 + POST」,
+ * 而且 GET 版容易和 {@code GET /v1/knowledge-bases/list} 抢路径 ——
  * <b>一个接口只留一个路径</b>。
  */
 @Data

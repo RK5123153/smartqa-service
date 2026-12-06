@@ -3,7 +3,7 @@ package com.smartqa.knowledge.model.vo.runtime;
 import lombok.Data;
 
 /**
- * 对任务执行一个动作 —— {@code POST /customer-service/runtime/task/action}。
+ * 对任务执行一个动作 —— {@code POST /v1/queues/task/action}。
  *
  * <p>⚠️ <b>动作只有三种</b>(和 WeKnora 一致):{@code cancel} / {@code run_now} / {@code delete}。
  */

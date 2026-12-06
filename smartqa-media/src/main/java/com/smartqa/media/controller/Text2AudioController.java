@@ -28,13 +28,13 @@ import org.springframework.web.server.ResponseStatusException;
 /**
  * 文生音频 —— 把一段文字合成为音频文件并落盘。
  *
- * <p>和 {@code /v2/ai/speech} 的区别:那边直接返回 mp3 字节流(适合「点朗读,当场听」),
+ * <p>和 {@code POST /v1/speeches} 的区别:那边直接返回 mp3 字节流(适合「点朗读,当场听」),
  * 本类合成后落盘,返回一份「素材」(有稳定链接,可反复播放 / 下载 / 分享);两者共用同一个 {@link TtsClient}。
- * 音色见 {@code app.tts.voices} 清单(都是实测能用的),也可以用 {@code GET /v11/ai/voices} 拿。
+ * 音色见 {@code app.tts.voices} 清单(都是实测能用的),也可以用 {@code GET /v1/audios/voices} 拿。
  */
 @RestController
-@RequestMapping("/v11/ai")
-@Tag(name = "语音 · 文生音频", description = "/v11/ai/** —— 文字合成音频并落盘(MiniMax TTS)")
+@RequestMapping("/v1/audios")
+@Tag(name = "语音 · 文生音频", description = "/v1/audios/** —— 文字合成音频并落盘(MiniMax TTS)")
 public class Text2AudioController {
 
     private static final Logger log = LoggerFactory.getLogger(Text2AudioController.class);
@@ -94,7 +94,7 @@ public class Text2AudioController {
      *
      * <p>文件名只允许字母数字和 {@code . _ -}(在 {@code GeneratedMediaStore} 里校验),挡掉路径穿越。
      */
-    @GetMapping("/audio/{name}")
+    @GetMapping("/{name}")
     public ResponseEntity<org.springframework.core.io.Resource> audio(@PathVariable String name) {
         org.springframework.core.io.Resource resource = mediaStore.load(Kind.AUDIO, name);
         if (resource == null) {
@@ -129,7 +129,7 @@ public class Text2AudioController {
         if (text.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "prompt 不能为空");
         }
-        // 超长文案截断(和 /v2/ai/speech 一个口径)
+        // 超长文案截断(和 POST /v1/speeches 一个口径)
         int maxChars = ttsProps.getMaxChars();
         if (text.length() > maxChars) {
             text = text.substring(0, maxChars);
@@ -158,7 +158,7 @@ public class Text2AudioController {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("voice", result.voice());
         out.put("model", result.model());
-        out.put("url", "/v11/ai/audio/" + name);
+        out.put("url", "/v1/audios/" + name);
         out.put("bytes", result.audio().length);
         out.put("durationMs", result.durationMs());
         out.put("wordCount", result.wordCount());

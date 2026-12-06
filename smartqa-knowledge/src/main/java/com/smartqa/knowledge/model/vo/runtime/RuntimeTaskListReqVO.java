@@ -3,7 +3,7 @@ package com.smartqa.knowledge.model.vo.runtime;
 import lombok.Data;
 
 /**
- * 列队列里的任务 —— {@code POST /customer-service/runtime/task/list}。
+ * 列队列里的任务 —— {@code POST /v1/queues/task/list}。
  *
  * <p>⚠️ <b>游标分页</b>(不是页码分页):任务列表是「一直在动的」,
  * 用页码分页的话,翻页期间新任务进来会让页码漂移 —— 游标按 ID 往后翻,不会重复也不会漏。

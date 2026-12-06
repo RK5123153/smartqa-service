@@ -6,7 +6,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 /**
- * 文件处理状态的响应 —— {@code GET /customer-service/file/{id}/status}。
+ * 文件处理状态的响应 —— {@code GET /v1/files/{id}/status}。
  *
  * <p>⚠️ <b>状态码和文件管理列表是同一套</b>({@code FileListStatusEnum} 的列表统一状态码:
  * 1待处理 2向量化中 3已完成 4失败),前端不用为「单查状态」和「列表里的状态」写两套判断。

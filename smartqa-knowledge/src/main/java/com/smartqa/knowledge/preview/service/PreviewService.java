@@ -22,7 +22,7 @@ import java.nio.file.Path;
  * <p>⚠️ <b>为什么落在这个模块</b>:PDF 的源文件和元数据都在 {@code pg_knowledge}
  * (表 {@code t_ai_customer_service_md_storage}),让产物那边(chat)跨服务传字节既不划算也不合规
  * (ArchUnit 规则 1:chat 不能 import knowledge)。所以预览段整体落在 knowledge 这边,
- * 网关 {@code /customer-service/**} 已经指向 knowledge,<b>不需要新增 route</b>。
+ * 挂在 {@code /v1/files/**} 下。
  *
  * <p>⚠️ <b>这一档只做「原始字节流 + 基础元信息」</b>:WeKnora 自己也没有服务端 PDF 渲染
  * ({@code GET /api/v1/knowledge/:id/preview} 只回原始字节流),结构化解析在 Python 的
@@ -63,7 +63,7 @@ public class PreviewService {
                 ? row.getOriginalFileName()
                 : row.getNewFileName();
         if (KnowledgeFileType.of(fileName) != KnowledgeFileType.PDF) {
-            // ⚠️ 不是 PDF:这个端点只服务 PDF,别的格式请走 /preview
+            // ⚠️ 不是 PDF:这个端点只服务 PDF,别的格式请走 GET /v1/files/{id}/preview
             throw new BizException(ResponseCodeEnum.ARTIFACT_TYPE_NOT_SUPPORTED);
         }
 
@@ -86,7 +86,7 @@ public class PreviewService {
      * 前端 {@code src/types/api.d.ts:414-421} 已经有这个类型,直接复用。
      *
      * <p>⚠️ <b>PDF 的 {@code content} 是 null</b>(二进制不当文本读)——
-     * 前端看到 {@code fileType=pdf} 就改去 {@code GET /customer-service/file/{id}/pdf} 取字节。
+     * 前端看到 {@code fileType=pdf} 就改去 {@code GET /v1/files/{id}/pdf} 取字节。
      *
      * @param id 知识库文件 ID
      */

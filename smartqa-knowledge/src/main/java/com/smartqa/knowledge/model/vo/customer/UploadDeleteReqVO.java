@@ -4,7 +4,7 @@ import jakarta.validation.constraints.NotNull;
 import lombok.Data;
 
 /**
- * 删除上传会话的入参 —— {@code POST /customer-service/file/delete-upload}。
+ * 删除上传会话的入参 —— {@code POST /v1/files/delete-upload}。
  *
  * <p>⚠️ <b>这个 id 是「上传会话」的 id,不是知识库文件的 id</b>:
  * 列表里两种行各有一套 id(两张表的序列,可能撞号),前端靠 {@code recordType} 区分,

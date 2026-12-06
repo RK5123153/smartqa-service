@@ -39,7 +39,7 @@ public class KnowledgeBaseUpdateReqVO {
     /**
      * 是否启用 —— 不传就不改。
      *
-     * <p>⚠️ <b>停用的库不出现在上传页的下拉框里</b>({@code GET /knowledge-base/list}
+     * <p>⚠️ <b>停用的库不出现在上传页的下拉框里</b>({@code GET /v1/knowledge-bases/list}
      * 只返回启用中的),但它名下的文件还在,按 ID 直接查还是查得到(那是给排查用的)。
      */
     private Boolean enabled;

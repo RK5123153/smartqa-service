@@ -7,7 +7,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 /**
- * 「重新切分 + 重新向量化」的入参 —— {@code POST /customer-service/file/re-vectorize}。
+ * 「重新切分 + 重新向量化」的入参 —— {@code POST /v1/files/re-vectorize}。
  *
  * <p>⚠️ <b>不是改文件内容</b>:文件内容是不可改的(要换内容只能删了重传)。
  * 这个接口干的是「<b>按当前的切分参数,把已经入库的文件重新切一遍</b>」——

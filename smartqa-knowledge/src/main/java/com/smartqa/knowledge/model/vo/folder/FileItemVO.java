@@ -11,7 +11,7 @@ import java.time.Instant;
  * 文件夹里的一个文件 —— {@code PageResponse<FileItemVO>} 的元素。
  *
  * <p>⚠️ <b>{@code status} 用的是「文件列表」那套状态码</b>(1待处理 2向量化中 3已完成 4失败),
- * 和既有 {@code POST /customer-service/file/list} <b>完全一致</b>
+ * 和既有 {@code POST /v1/files/list} <b>完全一致</b>
  * (见 {@code FileListStatusEnum})—— 前端不用为「文件夹里的文件」写第二套状态判断。
  */
 @Data
@@ -36,7 +36,7 @@ public class FileItemVO {
     private Long fileSize;
 
     /**
-     * 处理状态码(和 {@code /file/list} 同一套:1待处理 2向量化中 3已完成 4失败)
+     * 处理状态码(和 {@code POST /v1/files/list} 同一套:1待处理 2向量化中 3已完成 4失败)
      */
     private Integer status;
 

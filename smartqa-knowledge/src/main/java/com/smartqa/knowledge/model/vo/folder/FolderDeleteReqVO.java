@@ -4,7 +4,7 @@ import jakarta.validation.constraints.NotNull;
 import lombok.Data;
 
 /**
- * 删除文件夹 —— {@code POST /customer-service/folder/delete}。
+ * 删除文件夹 —— {@code POST /v1/folders/delete}。
  *
  * <p>⚠️ <b>路径串模型下没有「文件夹行」可删</b>(WeKnora 也没有这个接口):
  * 「删除文件夹」的语义是<b>把这个文件夹(含子树)里的文件全部移到根目录</b>。

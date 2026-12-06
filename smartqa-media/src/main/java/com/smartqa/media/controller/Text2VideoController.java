@@ -36,12 +36,12 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 /**
  * 图生视频 —— 给一张静态图 + 一段提示词,生成一段视频。
  *
- * <p>生成很慢(实测 5 秒的片子要 154~270 秒),所以做成两段式:{@code POST /v12/ai/text2video} 提交拿 task_id,{@code GET /v12/ai/task/{taskId}} 查状态;厂商下载地址是 24 小时过期的签名链接,出结果时立刻下载落盘。
+ * <p>生成很慢(实测 5 秒的片子要 154~270 秒),所以做成两段式:{@code POST /v1/videos/text2video} 提交拿 task_id,{@code GET /v1/videos/task/{taskId}} 查状态;厂商下载地址是 24 小时过期的签名链接,出结果时立刻下载落盘。
  * ⚠️ SSE 事件协议和其它路径刻意不同({@code progress} / {@code result} / {@code error},不复用 {@code message});data 用 Jackson 序列化,上游失败原因里只要有换行,SSE data 就会被拆成多行、前端 JSON.parse 直接炸。
  */
 @RestController
-@RequestMapping("/v12/ai")
-@Tag(name = "视频 · 图生视频", description = "/v12/ai/** —— 一张静态图 + 提示词,生成动态视频(MiniMax I2V)")
+@RequestMapping("/v1/videos")
+@Tag(name = "视频 · 图生视频", description = "/v1/videos/** —— 一张静态图 + 提示词,生成动态视频(MiniMax I2V)")
 public class Text2VideoController {
 
     private static final Logger log = LoggerFactory.getLogger(Text2VideoController.class);
@@ -204,9 +204,9 @@ public class Text2VideoController {
         out.put("taskId", taskId);
         out.put("status", "Submitted");
         out.put("provider", providerName);
-        out.put("tip", "视频生成需要几分钟,拿 taskId 轮询 GET /v12/ai/task/{taskId}"
+        out.put("tip", "视频生成需要几分钟,拿 taskId 轮询 GET /v1/videos/task/{taskId}"
                 + "(提交时用了非默认 provider 的话要带 ?provider=);"
-                + "或者直接用 GET /v12/ai/text2video/stream 让服务端推给你");
+                + "或者直接用 GET /v1/videos/text2video/stream 让服务端推给你");
         return out;
     }
 
@@ -247,7 +247,7 @@ public class Text2VideoController {
                 // 下载失败(厂商链接还在,只是没存下来)—— 把厂商链接给出去,别让用户干等
                 return downloadUrl;
             }
-            return "/v12/ai/file/" + name;
+            return "/v1/videos/file/" + name;
         }
         catch (VideoClient.VideoException e) {
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, e.getMessage(), e);

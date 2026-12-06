@@ -10,8 +10,8 @@ import java.time.Instant;
 /**
  * 知识库详情 —— 知识库管理页的一行数据。
  *
- * <p>{@code POST /knowledge-base/create}、{@code POST /knowledge-base/detail}、
- * {@code POST /knowledge-base/list-all} 三个接口的响应都用它:
+ * <p>{@code POST /v1/knowledge-bases/create}、{@code POST /v1/knowledge-bases/detail}、
+ * {@code POST /v1/knowledge-bases/list-all} 三个接口的响应都用它:
  * <ul>
  *   <li>create —— 刚建出来的库,三个统计数都是 0;</li>
  *   <li>detail —— 单个库,统计数是实时查的;</li>

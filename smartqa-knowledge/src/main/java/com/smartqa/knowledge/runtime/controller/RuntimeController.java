@@ -12,16 +12,12 @@ import org.springframework.web.bind.annotation.*;
 /**
  * 任务队列控制器 —— <b>队列的真实宿主就是 knowledge</b>(向量化 worker 在本模块)。
  *
- * <p>⚠️ <b>路径前缀是 {@code /customer-service/runtime/**}</b>:
- * 网关的 {@code customer-service-knowledge} 那条 route 已经把 {@code /customer-service/**}
- * 整体指向 knowledge 了,所以这里<b>不需要新增网关路由</b>。
- *
  * <p>⚠️ <b>这些接口是「只读 + 少量动作」的</b>:不新建 MQ 消费框架、不新建队列表,
  * 队列状态是从业务表实时聚合出来的。
  */
 @RestController
-@RequestMapping("/customer-service/runtime")
-@Tag(name = "任务队列", description = "/customer-service/runtime/** —— 知识入库任务队列的运行态")
+@RequestMapping("/v1/queues")
+@Tag(name = "任务队列", description = "/v1/queues/** —— 知识入库任务队列的运行态")
 public class RuntimeController {
 
     /**
@@ -36,7 +32,7 @@ public class RuntimeController {
      * <p>⚠️ <b>数字全部来自真实表查询</b>;本项目没有的维度(归档数、实例数、模型限流)
      * 给 0 / false,含义是「该维度不存在」,不是编的数字。
      */
-    @GetMapping("/queue/list")
+    @GetMapping("/list")
     @Operation(summary = "任务队列总览",
             description = "各队列的实时统计 + 工作池并发度;没有的维度(归档/实例/模型限流)给 0 或 false")
     public Response<RuntimeQueuesVO> queueList() {

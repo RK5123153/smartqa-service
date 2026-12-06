@@ -40,11 +40,11 @@ import org.springframework.web.server.ResponseStatusException;
  * 文生图 —— 根据一段提示词生成图片。
  *
  * <p>用的是 MiniMax 的 {@code MiniMax-H3-Image}(OpenAI 兼容协议),直接用 Spring AI 的 {@link OpenAiImageModel},不引厂商 SDK。
- * ⚠️ 厂商给的是 OSS 签名链接,实测<b>只有 24 小时有效期</b> —— 这里生成后立刻下载落盘,对前端暴露 {@code /v10/ai/image/xxx.jpg}。
+ * ⚠️ 厂商给的是 OSS 签名链接,实测<b>只有 24 小时有效期</b> —— 这里生成后立刻下载落盘,对前端暴露 {@code /v1/images/xxx.jpg}。
  */
 @RestController
-@RequestMapping("/v10/ai")
-@Tag(name = "对话 · 文生图", description = "/v10/ai/** —— 根据提示词生成图片(MiniMax MiniMax-H3-Image)")
+@RequestMapping("/v1/images")
+@Tag(name = "对话 · 文生图", description = "/v1/images/** —— 根据提示词生成图片(MiniMax MiniMax-H3-Image)")
 public class Text2ImgController {
 
     private static final Logger log = LoggerFactory.getLogger(Text2ImgController.class);
@@ -115,7 +115,7 @@ public class Text2ImgController {
      *
      * <p>文件名只允许字母数字和 {@code . _ -}(在 {@code GeneratedMediaStore} 里校验),挡掉路径穿越。
      */
-    @GetMapping("/image/{name}")
+    @GetMapping("/{name}")
     public ResponseEntity<org.springframework.core.io.Resource> image(@PathVariable String name) {
         org.springframework.core.io.Resource resource = mediaStore.load(Kind.IMAGE, name);
         if (resource == null) {
@@ -212,14 +212,14 @@ public class Text2ImgController {
                 byte[] bytes = Base64.getDecoder().decode(b64);
                 String saved = mediaStore.save(Kind.IMAGE, bytes,
                         GeneratedMediaStore.detectImageExtension(bytes));
-                item.put("url", "/v10/ai/image/" + saved);
+                item.put("url", "/v1/images/" + saved);
                 item.put("saved", true);
             }
             else if (persist && providerUrl != null && !providerUrl.isBlank()) {
                 // 扩展名同样靠 magic 判断(下载完才知道真实格式)
                 String saved = mediaStore.downloadAndSave(Kind.IMAGE, providerUrl, null);
                 if (saved != null) {
-                    item.put("url", "/v10/ai/image/" + saved);
+                    item.put("url", "/v1/images/" + saved);
                     item.put("saved", true);
                 }
                 else {

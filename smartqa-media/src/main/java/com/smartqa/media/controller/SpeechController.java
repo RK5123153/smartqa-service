@@ -20,12 +20,12 @@ import org.springframework.web.server.ResponseStatusException;
  * TTS 语音合成 —— 把一段文字转成 mp3 字节流。
  *
  * <p>⚠️ 调的是 MiniMax 原生接口 {@code POST {base-url}/v1/t2a_v2},不是 OpenAI 的 {@code /v1/audio/speech}(MiniMax 没有这个路由,调了是 404);协议细节收在 {@link TtsClient} 里,本类只管 HTTP 契约。
- * 和 {@code /v11/ai/text2audio} 的区别:本接口返回字节流(当场听),那边落盘成文件并返回链接(当素材用),两者共用同一个 {@link TtsClient}。
+ * 和 {@code POST /v1/audios/text2audio} 的区别:本接口返回字节流(当场听),那边落盘成文件并返回链接(当素材用),两者共用同一个 {@link TtsClient}。
  * ⚠️ 本接口会拿 api-key 去调外部服务,生产环境要加鉴权/限流。
  */
 @RestController
-@RequestMapping("/v2/ai")
-@Tag(name = "语音 · TTS", description = "/v2/ai/speech —— 文字转 mp3(MiniMax 原生 t2a_v2)")
+@RequestMapping("/v1/speeches")
+@Tag(name = "语音 · TTS", description = "/v1/speeches —— 文字转 mp3(MiniMax 原生 t2a_v2)")
 public class SpeechController {
 
     private static final Logger log = LoggerFactory.getLogger(SpeechController.class);
@@ -42,7 +42,7 @@ public class SpeechController {
      *
      * @param body 形如 {"text":"要念的内容","voice":"female-shaonv"(可选),"speed":1.0(可选)}
      */
-    @PostMapping(value = "/speech", produces = "audio/mpeg")
+    @PostMapping(produces = "audio/mpeg")
     public ResponseEntity<byte[]> speech(@RequestBody Map<String, Object> body) {
         if (!ttsProps.isEnabled()) {
             // 前端会安静地回退到浏览器内置 TTS(只看状态码,不看 body)

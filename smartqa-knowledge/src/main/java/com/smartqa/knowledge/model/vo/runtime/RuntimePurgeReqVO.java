@@ -3,7 +3,7 @@ package com.smartqa.knowledge.model.vo.runtime;
 import lombok.Data;
 
 /**
- * 清理归档队列 —— {@code POST /customer-service/runtime/task/purge-archived}。
+ * 清理归档队列 —— {@code POST /v1/queues/task/purge-archived}。
  */
 @Data
 public class RuntimePurgeReqVO {

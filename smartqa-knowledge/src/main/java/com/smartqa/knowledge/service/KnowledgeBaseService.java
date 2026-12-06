@@ -213,7 +213,7 @@ public class KnowledgeBaseService {
      *
      * <p>⚠️ <b>和 {@link #listEnabled} 的分工</b>:那个是「上传页下拉框的选项」
      * (只要启用中的、字段少);这个是「管理页的行」(停用的也要看得见,不然没法重新启用)。
-     * <b>现有 {@code GET /knowledge-base/list} 的行为不变</b>,这是新增的接口。
+     * <b>现有 {@code GET /v1/knowledge-bases/list} 的行为不变</b>,这是新增的接口。
      */
     public List<KnowledgeBaseDetailVO> listAll() {
         // ⚠️ **顺序有讲究**:defaultKbId() 可能会「顺手补建」默认知识库,

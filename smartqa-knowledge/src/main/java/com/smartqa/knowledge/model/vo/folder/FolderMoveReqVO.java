@@ -7,7 +7,7 @@ import lombok.Data;
 import java.util.List;
 
 /**
- * 移动文件到某个文件夹 —— {@code POST /customer-service/folder/move}。
+ * 移动文件到某个文件夹 —— {@code POST /v1/folders/move}。
  *
  * <p>⚠️ <b>{@code ids} 是知识库文件(文档)的 id</b>,不是上传会话的 id:
  * 文件夹树挂的是「知识库文档」,不是还没合并完的分片上传会话。
