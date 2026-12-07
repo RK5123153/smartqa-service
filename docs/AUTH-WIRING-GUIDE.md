@@ -304,6 +304,18 @@ qa 查库（只读）确认：`t_member` **活成员行 0**（全表 1 行且已
 或给 controller 加 `@ConditionalOnProperty(prefix="app.knowledge", name="role", havingValue="api")`。
 ⚠️ 改之前先确认**没有运维脚本依赖 8087 的 HTTP**。
 
+### 7.4 T24 日志判读速查（别把鉴权问题当抖动）
+
+| 现象 | 先看什么 | 根因 |
+|---|---|---|
+| **归档没写 / 历史读不到，但对话正常** | `[memory-client] … <状态码>` | **401** → 各服务的 `SMARTQA_AUTH_JWT_SECRET` 不一致 / token 过期（**不是**记忆服务抖动）；其它 4xx/5xx 才是记忆服务本身的问题 |
+| 上游返回 401，接口却回 200 / 空结果 | 调用方的 catch 分支 | 有人把异常降级了。common 的 `HttpRetrievalClient` **不吞**（401 直接抛）；**media 的 `TtsClient` / `VideoClient` / `ImageModelRegistry` 尚未核** |
+| 8087 上无 token 拿到 200 | §7.3 | 旁路（worker 与 api 同一 jar、同一闸门，应同为 401/20090） |
+| 同一账号不同模块拿到不同码 | 按端点区分 | 非数字 id 账号：会话端点 **400/10001**、自动化那半 **403/20097** —— 方案 A 落地前是预期行为，不是回归 |
+
+> `HttpMemoryClient` 的失败日志**只打状态码 + 异常 message**，**不含 token**（`RestClientResponseException` 的 message 不带请求体）；
+> 兜底还有 `LogRedactor` 的 `authorization` 键名 + JWT 三段式值替换。
+
 ---
 
 ## 8. 坑（踩过的 / 故意这么设计的）
