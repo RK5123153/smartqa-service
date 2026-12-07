@@ -1,22 +1,46 @@
 # ============================================================
-# api-gateway —— 唯一对外入口
+# smartqa-gateway —— 唯一对外入口
 #
-# 职责:
-#   1. 按路径把请求路由到对应的微服务(服务名从 Nacos 拿)
-#   2. 挡住 /internal/** —— 那是服务之间的内部接口,不该暴露到公网
-#   3. SSE 流式透传(AI 对话的核心交互)
-#   4. **兼容前端的 /api 前缀**(见下面 RewritePath 的说明)
+# 职责:① 按路径路由到微服务(服务名从 Nacos 拿) ② 挡住 /internal/**
+#      ③ 剥掉 /api 前缀 ④ 剥掉客户端伪造的身份 header ⑤ 旧路径兼容别名
 #
-# ⚠️ 路由顺序 = 匹配顺序,**第一条命中的生效**。
-#    所以「更具体的那条」必须排在「更宽泛的那条」前面:
-#      /customer-service/chat  → chat     (聊天)
-#      /customer-service/**     → knowledge (文件管理)
-#    顺序反了,聊天请求就会被文件管理服务接走。
+# 路径规范与全量 old→new 映射表见 docs/API-UNIFICATION.md。
+# ⚠️ 改这张表之前先读那份文档 —— 漏一条别名 = 旧调用方静默 404。
+# ============================================================
 #
-# ⚠️ **配置在 spring.cloud.gateway.server.webflux 下面**:
-#    Spring Cloud Gateway 5.x 把配置挪到了这一层。
-#    写老版本的 spring.cloud.gateway.routes 在 5.x 里**不生效** ——
-#    路由全不加载,所有请求都变成 404 "No static resource"。
+# ── 三条硬约束(改完逐条确认)──────────────────────────────────
+#
+# G1 路由顺序 = 匹配顺序,第一条命中的生效。**更具体的必须排在更宽泛的前面**。
+#    本表里有 6 处靠顺序区分(标了「⚠️顺序」),顺序反了不会报错,
+#    只会静默打到另一个服务 → 404 "No static resource xxx."(实测踩过)。
+#
+# G2 每条 route 都要剥 /api。前端所有请求都带 /api(见前端 src/utils/request.ts
+#    的 API_BASE_URL='/api'),开发期 vite 代理剥、生产期 nginx 剥;但直连网关
+#    (VITE_API_BASE=http://host:8080)时前缀还在。RewritePath 对没前缀的请求
+#    正则不匹配、原样通过 —— 一条路由吃两种形态,所以 Path 谓词必须成对写
+#    /xxx 和 /api/xxx。
+#
+# G3 /internal/** 必须 403,且必须排在最前面。服务间内部接口(检索/记忆/清单)
+#    暴露到公网等于把内部 API 敞开。
+#
+# ── 关于 default-filters 里的 RemoveRequestHeader ──────────────
+#
+# 身份只来自 JWT。客户端能伪造的身份 header 一律在这里剥掉,业务代码从
+# AuthContext 取身份(见 docs/API-UNIFICATION.md §5)。
+#
+# 为什么放 default-filters 而不是每条 route 抄一遍:
+#   · 已核对 Spring Cloud Gateway 5.0.5 的 RouteDefinitionRouteLocator#getFilters
+#     字节码 —— default-filters 确实会加到**每一条** route 上,包括 block-internal;
+#   · 声明一次 = 新加 route 不可能漏掉(逐条抄 14 行 × 51 条 route 反而容易漏);
+#   · RemoveRequestHeader 只动 header、和路径改写**没有先后依赖**,而
+#     getFilters 合并后还会 AnnotationAwareOrderComparator.sort 一次
+#     —— 所以「顺序敏感」的 RewritePath 一律留在 route 自己的 filters 里,
+#     保持 /api 剥离 → 旧路径改写 的相对顺序。
+#
+# ⚠️ RemoveRequestHeader 只认精确 header 名,**不支持通配**,所以 X-Auth-* 必须逐个枚举。
+# ⚠️ 别剥 X-Request-Id(链路追踪用)。别剥 X-Api-Key / X-Client-Secret / X-Custom
+#    —— 那三个是 smartqa 调第三方 MCP 服务时自己加的**出站** header,不是入站身份。
+# ⚠️ 加新身份 header 时,这里、docs/API-UNIFICATION.md §5.3 两处都要改。
 # ============================================================
 server:
   port: ${SERVER_PORT:8080}
@@ -40,33 +64,44 @@ spring:
         #    网关按那个地址回连会失败。
         ip: ${NACOS_DISCOVERY_IP:127.0.0.1}
     gateway:
+      # ⚠️ 配置在 server.webflux 下面 —— Spring Cloud Gateway 5.x 把配置挪到了这一层。
+      #    写老版本的 spring.cloud.gateway.routes 在 5.x 里**不生效**:路由全不加载,
+      #    所有请求都变成 404 "No static resource"。
       server:
         webflux:
-          # ⚠️ SSE 流式透传的关键:响应式客户端不能缓冲
+          # SSE 流式透传的关键:响应式客户端不能缓冲;读超时必须够长
+          # (默认 5s 会把几十秒的 AI 长回答掐断)
           httpclient:
             reactive:
               connect-timeout: 5000
-              # ⚠️ 读超时必须够长:AI 流式回答可能几十秒才结束
-              #    (默认 5s 会把正常的长回答掐断)
               read-timeout: 300s
           discovery:
             locator:
-              # ⚠️ 别开这个:开了之后任何路径都会被当成服务名去 Nacos 里查,
-              #    未匹配到的路径会得到 503 而不是 404,排障时很误导
+              # ⚠️ 别开:开了之后任何路径都会被当成服务名去 Nacos 查,
+              #    未匹配的路径得到 503 而不是 404,排障时很误导
               enabled: false
-          # ==============================================================
-          # ⚠️ **关于 /api 前缀**:
-          #   前端所有请求都带 /api 前缀(见前端 src/api/base.js 的 API_BASE),
-          #   开发期由 vite 代理剥掉、生产期由 nginx 剥掉。
-          #   但如果有人直接指向网关(VITE_API_BASE=http://host:8080),前缀就还在。
-          #   所以每条路由都加了同一个 RewritePath:
-          #     路径以 /api/ 开头 → 剥掉它;没前缀 → 正则不匹配,原样通过。
-          #   一条路由同时吃两种形态,不用维护两套路由表。
-          # ==============================================================
+
+          default-filters:
+            # ── 剥离客户端伪造的身份 header(见文件头说明)──────────────
+            - RemoveRequestHeader=X-User-Id
+            - RemoveRequestHeader=X-User-Name
+            - RemoveRequestHeader=X-Auth-User-Id
+            - RemoveRequestHeader=X-Auth-User
+            - RemoveRequestHeader=X-Auth-Name
+            - RemoveRequestHeader=X-Auth-Role
+            - RemoveRequestHeader=X-Auth-Org-Id
+            - RemoveRequestHeader=X-Auth-Tenant-Id
+            - RemoveRequestHeader=X-Operator-Id
+            - RemoveRequestHeader=X-Operator-User-Id
+            - RemoveRequestHeader=X-Identity-User-Id
+            - RemoveRequestHeader=X-Org-Id
+            - RemoveRequestHeader=X-Tenant-Id
+            - RemoveRequestHeader=X-Role
+
           routes:
-            # ── 内部接口:直接拒掉 ────────────────────────────────
-            # ⚠️ /internal/** 是服务之间调用的(检索、记忆、清单),
-            #    暴露到公网等于把别人的内部 API 敞开
+            # ══════════════════════════════════════════════════════
+            # ① 内部接口:直接拒掉(G3 —— 必须排第一)
+            # ══════════════════════════════════════════════════════
             - id: block-internal
               uri: no://op
               predicates:
@@ -74,146 +109,451 @@ spring:
               filters:
                 - SetStatus=403
 
-            # ── AI 客服问答:聊天服务 ───────────────────────────
-            - id: customer-service-chat
-              uri: lb://smartqa-chat
+            # ── 运维接口:直接拒掉(G4 —— team-lead 2026-12-06 裁决)──
+            # 🔴 原本 /admin/** 是**公开路由且完全无鉴权**,任何人能删光全部会话。
+            #    现在和 /internal/** 一样从公网摘掉,运维需要时直连 memory 8085。
+            #    AdminController 的代码**保留不删**(直连仍可用)。
+            #    ⚠️ 这是**行为变更**:已核实前端零调用 /admin,后端也只有文档引用 —— 零影响。
+            #    ⚠️ 新旧路径都要挡,否则 /v1/admins/** 照样通。
+            - id: block-admin
+              uri: no://op
               predicates:
-                - Path=/customer-service/chat,/customer-service/md/search,/api/customer-service/chat,/api/customer-service/md/search
+                - Path=/admin/**,/api/admin/**,/v1/admins/**,/api/v1/admins/**
+              filters:
+                - SetStatus=403
+
+            # ══════════════════════════════════════════════════════
+            # ② 新路径 /v1/**
+            # ══════════════════════════════════════════════════════
+
+            # ── 鉴权:auth 服务(be-auth 本轮新建,直接就是 /v1)──
+            - id: v1-auth
+              uri: lb://smartqa-auth
+              predicates:
+                - Path=/v1/auth/**,/api/v1/auth/**
               filters:
                 - RewritePath=/api/(?<seg>.*), /${seg}
 
-            # ── 主聊天流式接口:聊天服务 ─────────────────────────
-            # ⚠️ **这条必须排在 memory-chats 之前**:
-            #   /chat/** 下面挂着两套不同的实现 ——
-            #     /chat/completion      → chat 服务(带记忆+联网+工具的 SSE 主接口)
-            #     /chat/new、/chat/list、/chat/message/list … → memory 服务
-            #   路由顺序 = 匹配顺序,「/chat/**」这条会先命中,
-            #   把 /chat/completion 也打到 memory 去 —— 而 memory 没有这个端点,
-            #   结果是 404 "No static resource chat/completion."(实测踩过)。
-            #   所以要用更具体的路径把它提前摘出来。
-            - id: chat-completion
+            # ── 聊天服务其余 /v1 域 ─────────────────────────────
+            - id: v1-chat
+              uri: lb://smartqa-chat
+              predicates:
+                - Path=/v1/customer-services/**,/v1/chat-models/**,/v1/chat/**,/v1/manual-memories/**,/v1/mcp-chats/**,/v1/structured-outputs/**,/v1/artifacts/**,/v1/automations/**,/v1/notifications/**,/api/v1/customer-services/**,/api/v1/chat-models/**,/api/v1/chat/**,/api/v1/manual-memories/**,/api/v1/mcp-chats/**,/api/v1/structured-outputs/**,/api/v1/artifacts/**,/api/v1/automations/**,/api/v1/notifications/**
+              filters:
+                - RewritePath=/api/(?<seg>.*), /${seg}
+
+            # ── 模型目录服务:智能体 / 模型 / 引擎 / 工具箱 / 提示词 ──
+            # ⚠️ /v1/models 有两个 Controller 共用(ModelCatalogController 提供 GET 根路径,
+            #    ToolboxModelController 提供 POST create|update|delete|credential/*),
+            #    两条都指向 smartqa-catalog,所以不冲突。
+            - id: v1-catalog
+              uri: lb://smartqa-catalog
+              predicates:
+                - Path=/v1/agents/**,/v1/models,/v1/models/**,/v1/engines/**,/v1/tools/**,/v1/mcp-services/**,/v1/skills/**,/v1/browsers/**,/v1/prompts/**,/v1/prompt-templates/**,/api/v1/agents/**,/api/v1/models,/api/v1/models/**,/api/v1/engines/**,/api/v1/tools/**,/api/v1/mcp-services/**,/api/v1/skills/**,/api/v1/browsers/**,/api/v1/prompts/**,/api/v1/prompt-templates/**
+              filters:
+                - RewritePath=/api/(?<seg>.*), /${seg}
+
+            # ── 知识库服务:知识库 / 文件 / 文件夹 / 队列 ─────────
+            - id: v1-knowledge
+              uri: lb://smartqa-knowledge
+              predicates:
+                - Path=/v1/knowledge-bases/**,/v1/files/**,/v1/folders/**,/v1/queues/**,/api/v1/knowledge-bases/**,/api/v1/files/**,/api/v1/folders/**,/api/v1/queues/**
+              filters:
+                - RewritePath=/api/(?<seg>.*), /${seg}
+
+            # ── 媒体服务:图片 / 音频 / 视频 / 语音 / 多模态 ───────
+            - id: v1-media
+              uri: lb://smartqa-media
+              predicates:
+                - Path=/v1/images/**,/v1/audios/**,/v1/videos/**,/v1/speeches,/v1/speeches/**,/v1/multimodal-chats/**,/api/v1/images/**,/api/v1/audios/**,/api/v1/videos/**,/api/v1/speeches,/api/v1/speeches/**,/api/v1/multimodal-chats/**
+              filters:
+                - RewritePath=/api/(?<seg>.*), /${seg}
+
+            # ── 记忆服务:会话 / 组织 / 成员 / 空间 / 审计 / 密钥 / 设置 / 运维 ──
+            # ⚠️ 排在 v1-chats-completion 之后 —— 那条已经先把 /v1/chats/completion 摘走了。
+            # ⚠️ /v1/chats/{uuid}(ChatSessionController)会吃掉字面量路径,
+            #    memory 侧必须把路径变量约束成 UUID 正则(见 docs/API-UNIFICATION.md §7.2)。
+            - id: v1-memory
+              uri: lb://smartqa-memory
+              predicates:
+                - Path=/v1/chats/**,/v1/api-keys/**,/v1/audit-logs/**,/v1/members/**,/v1/organizations/**,/v1/settings,/v1/settings/**,/v1/tenants/**,/api/v1/chats/**,/api/v1/api-keys/**,/api/v1/audit-logs/**,/api/v1/members/**,/api/v1/organizations/**,/api/v1/settings,/api/v1/settings/**,/api/v1/tenants/**
+              filters:
+                - RewritePath=/api/(?<seg>.*), /${seg}
+
+            # ══════════════════════════════════════════════════════
+            # ③ 旧路径兼容别名 —— 保留一个周期,下线条件见
+            #    docs/API-UNIFICATION.md §4.3(连续两次快照零命中 + 网关日志零请求
+            #    + 前端 grep 零结果 + 后端 grep 零结果,四条全满足才能删)
+            #
+            # ⚠️ 别名只做路径改写,不改 HTTP 动词 / 请求体 / 响应体。
+            # ⚠️ 别名**同样**经过 default-filters 的身份 header 剥离 —— 兼容入口不能成为后门。
+            # ⚠️ 这里**故意不写 /v13/** 之类的通配兜底**:漏掉的旧前缀会 404(带 requestId,
+            #    一眼看出是网关没命中),比静默打到错的服务好排查。
+            # ══════════════════════════════════════════════════════
+
+            # ── ⚠️顺序:/chat/completion 必须排在 /chat/** 前面 ──
+            - id: legacy-chat-completion
               uri: lb://smartqa-chat
               predicates:
                 - Path=/chat/completion,/api/chat/completion
               filters:
                 - RewritePath=/api/(?<seg>.*), /${seg}
+                - RewritePath=/chat/completion$, /v1/chat/completions
 
-            # ── 知识库文件管理:知识库服务 ──────────────────────
-            - id: customer-service-knowledge
+            - id: legacy-chat
+              uri: lb://smartqa-memory
+              predicates:
+                - Path=/chat/**,/api/chat/**
+              filters:
+                - RewritePath=/api/(?<seg>.*), /${seg}
+                - RewritePath=/chat/(?<seg>.*), /v1/chats/${seg}
+
+            # ── ⚠️顺序:/customer-service 的 chat / md/search 归 chat 服务,
+            #    其余子前缀归 knowledge —— chat 这条必须排前面。
+            #    注意 /customer-service/md/search(chat) 和 /customer-service/md/upload
+            #    (knowledge)同前缀不同服务,靠完整路径区分,不能用 /customer-service/md/** 通配。
+            - id: legacy-cs-chat
+              uri: lb://smartqa-chat
+              predicates:
+                - Path=/customer-service/chat,/customer-service/md/search,/api/customer-service/chat,/api/customer-service/md/search
+              filters:
+                - RewritePath=/api/(?<seg>.*), /${seg}
+                - RewritePath=/customer-service/(?<seg>chat|md/search)$, /v1/customer-services/${seg}
+
+            - id: legacy-cs-knowledge-base
               uri: lb://smartqa-knowledge
               predicates:
-                - Path=/customer-service/**,/api/customer-service/**
+                - Path=/customer-service/knowledge-base/**,/api/customer-service/knowledge-base/**
               filters:
                 - RewritePath=/api/(?<seg>.*), /${seg}
+                - RewritePath=/customer-service/knowledge-base/(?<seg>.*), /v1/knowledge-bases/${seg}
 
-            # ── 模型清单 + 提示词模板:模型目录服务 ─────────────
-            - id: catalog-models
+            - id: legacy-cs-md-upload
+              uri: lb://smartqa-knowledge
+              predicates:
+                - Path=/customer-service/md/upload,/api/customer-service/md/upload
+              filters:
+                - RewritePath=/api/(?<seg>.*), /${seg}
+                - RewritePath=/customer-service/md/upload$, /v1/files/md/upload
+
+            - id: legacy-cs-file
+              uri: lb://smartqa-knowledge
+              predicates:
+                - Path=/customer-service/file/**,/api/customer-service/file/**
+              filters:
+                - RewritePath=/api/(?<seg>.*), /${seg}
+                - RewritePath=/customer-service/file/(?<seg>.*), /v1/files/${seg}
+
+            - id: legacy-cs-folder
+              uri: lb://smartqa-knowledge
+              predicates:
+                - Path=/customer-service/folder/**,/api/customer-service/folder/**
+              filters:
+                - RewritePath=/api/(?<seg>.*), /${seg}
+                - RewritePath=/customer-service/folder/(?<seg>.*), /v1/folders/${seg}
+
+            # ── ⚠️ runtime 必须拆两条:新路径里 /queue/list 的 queue 段被 R6 删掉了
+            #    (→ /v1/queues/list),而 /task/** 的 task 段保留(→ /v1/queues/task/**)。
+            #    一条 /customer-service/runtime/** 通配会把 queue 段带过去,路径对不上。
+            - id: legacy-cs-runtime-queue
+              uri: lb://smartqa-knowledge
+              predicates:
+                - Path=/customer-service/runtime/queue/**,/api/customer-service/runtime/queue/**
+              filters:
+                - RewritePath=/api/(?<seg>.*), /${seg}
+                - RewritePath=/customer-service/runtime/queue/(?<seg>.*), /v1/queues/${seg}
+
+            - id: legacy-cs-runtime-task
+              uri: lb://smartqa-knowledge
+              predicates:
+                - Path=/customer-service/runtime/task/**,/api/customer-service/runtime/task/**
+              filters:
+                - RewritePath=/api/(?<seg>.*), /${seg}
+                - RewritePath=/customer-service/runtime/task/(?<seg>.*), /v1/queues/task/${seg}
+
+            # ── /v13/** 逐前缀枚举(不写 /v13/** 通配兜底,理由见上)──
+            - id: legacy-v13-models-root
               uri: lb://smartqa-catalog
               predicates:
-                - Path=/v13/models,/v3/ai/**,/v7/ai/**,/api/v13/models,/api/v3/ai/**,/api/v7/ai/**
+                - Path=/v13/models,/api/v13/models
               filters:
                 - RewritePath=/api/(?<seg>.*), /${seg}
+                - RewritePath=/v13/models$, /v1/models
 
-            # ══════════════════════════════════════════════════════════
-            # ⚠️ **2026-12-06 契约冻结新增的 5 条 route**。
-            #    归属见 docs/BACKFILL-CONTRACT.md §3(每个实现者一条)。
-            #
-            # ⚠️ 为什么它们放在 memory-chats 前面:
-            #    memory-chats 原来吃整段 /v13/**,新前缀会被它抢走(404 "No static resource")。
-            #    现在 memory-chats 已经收窄成 /v13/chats/**,下面 5 条前缀和它**互不重叠**,
-            #    顺序已经安全 —— 但**仍然排在前面**:以后谁往 memory-chats 加 /v13/xxx,
-            #    这里这 5 条不会被影响,顺序语义保持「更具体的在前」。
-            #
-            # ⚠️ 三条铁律(每条新 route 都适用):
-            #    1. Path 必须成对写 /xxx 和 /api/xxx(前端两种都发);
-            #    2. filters 固定 RewritePath=/api/(?<seg>.*), /${seg};
-            #    3. 前缀段互不重叠,且不许落进既有通配前缀
-            #       (/admin/** /chat/** /v13/chats/** /v2|4|8|ai/** /v9|10|11|12/ai/**)。
-            # ══════════════════════════════════════════════════════════
+            - id: legacy-v13-models
+              uri: lb://smartqa-catalog
+              predicates:
+                - Path=/v13/models/**,/api/v13/models/**
+              filters:
+                - RewritePath=/api/(?<seg>.*), /${seg}
+                - RewritePath=/v13/models/(?<seg>.*), /v1/models/${seg}
 
-            # ── 智能体:模型目录服务 ────────────────────────────
-            # impl-agents · catalog · com.smartqa.catalog.agent
-            - id: agent-config
+            - id: legacy-v13-agent
               uri: lb://smartqa-catalog
               predicates:
                 - Path=/v13/agent/**,/api/v13/agent/**
               filters:
                 - RewritePath=/api/(?<seg>.*), /${seg}
+                - RewritePath=/v13/agent/(?<seg>.*), /v1/agents/${seg}
 
-            # ── 工具箱 + 引擎配置 + 模型管理:模型目录服务 ──────
-            # impl-toolbox · catalog · com.smartqa.catalog.toolbox
-            # ⚠️ /v13/models/** 和上面 catalog-models 的 /v13/models 会同时命中:
-            #    **catalog-models 在前面,先命中的是它** —— 但两条都指向 smartqa-catalog,
-            #    所以不影响结果(只是想说明:模型清单的读接口归 catalog-models,
-            #    模型管理的写接口 /v13/models/create|update|delete 归本条)。
-            - id: toolbox-config
+            - id: legacy-v13-engine
               uri: lb://smartqa-catalog
               predicates:
-                - Path=/v13/toolbox/**,/v13/engine/**,/v13/models/**,/api/v13/toolbox/**,/api/v13/engine/**,/api/v13/models/**
+                - Path=/v13/engine/**,/api/v13/engine/**
               filters:
                 - RewritePath=/api/(?<seg>.*), /${seg}
+                - RewritePath=/v13/engine/(?<seg>.*), /v1/engines/${seg}
 
-            # ── 产物库:聊天服务 ────────────────────────────────
-            # impl-artifacts · chat · com.smartqa.chat.artifact
-            - id: artifact-library
+            - id: legacy-v13-toolbox-tools
+              uri: lb://smartqa-catalog
+              predicates:
+                - Path=/v13/toolbox/tools/**,/api/v13/toolbox/tools/**
+              filters:
+                - RewritePath=/api/(?<seg>.*), /${seg}
+                - RewritePath=/v13/toolbox/tools/(?<seg>.*), /v1/tools/${seg}
+
+            - id: legacy-v13-toolbox-mcp-service
+              uri: lb://smartqa-catalog
+              predicates:
+                - Path=/v13/toolbox/mcp-service/**,/api/v13/toolbox/mcp-service/**
+              filters:
+                - RewritePath=/api/(?<seg>.*), /${seg}
+                - RewritePath=/v13/toolbox/mcp-service/(?<seg>.*), /v1/mcp-services/${seg}
+
+            - id: legacy-v13-toolbox-skill
+              uri: lb://smartqa-catalog
+              predicates:
+                - Path=/v13/toolbox/skill/**,/api/v13/toolbox/skill/**
+              filters:
+                - RewritePath=/api/(?<seg>.*), /${seg}
+                - RewritePath=/v13/toolbox/skill/(?<seg>.*), /v1/skills/${seg}
+
+            - id: legacy-v13-toolbox-browser
+              uri: lb://smartqa-catalog
+              predicates:
+                - Path=/v13/toolbox/browser/**,/api/v13/toolbox/browser/**
+              filters:
+                - RewritePath=/api/(?<seg>.*), /${seg}
+                - RewritePath=/v13/toolbox/browser/(?<seg>.*), /v1/browsers/${seg}
+
+            - id: legacy-v13-artifact
               uri: lb://smartqa-chat
               predicates:
                 - Path=/v13/artifact/**,/api/v13/artifact/**
               filters:
                 - RewritePath=/api/(?<seg>.*), /${seg}
+                - RewritePath=/v13/artifact/(?<seg>.*), /v1/artifacts/${seg}
 
-            # ── 自动化 + 站内通知:聊天服务 ────────────────────
-            # impl-automation · chat · com.smartqa.chat.automation
-            - id: automation-tasks
+            - id: legacy-v13-automation
               uri: lb://smartqa-chat
               predicates:
-                - Path=/v13/automation/**,/v13/notification/**,/api/v13/automation/**,/api/v13/notification/**
+                - Path=/v13/automation/**,/api/v13/automation/**
               filters:
                 - RewritePath=/api/(?<seg>.*), /${seg}
+                - RewritePath=/v13/automation/(?<seg>.*), /v1/automations/${seg}
 
-            # ── 组织 / 成员 / 空间 / 审计 / 密钥 / 设置:记忆服务 ─
-            # impl-org · memory · com.smartqa.memory.org
-            # ⚠️ /v13/settings/** 是 impl-org 的**整个命名空间**:
-            #    助手偏好 /v13/settings/assistant/**、我的记忆 /v13/settings/memory/**、
-            #    系统设置 /v13/settings(根)和 /v13/settings/update —— 全部归 impl-org。
-            - id: org-members
+            - id: legacy-v13-notification
+              uri: lb://smartqa-chat
+              predicates:
+                - Path=/v13/notification/**,/api/v13/notification/**
+              filters:
+                - RewritePath=/api/(?<seg>.*), /${seg}
+                - RewritePath=/v13/notification/(?<seg>.*), /v1/notifications/${seg}
+
+            - id: legacy-v13-org
               uri: lb://smartqa-memory
               predicates:
-                - Path=/v13/org/**,/v13/member/**,/v13/tenant/**,/v13/audit/**,/v13/apikey/**,/v13/settings/**,/api/v13/org/**,/api/v13/member/**,/api/v13/tenant/**,/api/v13/audit/**,/api/v13/apikey/**,/api/v13/settings/**
+                - Path=/v13/org/**,/api/v13/org/**
               filters:
                 - RewritePath=/api/(?<seg>.*), /${seg}
+                - RewritePath=/v13/org/(?<seg>.*), /v1/organizations/${seg}
 
-            # ── 会话管理 + 记忆:记忆服务 ──────────────────────
-            # ⚠️ **这里的 /v13/** 已经收窄成 /v13/chats/**(2026-12-06 契约冻结时改的):
-            #   原来这条吃的是整段 /v13/**,新增能力只要路径挂在 /v13/ 下面就会被它抢走,
-            #   静默打到 memory → 404 "No static resource"(就是 chat-completion 踩过的那个坑)。
-            #   全仓核对过:后端除 catalog 的 /v13/models 和 memory 的 /v13/chats/** 之外,
-            #   再没有第三处 /v13/* —— 收窄是安全的,/v13/ 命名空间就此释放给新能力。
-            # ⚠️ **memory 以后新增 /v13/xxx 端点,必须自己在这里加一条 route**(同理 catalog)。
-            - id: memory-chats
+            - id: legacy-v13-member
               uri: lb://smartqa-memory
               predicates:
-                - Path=/v13/chats/**,/chat/**,/admin/**,/api/v13/chats/**,/api/chat/**,/api/admin/**
+                - Path=/v13/member/**,/api/v13/member/**
               filters:
                 - RewritePath=/api/(?<seg>.*), /${seg}
+                - RewritePath=/v13/member/(?<seg>.*), /v1/members/${seg}
 
-            # ── 多模态:媒体服务 ────────────────────────────────
-            # ⚠️ /v2/ai/speech 在这里,/v2/ai/** 的其余部分在聊天服务 ——
-            #    所以这条必须排在 chat-rest 前面
-            - id: media-speech
+            - id: legacy-v13-tenant
+              uri: lb://smartqa-memory
+              predicates:
+                - Path=/v13/tenant/**,/api/v13/tenant/**
+              filters:
+                - RewritePath=/api/(?<seg>.*), /${seg}
+                - RewritePath=/v13/tenant/(?<seg>.*), /v1/tenants/${seg}
+
+            - id: legacy-v13-audit
+              uri: lb://smartqa-memory
+              predicates:
+                - Path=/v13/audit/**,/api/v13/audit/**
+              filters:
+                - RewritePath=/api/(?<seg>.*), /${seg}
+                - RewritePath=/v13/audit/(?<seg>.*), /v1/audit-logs/${seg}
+
+            - id: legacy-v13-apikey
+              uri: lb://smartqa-memory
+              predicates:
+                - Path=/v13/apikey/**,/api/v13/apikey/**
+              filters:
+                - RewritePath=/api/(?<seg>.*), /${seg}
+                - RewritePath=/v13/apikey/(?<seg>.*), /v1/api-keys/${seg}
+
+            # SettingsController 有「根路径 + 子路径共存」:GET /v13/settings 和
+            # POST /v13/settings/update|assistant|assistant/update|memory|memory/update|memory/enabled
+            # 根路径那条必须单独一条(Path 谓词要精确匹配 /v13/settings)。
+            - id: legacy-v13-settings-root
+              uri: lb://smartqa-memory
+              predicates:
+                - Path=/v13/settings,/api/v13/settings
+              filters:
+                - RewritePath=/api/(?<seg>.*), /${seg}
+                - RewritePath=/v13/settings$, /v1/settings
+
+            - id: legacy-v13-settings
+              uri: lb://smartqa-memory
+              predicates:
+                - Path=/v13/settings/**,/api/v13/settings/**
+              filters:
+                - RewritePath=/api/(?<seg>.*), /${seg}
+                - RewritePath=/v13/settings/(?<seg>.*), /v1/settings/${seg}
+
+            - id: legacy-v13-chats
+              uri: lb://smartqa-memory
+              predicates:
+                - Path=/v13/chats/**,/api/v13/chats/**
+              filters:
+                - RewritePath=/api/(?<seg>.*), /${seg}
+                - RewritePath=/v13/chats/(?<seg>.*), /v1/chats/${seg}
+
+            # ── ⚠️顺序:/v2/ai/speech 归 media,其余 /v2/ai/** 归 chat ——
+            #    speech 这条必须排在 legacy-v2ai 前面。
+            - id: legacy-v2ai-speech
               uri: lb://smartqa-media
               predicates:
-                - Path=/v2/ai/speech,/v9/ai/**,/v10/ai/**,/v11/ai/**,/v12/ai/**,/api/v2/ai/speech,/api/v9/ai/**,/api/v10/ai/**,/api/v11/ai/**,/api/v12/ai/**
+                - Path=/v2/ai/speech,/api/v2/ai/speech
               filters:
                 - RewritePath=/api/(?<seg>.*), /${seg}
+                - RewritePath=/v2/ai/speech$, /v1/speeches
 
-            # ── 其余对话接口:聊天服务 ──────────────────────────
-            - id: chat-rest
+            - id: legacy-v2ai
               uri: lb://smartqa-chat
               predicates:
-                - Path=/ai/**,/v2/ai/**,/v4/ai/**,/v8/ai/**,/mcp/ai/**,/api/ai/**,/api/v2/ai/**,/api/v4/ai/**,/api/v8/ai/**,/api/mcp/ai/**
+                - Path=/v2/ai/**,/api/v2/ai/**
               filters:
                 - RewritePath=/api/(?<seg>.*), /${seg}
+                - RewritePath=/v2/ai/(?<seg>.*), /v1/chat/${seg}
+
+            # ── ⚠️顺序:/v3/ai/prompt 的 prompt 段被 R6 删掉了(→ /v1/prompts),
+            #    而 /v3/ai/roles|generate|generateStream 保留(→ /v1/prompts/roles …)。
+            #    和 ModelCatalogController 的 /v13/models → /v1/models 同一个道理。
+            - id: legacy-v3ai-prompt
+              uri: lb://smartqa-catalog
+              predicates:
+                - Path=/v3/ai/prompt,/api/v3/ai/prompt
+              filters:
+                - RewritePath=/api/(?<seg>.*), /${seg}
+                - RewritePath=/v3/ai/prompt$, /v1/prompts
+
+            - id: legacy-v3ai
+              uri: lb://smartqa-catalog
+              predicates:
+                - Path=/v3/ai/**,/api/v3/ai/**
+              filters:
+                - RewritePath=/api/(?<seg>.*), /${seg}
+                - RewritePath=/v3/ai/(?<seg>.*), /v1/prompts/${seg}
+
+            - id: legacy-v4ai
+              uri: lb://smartqa-chat
+              predicates:
+                - Path=/v4/ai/**,/api/v4/ai/**
+              filters:
+                - RewritePath=/api/(?<seg>.*), /${seg}
+                - RewritePath=/v4/ai/(?<seg>.*), /v1/manual-memories/${seg}
+
+            - id: legacy-v7ai
+              uri: lb://smartqa-catalog
+              predicates:
+                - Path=/v7/ai/**,/api/v7/ai/**
+              filters:
+                - RewritePath=/api/(?<seg>.*), /${seg}
+                - RewritePath=/v7/ai/(?<seg>.*), /v1/prompt-templates/${seg}
+
+            - id: legacy-v8ai
+              uri: lb://smartqa-chat
+              predicates:
+                - Path=/v8/ai/**,/api/v8/ai/**
+              filters:
+                - RewritePath=/api/(?<seg>.*), /${seg}
+                - RewritePath=/v8/ai/(?<seg>.*), /v1/structured-outputs/${seg}
+
+            - id: legacy-v9ai
+              uri: lb://smartqa-media
+              predicates:
+                - Path=/v9/ai/**,/api/v9/ai/**
+              filters:
+                - RewritePath=/api/(?<seg>.*), /${seg}
+                - RewritePath=/v9/ai/(?<seg>.*), /v1/multimodal-chats/${seg}
+
+            # ── ⚠️顺序:/v10/ai/image/{name} 的 image 段被 R6 删掉了(→ /v1/images/{name}),
+            #    而 /v10/ai/text2img 保留(→ /v1/images/text2img)。两条都要,具体的在前。
+            - id: legacy-v10ai-image
+              uri: lb://smartqa-media
+              predicates:
+                - Path=/v10/ai/image/**,/api/v10/ai/image/**
+              filters:
+                - RewritePath=/api/(?<seg>.*), /${seg}
+                - RewritePath=/v10/ai/image/(?<seg>.*), /v1/images/${seg}
+
+            - id: legacy-v10ai
+              uri: lb://smartqa-media
+              predicates:
+                - Path=/v10/ai/**,/api/v10/ai/**
+              filters:
+                - RewritePath=/api/(?<seg>.*), /${seg}
+                - RewritePath=/v10/ai/(?<seg>.*), /v1/images/${seg}
+
+            # ── ⚠️顺序:同 v10 —— /v11/ai/audio/{name} 的 audio 段被删(→ /v1/audios/{name})。
+            - id: legacy-v11ai-audio
+              uri: lb://smartqa-media
+              predicates:
+                - Path=/v11/ai/audio/**,/api/v11/ai/audio/**
+              filters:
+                - RewritePath=/api/(?<seg>.*), /${seg}
+                - RewritePath=/v11/ai/audio/(?<seg>.*), /v1/audios/${seg}
+
+            - id: legacy-v11ai
+              uri: lb://smartqa-media
+              predicates:
+                - Path=/v11/ai/**,/api/v11/ai/**
+              filters:
+                - RewritePath=/api/(?<seg>.*), /${seg}
+                - RewritePath=/v11/ai/(?<seg>.*), /v1/audios/${seg}
+
+            - id: legacy-v12ai
+              uri: lb://smartqa-media
+              predicates:
+                - Path=/v12/ai/**,/api/v12/ai/**
+              filters:
+                - RewritePath=/api/(?<seg>.*), /${seg}
+                - RewritePath=/v12/ai/(?<seg>.*), /v1/videos/${seg}
+
+            - id: legacy-mcp-ai
+              uri: lb://smartqa-chat
+              predicates:
+                - Path=/mcp/ai/**,/api/mcp/ai/**
+              filters:
+                - RewritePath=/api/(?<seg>.*), /${seg}
+                - RewritePath=/mcp/ai/(?<seg>.*), /v1/mcp-chats/${seg}
+
+            - id: legacy-ai
+              uri: lb://smartqa-chat
+              predicates:
+                - Path=/ai/**,/api/ai/**
+              filters:
+                - RewritePath=/api/(?<seg>.*), /${seg}
+                - RewritePath=/ai/(?<seg>.*), /v1/chat-models/${seg}
 
 management:
   endpoints:
@@ -230,6 +570,6 @@ management:
 logging:
   level:
     com.smartqa: INFO
-    # ⚠️ 网关的路由日志开到 DEBUG 才看得见「这个请求被路由到哪了」
-    #    生产环境别开 —— 每请求一行,日志会被刷爆
+    # 网关路由日志开到 DEBUG 才看得见「这个请求被路由到哪了」。
+    # 生产别开 —— 每请求一行,日志会被刷爆。排查旧路径是否还有调用方时临时开。
     org.springframework.cloud.gateway: INFO
