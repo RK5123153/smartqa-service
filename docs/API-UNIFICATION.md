@@ -109,8 +109,8 @@ cd smartqa-service && python docs/_scan_ctrl.py
 | 口径 | 数量 | 含义 |
 |---|---|---|
 | **源码端点总数** | **238** | 全仓 **41** 个 Controller 的全部方法级映射（T04~T10 落地后 consolidations 少了 6 个类） |
-| ├ **对外端点** | **232** | **本轮要统一路径的就是这批** |
-| └ **内部端点** | **6** | `/internal/catalog`(1) + `/internal/memory`(2) + `/internal/retrieval`(3) —— **本轮不动**，网关继续 403。<br>⚠️ **`GET /internal/catalog/agents/{id}` 当前在源码里不存在**（`InternalAgentController` 从未提交、已从工作树消失），但 chat 的 `HttpAgentConfigClient.java:73` 在调它 —— 见 §7.8 |
+| ├ **对外端点** | **231** | **本轮要统一路径的就是这批** |
+| └ **内部端点** | **7** | `/internal/catalog`(**2**：`/models` + `/agents/{id}`) + `/internal/memory`(2) + `/internal/retrieval`(3) —— **本轮不动**，网关继续 403。<br>`GET /internal/catalog/agents/{id}` 已由 `9258b8a` 补齐（见 §7.8） |
 | **回填端点** | **149** | 旧 `BACKFILL-API.md` 覆盖的那批 —— **是 230 的子集，不是全集** |
 
 ⚠️ **旧文档说「149 个端点全部实测 LIVE」是对的，但只覆盖了回填能力**。
@@ -642,9 +642,9 @@ private static final String BASE_PACKAGE = "com.smartqa.service";
   Spring 能正常启动。**但不要把「共享 base」当长期结论** —— 收敛后这个问题不存在。
 - 收敛由 be-catalog-toolbox 在任务 #5 里做。
 
-### 7.8 ✅ `GET /internal/catalog/agents/{id}` —— 尚未提交，随 T16 落地（不是缺口）
+### 7.8 ✅ `GET /internal/catalog/agents/{id}` —— **已由 `9258b8a` 补齐**（T16 身份接线）
 
-> **状态（be-catalog-agent 说明，2026-12-07）**：端点**没丢，是还没提交**。T16 接线 commit 落地后补齐。
+> **状态**：~~端点没丢，是还没提交~~ → **已由 commit `9258b8a`（`feat(auth): catalog agent 身份改从 AuthContext 取`）落地**，HEAD 上已可核对。
 
 **来龙去脉**：`InternalAgentController` 这个独立类**从来没进过任何 commit** ——
 它只存在于 be-catalog-agent 的工作树里，后来按 team-lead 的要求
@@ -682,10 +682,31 @@ chat 侧的 `base` 是 `resolver.resolve("smartqa-catalog", fallbackUrl)` 拿到
 **当前影响可控**：be-chat-core 的 `AgentConfigClient` 找不到端点 → `Optional.empty()`
 → 退化成「与现在完全一致」的行为，**不会 500**。T16 落地 + 重建 catalog 后才真生效。
 
-**落地后要做的**：
-- §3.1 加一行（`InternalCatalogController` 2 条端点）；
-- `docs/_controller-inventory.md` 重跑 —— 内部端点 **6 → 7**；
-- 本节加一句「已由 `<commit hash>` 补齐」。
+**已核对（HEAD，源码级）**：
+
+```bash
+# 1) 端点在 HEAD 里
+git show HEAD:.../InternalCatalogController.java | grep -n "agents/{id}"
+  → 64:    @GetMapping("/agents/{id}")        # base = /internal/catalog
+
+# 2) 不做归属校验 —— 走 requireAgent（只判存在），不是 requireVisibleAgent
+git show HEAD:.../AgentService.java | grep -n -A5 "detailForInternal"
+  → 408:  public AgentDetailVO detailForInternal(Long id) {
+  → 409:      return toDetail(requireAgent(id));      // ← 只按 id 查，无可见性校验
+  → 410:  }
+
+# 3) 读类端点的可见性判定（§6.2 写的就是这个）
+git show HEAD:.../AgentService.java | grep -n -A8 "private boolean visibleToCurrentUser"
+  → 741:  if (Boolean.TRUE.equals(row.getIsBuiltin())) return true;
+  → 745:  // ⚠️ creator 为 null = 历史无主行(既不是我建的,也不是内置的)—— 对谁都不可见
+  → 746:  return creator != null && creator.equals(currentUser.id());
+```
+
+✅ 三条全部与 §6.2 / 本节描述一致。
+
+**落地后已做的**：
+- §3.0.1 内部端点 **6 → 7**（`/internal/catalog` 从 1 条变 2 条）、对外 **232 → 231**；
+- `docs/_controller-inventory.md` 已重跑（41 类 / 238 端点）。
 
 ### 7.7 ⚠️ `SettingsController` 的「根路径与子路径共存」要保留
 
