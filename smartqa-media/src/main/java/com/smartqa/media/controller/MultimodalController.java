@@ -43,6 +43,9 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
  * <p>图片传给模型的方式:本地 / 上传文件读成字节 → base64 {@code data:image/png;base64,...};网络图片 URL 原样放进 {@code image_url.url},由厂商自己去拉。
  * ⚠️ 纯文本模型(deepseek 等)收到 {@code image_url} 会直接报错,所以默认走 {@code app.multimodal.default-model},并用 {@code app.multimodal.vision-providers} 白名单做前置校验。
  * <p>本路径无状态(不接 {@code ChatMemory}):记忆里只存文本,图片存不进去,下一轮模型看不见那张图,上下文对不上。
+ *
+ * <p>⚠️ <b>本模块全部端点都要登录</b>:由 {@code AuthRequiredInterceptor} 统一拦
+ * (没带 token → 401 / 20090 AUTH_REQUIRED)。
  */
 @RestController
 @RequestMapping("/v1/multimodal-chats")

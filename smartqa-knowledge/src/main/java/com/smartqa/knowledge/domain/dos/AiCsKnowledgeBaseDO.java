@@ -25,6 +25,12 @@ import lombok.NoArgsConstructor;
  * <p>⚠️ <b>时间字段用 {@link Instant} 而不是 {@code LocalDateTime}</b>:列是
  * {@code timestamptz}(带时区),pgjdbc 拒绝把它转成 {@code LocalDateTime}。理由同
  * {@link AiCustomerServiceMdStorageDO}。
+ *
+ * <p>🔴 <b>这张表没有 owner / 租户 / 可见性字段</b> —— 知识库本身<b>不归属任何用户</b>。
+ * 身份接线之后,凡是登录用户都能读写全部知识库。
+ * ⚠️ <b>这是遗留缺口,不是设计</b>:要按人隔离知识库,得先给这张表加一列
+ * (owner_user_id / tenant_id),再把查询按它过滤 —— 那是另立任务的事,
+ * 现在<b>不要凭想象加过滤</b>(按不存在的列过滤 = 把整个知识库对所有人隐藏)。
  */
 @Data
 @Builder

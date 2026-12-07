@@ -38,6 +38,9 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
  *
  * <p>生成很慢(实测 5 秒的片子要 154~270 秒),所以做成两段式:{@code POST /v1/videos/text2video} 提交拿 task_id,{@code GET /v1/videos/task/{taskId}} 查状态;厂商下载地址是 24 小时过期的签名链接,出结果时立刻下载落盘。
  * ⚠️ SSE 事件协议和其它路径刻意不同({@code progress} / {@code result} / {@code error},不复用 {@code message});data 用 Jackson 序列化,上游失败原因里只要有换行,SSE data 就会被拆成多行、前端 JSON.parse 直接炸。
+ *
+ * <p>⚠️ <b>本模块全部端点都要登录</b>:由 {@code AuthRequiredInterceptor} 统一拦
+ * (没带 token → 401 / 20090 AUTH_REQUIRED)。
  */
 @RestController
 @RequestMapping("/v1/videos")

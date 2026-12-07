@@ -2,6 +2,7 @@ package com.smartqa.knowledge.service;
 
 import cn.hutool.core.io.FileUtil;
 import cn.hutool.core.util.StrUtil;
+import com.smartqa.common.auth.AuthContext;
 import com.smartqa.common.client.RetrievalClient;
 import com.smartqa.common.config.CustomerServiceProperties;
 import com.smartqa.common.enums.ResponseCodeEnum;
@@ -209,8 +210,8 @@ public class CustomerServiceImpl implements CustomerService {
                 //    (症状:用户选了知识库 1,却发现自己刚传的文件「查不到」)。
                 //    没指定就落到默认知识库。
                 .kbId(knowledgeBaseService.resolveKbId(kbId))
-                // 上传人留 null:本项目还没接鉴权
-                .userId(null)
+                // 上传人:身份只从 AuthContext 取(网关已剥掉客户端的身份头)
+                .userId(AuthContext.requireUserIdAsLong())
                 .deleted(false)
                 .build();
         try {
@@ -455,7 +456,8 @@ public class CustomerServiceImpl implements CustomerService {
                 .uploadedChunks(0)
                 .status(AiCustomerServiceFileStatusEnum.UPLOADING.getCode())
                 .kbId(kbId)
-                .userId(null)
+                // 上传人:身份只从 AuthContext 取(网关已剥掉客户端的身份头)
+                .userId(AuthContext.requireUserIdAsLong())
                 .deleted(false)
                 // ⚠️ expire_time 有数据库默认值(创建时间 + 24 小时),但那和配置的
                 //    chunk-expire-hours 没关系 —— 这里显式写,配置才真的生效。
@@ -630,7 +632,8 @@ public class CustomerServiceImpl implements CustomerService {
                 .fileMd5(fileMd5)
                 .status(AiCustomerServiceMdStatusEnum.PENDING.getCode())
                 .kbId(session.getKbId())
-                .userId(null)
+                // 上传人:身份只从 AuthContext 取(网关已剥掉客户端的身份头)
+                .userId(AuthContext.requireUserIdAsLong())
                 .deleted(false)
                 .build();
         try {

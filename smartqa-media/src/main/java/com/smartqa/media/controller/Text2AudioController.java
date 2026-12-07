@@ -31,6 +31,9 @@ import org.springframework.web.server.ResponseStatusException;
  * <p>和 {@code POST /v1/speeches} 的区别:那边直接返回 mp3 字节流(适合「点朗读,当场听」),
  * 本类合成后落盘,返回一份「素材」(有稳定链接,可反复播放 / 下载 / 分享);两者共用同一个 {@link TtsClient}。
  * 音色见 {@code app.tts.voices} 清单(都是实测能用的),也可以用 {@code GET /v1/audios/voices} 拿。
+ *
+ * <p>⚠️ <b>本模块全部端点都要登录</b>:由 {@code AuthRequiredInterceptor} 统一拦
+ * (没带 token → 401 / 20090 AUTH_REQUIRED)。
  */
 @RestController
 @RequestMapping("/v1/audios")

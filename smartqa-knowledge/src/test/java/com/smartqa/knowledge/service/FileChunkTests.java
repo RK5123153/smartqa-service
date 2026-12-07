@@ -16,6 +16,7 @@ import com.smartqa.knowledge.enums.AiCustomerServiceMdStatusEnum;
 import com.smartqa.knowledge.enums.FileListStatusEnum;
 import com.smartqa.knowledge.model.vo.customer.*;
 import com.smartqa.knowledge.support.FileChunkStore;
+import com.smartqa.knowledge.support.KnowledgeAuthTestSupport;
 import com.smartqa.knowledge.support.KnowledgeBaseTestSupport;
 import com.smartqa.knowledge.support.MarkdownFileStore;
 import com.smartqa.knowledge.support.StubRetrievalClient;
@@ -66,7 +67,19 @@ class FileChunkTests {
     @AfterAll
     static void tearDown() {
         // ⚠️ 用完把测试向量表删掉 —— 不在用户的库里留东西
-        
+
+    }
+
+    @BeforeEach
+    void signIn() {
+        // ⚠️ 上传 / 合并会从 AuthContext 取上传人(写 user_id 列)—— 没有身份会直接 401
+        KnowledgeAuthTestSupport.signIn();
+    }
+
+    @AfterEach
+    void signOutUser() {
+        // ⚠️ 身份是 ThreadLocal 的 —— 不签出会顺着线程池漏到别的用例上
+        KnowledgeAuthTestSupport.signOut();
     }
 
     @AfterEach

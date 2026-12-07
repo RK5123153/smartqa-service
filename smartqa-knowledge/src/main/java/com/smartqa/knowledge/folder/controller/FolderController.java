@@ -20,6 +20,9 @@ import org.springframework.web.bind.annotation.*;
  * <p>⚠️ <b>路径里没有「文件夹 ID」,只有路径字符串</b>(和 WeKnora 一致):
  * 前端拿到的每个节点都带一个规范 {@code path}(根目录是空串),
  * 后续的移动 / 重命名 / 列文件都拿这个 path 去调。
+ *
+ * <p>⚠️ <b>本模块全部端点都要登录</b>:由 {@code AuthRequiredInterceptor} 统一拦
+ * (没带 token → 401 / 20090 AUTH_REQUIRED)。
  */
 @RestController
 @RequestMapping("/v1/folders")

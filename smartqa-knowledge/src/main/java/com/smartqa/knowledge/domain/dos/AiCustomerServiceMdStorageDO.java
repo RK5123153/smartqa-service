@@ -106,7 +106,13 @@ public class AiCustomerServiceMdStorageDO {
     /** 实际使用的向量模型编码(向量化时回写) */
     private String embeddingModel;
 
-    /** 上传人(本项目还没接鉴权,一律留 null) */
+    /**
+     * 上传人 —— 上传时从 {@code AuthContext} 取(身份只认 JWT,网关已剥掉客户端的身份头)。
+     *
+     * <p>⚠️ <b>历史数据这一列全是 NULL</b>(实测 40 行):接线之前没有鉴权,没有「谁传的」。
+     * 所以<b>读操作不能按这一列过滤</b> —— 照着过滤等于把整个知识库对所有人隐藏。
+     * 归属口径是<b>知识库({@code kb_id})</b>,不是这一列。
+     */
     private Long userId;
 
     private Boolean deleted;

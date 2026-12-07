@@ -41,6 +41,9 @@ import org.springframework.web.server.ResponseStatusException;
  *
  * <p>用的是 MiniMax 的 {@code MiniMax-H3-Image}(OpenAI 兼容协议),直接用 Spring AI 的 {@link OpenAiImageModel},不引厂商 SDK。
  * ⚠️ 厂商给的是 OSS 签名链接,实测<b>只有 24 小时有效期</b> —— 这里生成后立刻下载落盘,对前端暴露 {@code /v1/images/xxx.jpg}。
+ *
+ * <p>⚠️ <b>本模块全部端点都要登录</b>:由 {@code AuthRequiredInterceptor} 统一拦
+ * (没带 token → 401 / 20090 AUTH_REQUIRED)。
  */
 @RestController
 @RequestMapping("/v1/images")

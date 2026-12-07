@@ -18,6 +18,10 @@ import org.springframework.web.multipart.MultipartFile;
  *
  * <p>路径规范见 {@code docs/API-UNIFICATION.md} §3.4。预览类的两个端点
  * ({@code GET /v1/files/{id}/pdf}、{@code GET /v1/files/{id}/preview})在 {@code PreviewController}。
+ *
+ * <p>⚠️ <b>本模块全部端点都要登录</b>:由 {@code AuthRequiredInterceptor} 统一拦
+ * (没带 token → 401 / 20090 AUTH_REQUIRED)。文件归属口径是<b>知识库({@code kbId})</b>,
+ * 不是 {@code user_id} 列 —— 那列历史数据全是 NULL,按它过滤等于把整个知识库藏起来。
  */
 @RestController
 @RequestMapping("/v1/files")

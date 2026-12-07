@@ -85,7 +85,12 @@ public class AiCustomerServiceFileStorageDO {
     /** 所属知识库 ID —— null 表示默认知识库 */
     private Long kbId;
 
-    /** 上传人(本项目还没接鉴权,一律留 null) */
+    /**
+     * 上传人 —— 上传时从 {@code AuthContext} 取(身份只认 JWT,网关已剥掉客户端的身份头)。
+     *
+     * <p>⚠️ <b>历史数据这一列全是 NULL</b>:接线之前没有鉴权,没有「谁传的」。
+     * 所以<b>读操作不能按这一列过滤</b> —— 归属口径是<b>知识库({@code kb_id})</b>。
+     */
     private Long userId;
 
     /** 合并后登记进知识库的文件 ID(还没合并时是 null)—— 见 {@code t_ai_customer_service_md_storage} */

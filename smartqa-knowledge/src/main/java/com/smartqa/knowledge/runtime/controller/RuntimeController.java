@@ -14,6 +14,9 @@ import org.springframework.web.bind.annotation.*;
  *
  * <p>⚠️ <b>这些接口是「只读 + 少量动作」的</b>:不新建 MQ 消费框架、不新建队列表,
  * 队列状态是从业务表实时聚合出来的。
+ *
+ * <p>⚠️ <b>本模块全部端点都要登录</b>:由 {@code AuthRequiredInterceptor} 统一拦
+ * (没带 token → 401 / 20090 AUTH_REQUIRED)。
  */
 @RestController
 @RequestMapping("/v1/queues")

@@ -24,6 +24,9 @@ import java.nio.charset.StandardCharsets;
  * <p>⚠️ <b>B-7 的返回结构就是前端已有的 {@code FileContentResponse}</b>
  * ({@code id} / {@code originalFileName} / {@code fileType} / {@code content}),
  * 一个字段都不多不少 —— 前端 {@code src/types/api.d.ts:414-421} 已经有这个类型。
+ *
+ * <p>⚠️ <b>本模块全部端点都要登录</b>:由 {@code AuthRequiredInterceptor} 统一拦
+ * (没带 token → 401 / 20090 AUTH_REQUIRED)。
  */
 @RestController
 @RequestMapping("/v1/files")
