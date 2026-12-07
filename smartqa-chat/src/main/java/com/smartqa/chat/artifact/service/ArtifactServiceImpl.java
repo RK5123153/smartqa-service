@@ -5,6 +5,7 @@ import com.smartqa.chat.artifact.support.ArtifactFileStore;
 import com.smartqa.chat.domain.dos.AiArtifactDO;
 import com.smartqa.chat.domain.mapper.AiArtifactMapper;
 import com.smartqa.chat.model.vo.artifact.*;
+import com.smartqa.common.auth.AuthContext;
 import com.smartqa.common.enums.ResponseCodeEnum;
 import com.smartqa.common.exception.BizException;
 import com.smartqa.common.utils.PageResponse;
@@ -21,6 +22,9 @@ import java.util.List;
 
 /**
  * 产物库服务实现(契约 B-1 … B-5)。
+ *
+ * <p>⚠️ <b>每个入口都要身份,并且只碰自己名下的产物</b>:归属过滤在 Mapper 的 SQL 里做,
+ * 归属对不上的行和「不存在」返回同一个码({@code ARTIFACT_NOT_FOUND}),不泄漏「它存在但不属于你」。
  *
  * <p>⚠️ <b>列表的 count 和 list 走的是同一套过滤条件</b>(都在 Mapper 里) ——
  * 少一个条件就会「共 30 条但翻到底只有 8 条」。
@@ -162,9 +166,10 @@ public class ArtifactServiceImpl implements ArtifactService {
 
         String keyword = blankToNull(req.getKeyword());
         String fileTypes = toFileTypesJson(req.getFileTypes());
+        Long owner = AuthContext.requireUserIdAsLong();
 
-        List<AiArtifactDO> rows = mapper.listArtifacts(keyword, fileTypes, size, offset);
-        long total = mapper.countArtifacts(keyword, fileTypes);
+        List<AiArtifactDO> rows = mapper.listArtifacts(keyword, fileTypes, owner, size, offset);
+        long total = mapper.countArtifacts(keyword, fileTypes, owner);
         List<ArtifactVO> data = rows.stream().map(ArtifactServiceImpl::toVO).toList();
         return PageResponse.of(data, total, current, size);
     }
@@ -175,18 +180,19 @@ public class ArtifactServiceImpl implements ArtifactService {
         if (req == null) {
             throw new BizException(ResponseCodeEnum.PARAM_NOT_VALID);
         }
+        Long owner = AuthContext.requireUserIdAsLong();
         Long id = req.getId();
         if (id != null) {
-            AiArtifactDO row = mapper.selectAliveById(id);
+            AiArtifactDO row = mapper.selectAliveById(id, owner);
             if (row == null) {
                 throw new BizException(ResponseCodeEnum.ARTIFACT_NOT_FOUND);
             }
-            int deleted = mapper.softDeleteById(id);
+            int deleted = mapper.softDeleteById(id, owner);
             if (deleted <= 0) {
                 // ⚠️ 查得到却删不掉(并发被别人先删了)—— 也当「不存在」,不暴露内部竞态
                 throw new BizException(ResponseCodeEnum.ARTIFACT_NOT_FOUND);
             }
-            log.info("[artifact] 墓碑删除产物 id={}, fileName={}", id, row.getFileName());
+            log.info("[artifact] 墓碑删除产物 id={}, fileName={}, rows={}", id, row.getFileName(), deleted);
             return ArtifactDeleteResultVO.builder()
                     .fileName(row.getFileName())
                     .deleted(deleted)
@@ -197,11 +203,11 @@ public class ArtifactServiceImpl implements ArtifactService {
         if (isBlank(req.getSessionId()) || isBlank(req.getMessageId()) || req.getIndex() == null) {
             throw new BizException(ResponseCodeEnum.PARAM_NOT_VALID);
         }
-        List<AiArtifactDO> rows = mapper.listBySource(req.getSessionId(), req.getMessageId(), req.getIndex());
+        List<AiArtifactDO> rows = mapper.listBySource(req.getSessionId(), req.getMessageId(), req.getIndex(), owner);
         if (rows.isEmpty()) {
             throw new BizException(ResponseCodeEnum.ARTIFACT_NOT_FOUND);
         }
-        int deleted = mapper.softDeleteBySource(req.getSessionId(), req.getMessageId(), req.getIndex());
+        int deleted = mapper.softDeleteBySource(req.getSessionId(), req.getMessageId(), req.getIndex(), owner);
         log.info("[artifact] 墓碑删除产物 source=({}/{}), rows={}", req.getSessionId(), req.getMessageId(),
                 deleted);
         return ArtifactDeleteResultVO.builder()
@@ -276,19 +282,13 @@ public class ArtifactServiceImpl implements ArtifactService {
         if (command == null || isBlank(command.fileName())) {
             throw new BizException(ResponseCodeEnum.PARAM_NOT_VALID);
         }
+        // ⚠️ 登记是写操作,必须有身份 —— 没有 owner 的产物谁也查不到,等于写进去就丢。
+        //    后台线程(自动化产出产物)要用 AuthContext.runWith 把身份带过来。
+        Long owner = AuthContext.requireUserIdAsLong();
         String extension = resolveExtension(command.fileType(), command.fileName());
-        Integer versionCount = 1;
 
-        // ⚠️ 「同源文件合并成 version_count」:先找有没有同源的旧行,有就只加版本数,不新开一行
-        AiArtifactDO existing = findExisting(command);
-        if (existing != null) {
-            versionCount = existing.getVersionCount() == null ? 1 : existing.getVersionCount();
-            mapper.bumpVersionCount(existing.getId());
-            AiArtifactDO merged = mapper.selectAliveById(existing.getId());
-            log.info("[artifact] 同源产物合并: id={}, versionCount={}", existing.getId(), versionCount + 1);
-            return merged;
-        }
-
+        // ⚠️ 每次产出都新开一行,不合并到旧行:合并的话新产出的字节没有自己的行,
+        //    下载拿到的永远是第一次那份。列表按「同源」分组只展示最新一行,version_count 由 SQL 算。
         AiArtifactDO row = AiArtifactDO.builder()
                 .sessionId(blankToNull(command.sessionId()))
                 .sessionTitle(blankToNull(command.sessionTitle()))
@@ -299,24 +299,12 @@ public class ArtifactServiceImpl implements ArtifactService {
                 .fileType(extension)
                 .fileSize(command.fileSize() == null ? 0L : command.fileSize())
                 .sourcePath(blankToNull(command.sourcePath()))
-                .versionCount(versionCount)
+                .versionCount(1)
+                .ownerUserId(owner)
                 .deleted(false)
                 .build();
         mapper.insert(row);
         return row;
-    }
-
-    /**
-     * 找「同源」的那一行 —— 有来源三元组就按三元组找,没有就按存储路径找。
-     */
-    private AiArtifactDO findExisting(ArtifactRegisterCommand command) {
-        if (!isBlank(command.sessionId()) && !isBlank(command.messageId()) && command.index() != null) {
-            return mapper.selectAliveBySource(command.sessionId(), command.messageId(), command.index());
-        }
-        if (!isBlank(command.sourcePath())) {
-            return mapper.selectAliveBySourcePath(command.sourcePath());
-        }
-        return null;
     }
 
     /**
@@ -326,8 +314,9 @@ public class ArtifactServiceImpl implements ArtifactService {
      * 也不区分「存在但你无权」—— 一个码打天下,不泄漏信息。
      */
     private AiArtifactDO requireArtifact(Long id, String sessionId, String messageId, Integer index) {
+        Long owner = AuthContext.requireUserIdAsLong();
         if (id != null) {
-            AiArtifactDO row = mapper.selectAliveById(id);
+            AiArtifactDO row = mapper.selectAliveById(id, owner);
             if (row == null) {
                 throw new BizException(ResponseCodeEnum.ARTIFACT_NOT_FOUND);
             }
@@ -336,7 +325,7 @@ public class ArtifactServiceImpl implements ArtifactService {
         if (isBlank(sessionId) || isBlank(messageId) || index == null) {
             throw new BizException(ResponseCodeEnum.PARAM_NOT_VALID);
         }
-        AiArtifactDO row = mapper.selectAliveBySource(sessionId, messageId, index);
+        AiArtifactDO row = mapper.selectAliveBySource(sessionId, messageId, index, owner);
         if (row == null) {
             throw new BizException(ResponseCodeEnum.ARTIFACT_NOT_FOUND);
         }

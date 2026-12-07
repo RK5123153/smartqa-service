@@ -452,7 +452,7 @@ public class AutomationRunService {
         notificationService.notify(NotificationService.KIND_APPROVAL,
                 "自动化等待人工放行",
                 "自动化「" + automation.getName() + "」的这次运行需要人工确认后才能继续。",
-                payload(automation, run));
+                payload(automation, run), automation.getOwnerUserId());
     }
 
     private void markSucceeded(AiAutomationDO automation, AiAutomationRunDO run, String answer) {
@@ -473,7 +473,7 @@ public class AutomationRunService {
             notificationService.notify(NotificationService.KIND_SUCCESS,
                     "自动化运行成功",
                     "自动化「" + automation.getName() + "」已跑完。",
-                    payload(automation, run));
+                    payload(automation, run), automation.getOwnerUserId());
         }
         startQueued(automation.getId());
     }
@@ -499,12 +499,12 @@ public class AutomationRunService {
         notificationService.notify(NotificationService.KIND_FAILED,
                 "自动化运行失败",
                 "自动化「" + automation.getName() + "」运行失败:" + error,
-                payload(automation, run));
+                payload(automation, run), automation.getOwnerUserId());
         if (autoPaused) {
             notificationService.notify(NotificationService.KIND_PAUSED,
                     "自动化已自动暂停",
                     "自动化「" + automation.getName() + "」连续失败 " + failures + " 次,已自动暂停。",
-                    payload(automation, run));
+                    payload(automation, run), automation.getOwnerUserId());
         }
         // ⚠️ 自动暂停后 startQueued 自己会拒绝起跑 —— 暂停了就不该再跑
         startQueued(automation.getId());

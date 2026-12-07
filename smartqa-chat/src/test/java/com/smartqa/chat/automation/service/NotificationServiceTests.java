@@ -3,13 +3,17 @@ package com.smartqa.chat.automation.service;
 import com.smartqa.chat.domain.mapper.AiNotificationMapper;
 import com.smartqa.chat.model.vo.automation.NotificationListVO;
 import com.smartqa.common.MybatisTestSupport;
+import com.smartqa.common.auth.AuthContext;
+import com.smartqa.common.auth.AuthPrincipal;
 import org.apache.ibatis.session.SqlSession;
 import org.apache.ibatis.session.SqlSessionFactory;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -38,8 +42,20 @@ class NotificationServiceTests {
         factory = MybatisTestSupport.sessionFactory(AiNotificationMapper.class);
     }
 
+    /**
+     * 测试用的登录身份 —— 接线后每个入口都要身份,没有就 401。
+     */
+    private static final Long OWNER = 4242L;
+
+    @BeforeEach
+    void login() {
+        AuthContext.set(new AuthPrincipal(String.valueOf(OWNER), "it-notify", "通知测试",
+                "it-jti", Instant.now(), Instant.now().plusSeconds(3600), false));
+    }
+
     @AfterEach
     void cleanUp() throws Exception {
+        AuthContext.clear();
         if (createdIds.isEmpty()) {
             return;
         }
@@ -60,9 +76,9 @@ class NotificationServiceTests {
     private Long insert(SqlSession session, NotificationService service, String kind, String title) {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("automationId", "it-notify-" + kind);
-        service.notify(kind, title, "content", payload);
+        service.notify(kind, title, "content", payload, OWNER);
         AiNotificationMapper mapper = session.getMapper(AiNotificationMapper.class);
-        return mapper.listPage(null, 1).get(0).getId();
+        return mapper.listPage(null, 1, OWNER).get(0).getId();
     }
 
     @Test

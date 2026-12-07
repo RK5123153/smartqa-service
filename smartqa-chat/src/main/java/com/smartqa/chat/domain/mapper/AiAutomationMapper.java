@@ -178,15 +178,19 @@ public interface AiAutomationMapper extends BaseMapper<AiAutomationDO> {
      * <p>⚠️ <b>过滤条件必须和 {@link #countList} 完全一致</b>:少一个就会出现
      * 「共 30 条」但翻到底只有 8 条。
      *
-     * @param enabled 按启用状态过滤(null = 不过滤)
-     * @param keyword 关键词(按任务名 / 指令内容模糊匹配;null = 不过滤)
-     * @param limit   本页条数
-     * @param offset  偏移量(long —— 页码无上限,(current-1)*size 在 int 里会溢出)
+     * <p>⚠️ <b>必须带 {@code ownerUserId}</b>:不带就是「任何人可枚举全部自动化任务」。
+     *
+     * @param enabled     按启用状态过滤(null = 不过滤)
+     * @param keyword     关键词(按任务名 / 指令内容模糊匹配;null = 不过滤)
+     * @param ownerUserId 当前登录用户;只返回归属他的自动化
+     * @param limit       本页条数
+     * @param offset      偏移量(long —— 页码无上限,(current-1)*size 在 int 里会溢出)
      * @return 本页数据
      */
     @Select("""
             SELECT * FROM t_ai_automation
              WHERE deleted = false
+               AND owner_user_id = #{ownerUserId}
                AND (CAST(#{enabled} AS boolean) IS NULL OR enabled = CAST(#{enabled} AS boolean))
                AND (CAST(#{keyword} AS text) IS NULL
                     OR strpos(lower(name), lower(CAST(#{keyword} AS text))) > 0
@@ -195,25 +199,29 @@ public interface AiAutomationMapper extends BaseMapper<AiAutomationDO> {
              LIMIT #{limit} OFFSET #{offset}
             """)
     List<AiAutomationDO> listPage(@Param("enabled") Boolean enabled, @Param("keyword") String keyword,
+                                  @Param("ownerUserId") Long ownerUserId,
                                   @Param("limit") int limit, @Param("offset") long offset);
 
     /**
      * 列表页总数 —— 过滤条件必须和 {@link #listPage} 一致。
      *
-     * @param enabled 按启用状态过滤(null = 不过滤)
-     * @param keyword 关键词(null = 不过滤)
+     * @param enabled     按启用状态过滤(null = 不过滤)
+     * @param keyword     关键词(null = 不过滤)
+     * @param ownerUserId 当前登录用户
      * @return 总条数
      */
     @Select("""
             SELECT COUNT(*)
               FROM t_ai_automation
              WHERE deleted = false
+               AND owner_user_id = #{ownerUserId}
                AND (CAST(#{enabled} AS boolean) IS NULL OR enabled = CAST(#{enabled} AS boolean))
                AND (CAST(#{keyword} AS text) IS NULL
                     OR strpos(lower(name), lower(CAST(#{keyword} AS text))) > 0
                     OR strpos(lower(COALESCE(instruction, '')), lower(CAST(#{keyword} AS text))) > 0)
             """)
-    long countList(@Param("enabled") Boolean enabled, @Param("keyword") String keyword);
+    long countList(@Param("enabled") Boolean enabled, @Param("keyword") String keyword,
+                   @Param("ownerUserId") Long ownerUserId);
 
     /**
      * 到点的任务 —— 调度器轮询用。

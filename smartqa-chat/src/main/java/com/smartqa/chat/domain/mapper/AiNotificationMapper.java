@@ -39,42 +39,51 @@ public interface AiNotificationMapper extends BaseMapper<AiNotificationDO> {
     /**
      * 通知列表(游标分页)—— 游标 = 上一页最后一行的 id。
      *
-     * @param cursor 游标(null = 从最新的一条开始)
-     * @param limit  本页条数
+     * <p>⚠️ <b>必须带 {@code ownerUserId}</b>:不带就是「任何人可读别人的站内信」。
+     *
+     * @param cursor      游标(null = 从最新的一条开始)
+     * @param limit       本页条数
+     * @param ownerUserId 当前登录用户
      * @return 通知列表(新的在前)
      */
     @Select("""
             SELECT * FROM t_ai_notification
              WHERE deleted = false
+               AND owner_user_id = #{ownerUserId}
                AND (CAST(#{cursor} AS bigint) IS NULL OR id < CAST(#{cursor} AS bigint))
              ORDER BY id DESC
              LIMIT #{limit}
             """)
-    List<AiNotificationDO> listPage(@Param("cursor") Long cursor, @Param("limit") int limit);
+    List<AiNotificationDO> listPage(@Param("cursor") Long cursor, @Param("limit") int limit,
+                                    @Param("ownerUserId") Long ownerUserId);
 
     /**
      * 未读通知数。
      *
+     * @param ownerUserId 当前登录用户
      * @return 条数
      */
     @Select("""
             SELECT COUNT(*)
               FROM t_ai_notification
              WHERE deleted = false AND read = false
+               AND owner_user_id = #{ownerUserId}
             """)
-    long countUnread();
+    long countUnread(@Param("ownerUserId") Long ownerUserId);
 
     /**
      * 已读通知数。
      *
+     * @param ownerUserId 当前登录用户
      * @return 条数
      */
     @Select("""
             SELECT COUNT(*)
               FROM t_ai_notification
              WHERE deleted = false AND read = true
+               AND owner_user_id = #{ownerUserId}
             """)
-    long countRead();
+    long countRead(@Param("ownerUserId") Long ownerUserId);
 
     /**
      * 待处理列表 —— 「还没人处理的活」(目前只有「等人工放行」这一种)。
@@ -82,7 +91,8 @@ public interface AiNotificationMapper extends BaseMapper<AiNotificationDO> {
      * <p>⚠️ <b>跟「通知历史」分开</b>:标记已读只影响历史,不会把待处理项清掉 ——
      * 一个还没人放行的自动化,不该因为有人把通知标成已读就「没人管」了。
      *
-     * @param limit 最多取多少条
+     * @param limit       最多取多少条
+     * @param ownerUserId 当前登录用户
      * @return 待处理通知(新的在前)
      */
     @Select("""
@@ -90,10 +100,11 @@ public interface AiNotificationMapper extends BaseMapper<AiNotificationDO> {
              WHERE deleted = false
                AND read = false
                AND kind = 'automation_approval'
+               AND owner_user_id = #{ownerUserId}
              ORDER BY id DESC
              LIMIT #{limit}
             """)
-    List<AiNotificationDO> listPending(@Param("limit") int limit);
+    List<AiNotificationDO> listPending(@Param("limit") int limit, @Param("ownerUserId") Long ownerUserId);
 
     /**
      * 全部标为已读。
@@ -102,6 +113,7 @@ public interface AiNotificationMapper extends BaseMapper<AiNotificationDO> {
      * 「标记已读」清的是<b>通知历史</b>,不是<b>还没人处理的活</b> ——
      * 一个还没人放行的自动化,不该因为有人把通知标成已读就「没人管」了。
      *
+     * @param ownerUserId 当前登录用户
      * @return 影响行数
      */
     @Update("""
@@ -111,8 +123,9 @@ public interface AiNotificationMapper extends BaseMapper<AiNotificationDO> {
             WHERE deleted = false
               AND read = false
               AND kind <> 'automation_approval'
+              AND owner_user_id = #{ownerUserId}
             """)
-    int markAllRead();
+    int markAllRead(@Param("ownerUserId") Long ownerUserId);
 
     /**
      * 取一条通知(不算软删的行)。
@@ -129,10 +142,14 @@ public interface AiNotificationMapper extends BaseMapper<AiNotificationDO> {
     /**
      * 墓碑软删一批通知 —— {@code POST /v1/notifications/delete} 用。
      *
+     * <p>⚠️ <b>必须带 {@code ownerUserId}</b>:不带就是「任何人传别人的通知 id 就能删掉别人的站内信」。
+     * 归属对不上的行不会被删 —— 调用方拿到的影响行数小于请求条数即说明有行不属于本人。
+     *
      * <p>⚠️ <b>空列表必须由调用方挡住</b>:MyBatis 的 {@code foreach} 在空集合上会拼出
      * {@code IN ()} 这种非法 SQL,直接报语法错而不是「删了 0 条」。
      *
-     * @param ids 要删的通知 ID(非空)
+     * @param ids         要删的通知 ID(非空)
+     * @param ownerUserId 当前登录用户
      * @return 影响行数
      */
     @Update("""
@@ -141,9 +158,10 @@ public interface AiNotificationMapper extends BaseMapper<AiNotificationDO> {
                 deleted = true,
                 update_time = CURRENT_TIMESTAMP
             WHERE deleted = false
+              AND owner_user_id = #{ownerUserId}
               AND id IN
               <foreach item="id" collection="ids" open="(" separator="," close=")">#{id}</foreach>
             </script>
             """)
-    int softDeleteByIds(@Param("ids") List<Long> ids);
+    int softDeleteByIds(@Param("ids") List<Long> ids, @Param("ownerUserId") Long ownerUserId);
 }

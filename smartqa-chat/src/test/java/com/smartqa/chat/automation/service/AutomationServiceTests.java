@@ -8,6 +8,8 @@ import com.smartqa.chat.domain.mapper.AiAutomationRunMapper;
 import com.smartqa.chat.domain.mapper.AiNotificationMapper;
 import com.smartqa.chat.model.vo.automation.*;
 import com.smartqa.common.MybatisTestSupport;
+import com.smartqa.common.auth.AuthContext;
+import com.smartqa.common.auth.AuthPrincipal;
 import com.smartqa.common.enums.ResponseCodeEnum;
 import com.smartqa.common.exception.BizException;
 import com.smartqa.common.utils.PageResponse;
@@ -15,6 +17,7 @@ import org.apache.ibatis.session.SqlSession;
 import org.apache.ibatis.session.SqlSessionFactory;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -61,8 +64,20 @@ class AutomationServiceTests {
                 AiNotificationMapper.class);
     }
 
+    /**
+     * 测试用的登录身份 —— 接线后每个入口都要身份,没有就 401。
+     */
+    private static final Long OWNER = 4242L;
+
+    @BeforeEach
+    void login() {
+        AuthContext.set(new AuthPrincipal(String.valueOf(OWNER), "it-auto", "自动化测试",
+                "it-jti", Instant.now(), Instant.now().plusSeconds(3600), false));
+    }
+
     @AfterEach
     void cleanUp() throws Exception {
+        AuthContext.clear();
         if (runService != null) {
             runService.shutdown();
             runService = null;

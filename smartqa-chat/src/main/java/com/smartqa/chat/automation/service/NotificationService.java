@@ -5,6 +5,7 @@ import com.smartqa.chat.domain.mapper.AiNotificationMapper;
 import com.smartqa.chat.model.vo.automation.NotificationListVO;
 import com.smartqa.chat.model.vo.automation.NotificationVO;
 import com.smartqa.chat.model.vo.automation.PendingNotificationVO;
+import com.smartqa.common.auth.AuthContext;
 import com.smartqa.common.enums.ResponseCodeEnum;
 import com.smartqa.common.exception.BizException;
 import com.smartqa.common.utils.JsonUtil;
@@ -67,12 +68,15 @@ public class NotificationService {
     /**
      * 写一条通知。
      *
-     * @param kind    种类(见 KIND_*)
-     * @param title   标题
-     * @param content 正文
-     * @param payload 附加数据(可空)
+     * @param kind        种类(见 KIND_*)
+     * @param title       标题
+     * @param content     正文
+     * @param payload     附加数据(可空)
+     * @param ownerUserId 通知归属谁 —— 取触发它的自动化的 owner,而不是「当前请求的人」:
+     *                    通知是后台线程写的,那里没有 AuthContext
      */
-    public void notify(String kind, String title, String content, Map<String, Object> payload) {
+    public void notify(String kind, String title, String content, Map<String, Object> payload,
+                       Long ownerUserId) {
         try {
             AiNotificationDO row = AiNotificationDO.builder()
                     .kind(kind)
@@ -80,6 +84,7 @@ public class NotificationService {
                     .content(content)
                     .payload(payload == null || payload.isEmpty() ? null : JsonUtil.toJsonString(payload))
                     .read(false)
+                    .ownerUserId(ownerUserId)
                     .deleted(false)
                     .build();
             notificationMapper.insertRow(row);
@@ -98,8 +103,9 @@ public class NotificationService {
      * @return 列表 + 未读数 / 待处理列表 / 已读数 / 下一页游标
      */
     public NotificationListVO list(Long cursor, Integer limit) {
+        Long owner = AuthContext.requireUserIdAsLong();
         int size = (limit == null || limit < 1) ? DEFAULT_LIMIT : Math.min(limit, MAX_LIMIT);
-        List<AiNotificationDO> rows = notificationMapper.listPage(cursor, size + 1);
+        List<AiNotificationDO> rows = notificationMapper.listPage(cursor, size + 1, owner);
         boolean hasMore = rows.size() > size;
         List<AiNotificationDO> page = hasMore ? rows.subList(0, size) : rows;
         String nextCursor = null;
@@ -110,9 +116,9 @@ public class NotificationService {
                 .items(NotificationVO.from(page))
                 // ⚠️ pending 是**数组**(契约 §6.3 C-15 + WeKnora 的 PendingNotification[]),
                 //    不是条数 —— 「待处理」是还没人管的活,前端要单独渲染一块
-                .pending(PendingNotificationVO.from(notificationMapper.listPending(MAX_PENDING)))
-                .unread(notificationMapper.countUnread())
-                .readCount(notificationMapper.countRead())
+                .pending(PendingNotificationVO.from(notificationMapper.listPending(MAX_PENDING, owner)))
+                .unread(notificationMapper.countUnread(owner))
+                .readCount(notificationMapper.countRead(owner))
                 .nextCursor(nextCursor)
                 .build();
     }
@@ -123,7 +129,7 @@ public class NotificationService {
      * @return 影响行数
      */
     public int markAllRead() {
-        return notificationMapper.markAllRead();
+        return notificationMapper.markAllRead(AuthContext.requireUserIdAsLong());
     }
 
     /**
@@ -137,6 +143,6 @@ public class NotificationService {
         if (ids == null || ids.isEmpty()) {
             throw new BizException(ResponseCodeEnum.PARAM_NOT_VALID.getErrorCode(), "ids 不能为空");
         }
-        return notificationMapper.softDeleteByIds(ids);
+        return notificationMapper.softDeleteByIds(ids, AuthContext.requireUserIdAsLong());
     }
 }

@@ -7,6 +7,7 @@ import com.smartqa.chat.domain.mapper.AiAutomationGrantMapper;
 import com.smartqa.chat.domain.mapper.AiAutomationMapper;
 import com.smartqa.chat.domain.mapper.AiAutomationRunMapper;
 import com.smartqa.chat.model.vo.automation.*;
+import com.smartqa.common.auth.AuthContext;
 import com.smartqa.common.enums.ResponseCodeEnum;
 import com.smartqa.common.exception.BizException;
 import com.smartqa.common.utils.PageResponse;
@@ -165,8 +166,9 @@ public class AutomationServiceImpl implements AutomationService {
         Boolean enabled = req.getEnabled();
         String keyword = blankToNull(req.getKeyword());
 
-        List<AiAutomationDO> rows = automationMapper.listPage(enabled, keyword, size, offset);
-        long total = automationMapper.countList(enabled, keyword);
+        Long owner = AuthContext.requireUserIdAsLong();
+        List<AiAutomationDO> rows = automationMapper.listPage(enabled, keyword, owner, size, offset);
+        long total = automationMapper.countList(enabled, keyword, owner);
         return PageResponse.of(AutomationVO.from(rows), total, current, size);
     }
 
@@ -220,6 +222,7 @@ public class AutomationServiceImpl implements AutomationService {
                 .nextRunAt(triggerService.nextRunAt(req.getTrigger(), now))
                 .lastRunStatus("")
                 .consecutiveFailures(0)
+                .ownerUserId(AuthContext.requireUserIdAsLong())
                 .deleted(false)
                 .build();
         automationMapper.insertRow(row);
@@ -350,6 +353,7 @@ public class AutomationServiceImpl implements AutomationService {
         if (run == null) {
             throw notFound("运行记录不存在", ResponseCodeEnum.AUTOMATION_RUN_NOT_FOUND);
         }
+        require(run.getAutomationId());
         return AutomationRunVO.from(runService.cancel(run));
     }
 
@@ -399,6 +403,8 @@ public class AutomationServiceImpl implements AutomationService {
         if (grant == null) {
             throw notFound("授权记录不存在", ResponseCodeEnum.AUTOMATION_GRANT_NOT_FOUND);
         }
+        // ⚠️ 授权记录本身没有 owner,归属跟着它所属的自动化走
+        require(grant.getAutomationId());
         grantMapper.softDelete(grant.getId());
         return true;
     }
@@ -415,6 +421,9 @@ public class AutomationServiceImpl implements AutomationService {
         if (row == null) {
             throw notFound("自动化任务不存在", ResponseCodeEnum.AUTOMATION_NOT_FOUND);
         }
+        // ⚠️ 先查资源再比 owner(顺序反了有 TOCTOU)。
+        //    owner 为 NULL 的历史行在这里一律 403 —— 它不属于任何人,谁也不能改。
+        AuthContext.requireOwner(row.getOwnerUserId() == null ? null : String.valueOf(row.getOwnerUserId()));
         return row;
     }
 }

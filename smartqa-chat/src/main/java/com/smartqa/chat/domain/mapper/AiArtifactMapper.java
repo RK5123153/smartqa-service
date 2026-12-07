@@ -11,57 +11,73 @@ import java.util.List;
 /**
  * 产物 Mapper —— 对应表 {@code t_ai_artifact}(库 pg_chat)。
  *
- * <p>继承 {@link BaseMapper} 拿通用的 insert / selectById / updateById,
- * 下面那些是这张表特有的查询(列表、按来源三元组定位、墓碑删除、版本数自增)。
+ * <p>⚠️ <b>没有 XML mapper</b>:SQL 写在 Java 文本块 + {@code @Select}/{@code @Update} 里。
  *
- * <p>⚠️ <b>没有 XML mapper</b>:SQL 写在 Java 文本块(''' ''')+ {@code @Select}/{@code @Update} 里。
+ * <p>⚠️ <b>每个查询都必须带 {@code owner_user_id} 过滤</b>:不带就是「任何人可枚举 / 下载 / 删除
+ * 全部产物」。归属对不上的行一律查不到(和「不存在」同一个码),不泄漏「它存在但不属于你」。
  *
- * <p>⚠️ <b>列表过滤的两个可空参数都必须 CAST</b>:
- * MyBatis 给 null 参数发的是「类型未定」,PostgreSQL 靠 CAST 推类型 ——
- * 没有 CAST 的话 PG 报 {@code could not determine data type of parameter}。
+ * <p>⚠️ <b>「同源」分组的判定在下面 5 处 SQL 里各写了一遍</b>(注解里既不能 {@code <include>},
+ * 也塞不进文本块常量)。它是:<b>有来源三元组就按三元组,否则按存储路径,都没有就按自身 id</b>。
+ * <b>改它必须 5 处一起改</b>,否则列表会把同一份文件的多个版本当成不同产物列出来。
  *
- * <p>⚠️ <b>扩展名过滤用 JSON 参数,不用 {@code <foreach>}</b>:
- * 注解里的 {@code <script>} + {@code <foreach>} 是出了名的坑(MyBatis 只有在字符串
- * 正好以 {@code <script>} 开头时才走 XML 解析),本项目的既有约定是
- * 「普通占位符 + {@code jsonb_array_elements}」。
+ * <p>⚠️ <b>列表的两个可空参数都必须 CAST</b>:MyBatis 给 null 参数发的是「类型未定」,
+ * PostgreSQL 靠 CAST 推类型 —— 没有 CAST 的话 PG 报 {@code could not determine data type of parameter}。
  *
- * <p>⚠️ <b>这里必须用 {@code jsonb_array_elements_text},不能用 {@code jsonb_array_elements}</b>:
- * 后者返回的是 jsonb,再 {@code ::text} 转出来的是 <b>带引号的 JSON 文本</b>
- * ({@code "pdf"},不是 {@code pdf})—— 拿去和 {@code file_type} 比,永远比不中,
- * 表现是「按扩展名过滤 → 一条都查不出来」。{@code jsonb_array_elements_text}
- * 直接返回不带引号的文本。
- *
- * <p>⚠️ <b>count 查询的过滤条件必须和列表查询一字不差</b>:
- * 少一个 → 前端分页条上写「共 30 条」,翻到底只有 8 条。
+ * <p>⚠️ <b>扩展名过滤用 {@code jsonb_array_elements_text},不能用 {@code jsonb_array_elements}</b>:
+ * 后者返回 jsonb,再 {@code ::text} 转出来的是<b>带引号的 JSON 文本</b>({@code "pdf"},不是 {@code pdf})——
+ * 拿去和 {@code file_type} 比永远比不中,表现是「按扩展名过滤 → 一条都查不出来」。
  */
 public interface AiArtifactMapper extends BaseMapper<AiArtifactDO> {
 
     /**
-     * 列产物 —— 列表接口(B-1)用。
+     * 列产物 —— 列表接口(B-1)用。<b>每个「同源」分组只返回最新那一行</b>。
      *
-     * <p>排序固定 {@code create_time DESC, id DESC}:同一秒插入的靠 id 稳住顺序,
-     * 翻页时不会出现「同一条记录在第 1 页和第 2 页各出现一次」。
+     * <p>⚠️ <b>{@code version_count} 是算出来的</b>(该分组的行数),不是读库里那一列 ——
+     * 库里那一列在「每次产出新开一行」之后恒为 1,留着只是为了兼容老数据。
      *
      * @param keyword       文件名子串(大小写不敏感);null = 不过滤
      * @param fileTypesJson 扩展名白名单的 JSON 数组文本(比如 {@code ["pdf","docx"]});null = 不过滤
+     * @param ownerUserId   当前登录用户;只返回归属他的产物
      * @param limit         一页多少条
      * @param offset        跳过多少条
      */
     @Select("""
-            SELECT * FROM t_ai_artifact
-             WHERE deleted = false
-               AND (CAST(#{keyword} AS text) IS NULL
-                    OR strpos(lower(file_name), lower(#{keyword})) > 0)
-               AND (CAST(#{fileTypes} AS text) IS NULL
-                    OR file_type IN (
-                        SELECT lower(x)
-                          FROM jsonb_array_elements_text(CAST(#{fileTypes} AS jsonb)) AS x
-                    ))
+            SELECT * FROM (
+                SELECT a.id, a.session_id, a.session_title, a.message_id, a.artifact_idx, a.handle,
+                       a.file_name, a.file_type, a.file_size, a.source_path,
+                       COUNT(*) OVER (PARTITION BY
+                           CASE
+                             WHEN a.session_id IS NOT NULL AND a.message_id IS NOT NULL AND a.artifact_idx IS NOT NULL
+                               THEN a.session_id || '|' || a.message_id || '|' || a.artifact_idx::text
+                             ELSE COALESCE(a.source_path, a.id::text)
+                           END) AS version_count,
+                       a.owner_user_id, a.expires_at, a.deleted, a.deleted_time,
+                       a.create_time, a.update_time,
+                       ROW_NUMBER() OVER (PARTITION BY
+                           CASE
+                             WHEN a.session_id IS NOT NULL AND a.message_id IS NOT NULL AND a.artifact_idx IS NOT NULL
+                               THEN a.session_id || '|' || a.message_id || '|' || a.artifact_idx::text
+                             ELSE COALESCE(a.source_path, a.id::text)
+                           END
+                           ORDER BY a.create_time DESC, a.id DESC) AS version_rank
+                  FROM t_ai_artifact a
+                 WHERE a.deleted = false
+                   AND a.owner_user_id = #{ownerUserId}
+                   AND (CAST(#{keyword} AS text) IS NULL
+                        OR strpos(lower(a.file_name), lower(#{keyword})) > 0)
+                   AND (CAST(#{fileTypes} AS text) IS NULL
+                        OR a.file_type IN (
+                            SELECT lower(x)
+                              FROM jsonb_array_elements_text(CAST(#{fileTypes} AS jsonb)) AS x
+                        ))
+            ) ranked
+             WHERE version_rank = 1
              ORDER BY create_time DESC, id DESC
              LIMIT #{limit} OFFSET #{offset}
             """)
     List<AiArtifactDO> listArtifacts(@Param("keyword") String keyword,
                                      @Param("fileTypes") String fileTypesJson,
+                                     @Param("ownerUserId") Long ownerUserId,
                                      @Param("limit") int limit,
                                      @Param("offset") long offset);
 
@@ -69,23 +85,32 @@ public interface AiArtifactMapper extends BaseMapper<AiArtifactDO> {
      * 数一共有多少条 —— 列表分页要拿总数。
      *
      * <p>⚠️ <b>过滤条件必须和 {@link #listArtifacts} 一字不差</b>,否则总数和翻页内容对不上。
-     *
-     * @param keyword       文件名子串;null = 不过滤
-     * @param fileTypesJson 扩展名白名单的 JSON 数组文本;null = 不过滤
      */
     @Select("""
-            SELECT count(*) FROM t_ai_artifact
-             WHERE deleted = false
-               AND (CAST(#{keyword} AS text) IS NULL
-                    OR strpos(lower(file_name), lower(#{keyword})) > 0)
-               AND (CAST(#{fileTypes} AS text) IS NULL
-                    OR file_type IN (
-                        SELECT lower(x)
-                          FROM jsonb_array_elements_text(CAST(#{fileTypes} AS jsonb)) AS x
-                    ))
+            SELECT count(*) FROM (
+                SELECT ROW_NUMBER() OVER (PARTITION BY
+                           CASE
+                             WHEN a.session_id IS NOT NULL AND a.message_id IS NOT NULL AND a.artifact_idx IS NOT NULL
+                               THEN a.session_id || '|' || a.message_id || '|' || a.artifact_idx::text
+                             ELSE COALESCE(a.source_path, a.id::text)
+                           END
+                           ORDER BY a.create_time DESC, a.id DESC) AS version_rank
+                  FROM t_ai_artifact a
+                 WHERE a.deleted = false
+                   AND a.owner_user_id = #{ownerUserId}
+                   AND (CAST(#{keyword} AS text) IS NULL
+                        OR strpos(lower(a.file_name), lower(#{keyword})) > 0)
+                   AND (CAST(#{fileTypes} AS text) IS NULL
+                        OR a.file_type IN (
+                            SELECT lower(x)
+                              FROM jsonb_array_elements_text(CAST(#{fileTypes} AS jsonb)) AS x
+                        ))
+            ) ranked
+             WHERE version_rank = 1
             """)
     long countArtifacts(@Param("keyword") String keyword,
-                        @Param("fileTypes") String fileTypesJson);
+                        @Param("fileTypes") String fileTypesJson,
+                        @Param("ownerUserId") Long ownerUserId);
 
     /**
      * 按产物独立 id 取一条<b>未删除</b>的记录。
@@ -95,12 +120,14 @@ public interface AiArtifactMapper extends BaseMapper<AiArtifactDO> {
      */
     @Select("""
             SELECT * FROM t_ai_artifact
-             WHERE id = #{id} AND deleted = false
+             WHERE id = #{id}
+               AND deleted = false
+               AND owner_user_id = #{ownerUserId}
             """)
-    AiArtifactDO selectAliveById(@Param("id") long id);
+    AiArtifactDO selectAliveById(@Param("id") long id, @Param("ownerUserId") Long ownerUserId);
 
     /**
-     * 按来源三元组取一条<b>未删除</b>的记录 —— 兼容旧的寻址方式(会话 + 消息 + 序号)。
+     * 按来源三元组取<b>最新</b>的一条未删除记录 —— 兼容旧的寻址方式(会话 + 消息 + 序号)。
      */
     @Select("""
             SELECT * FROM t_ai_artifact
@@ -108,18 +135,20 @@ public interface AiArtifactMapper extends BaseMapper<AiArtifactDO> {
                AND message_id = #{messageId}
                AND artifact_idx = #{artifactIdx}
                AND deleted = false
-             ORDER BY id DESC
+               AND owner_user_id = #{ownerUserId}
+             ORDER BY create_time DESC, id DESC
              LIMIT 1
             """)
     AiArtifactDO selectAliveBySource(@Param("sessionId") String sessionId,
                                      @Param("messageId") String messageId,
-                                     @Param("artifactIdx") int artifactIdx);
+                                     @Param("artifactIdx") int artifactIdx,
+                                     @Param("ownerUserId") Long ownerUserId);
 
     /**
      * 按来源三元组列出<b>未删除</b>的记录 —— 删除时用(要拿到文件名回给前端)。
      *
-     * <p>⚠️ <b>用列表而不是取一条</b>:历史上同一份文件可能被拆成多行,
-     * 按三元组删一次要全删掉,回给前端的文件名取第一行的。
+     * <p>⚠️ <b>用列表而不是取一条</b>:同一份源文件的多次产出是<b>多行</b>,按三元组删一次要全删掉;
+     * 回给前端的文件名取<b>最新</b>那一行的(所以这里 ORDER BY DESC)。
      */
     @Select("""
             SELECT * FROM t_ai_artifact
@@ -127,77 +156,80 @@ public interface AiArtifactMapper extends BaseMapper<AiArtifactDO> {
                AND message_id = #{messageId}
                AND artifact_idx = #{artifactIdx}
                AND deleted = false
-             ORDER BY id ASC
+               AND owner_user_id = #{ownerUserId}
+             ORDER BY create_time DESC, id DESC
             """)
     List<AiArtifactDO> listBySource(@Param("sessionId") String sessionId,
                                     @Param("messageId") String messageId,
-                                    @Param("artifactIdx") int artifactIdx);
+                                    @Param("artifactIdx") int artifactIdx,
+                                    @Param("ownerUserId") Long ownerUserId);
 
     /**
-     * 按存储路径取一条<b>未删除</b>的记录 —— 「同源文件合并版本数」的依据:
-     * 同一份文件被再次产出时,合并到同一行上(版本数 +1),而不是新开一行。
+     * 按存储路径取<b>最新</b>的一条未删除记录。
      */
     @Select("""
             SELECT * FROM t_ai_artifact
-             WHERE source_path = #{sourcePath} AND deleted = false
-             ORDER BY id DESC
+             WHERE source_path = #{sourcePath}
+               AND deleted = false
+               AND owner_user_id = #{ownerUserId}
+             ORDER BY create_time DESC, id DESC
              LIMIT 1
             """)
-    AiArtifactDO selectAliveBySourcePath(@Param("sourcePath") String sourcePath);
+    AiArtifactDO selectAliveBySourcePath(@Param("sourcePath") String sourcePath,
+                                         @Param("ownerUserId") Long ownerUserId);
 
     /**
-     * 墓碑删除(按独立 id)—— <b>不物理删行</b>。
+     * 墓碑删除(按独立 id)—— <b>删的是这个 id 所属「同源」分组的全部版本</b>。
      *
      * <p>⚠️ <b>为什么是墓碑而不是物理删</b>:WeKnora 也是这么做的(行保留、{@code deleted_at} 置位,
      * 字节由 GC 回收、路径故意保留以便 GC 重试)。物理删了行就再也查不出「这个文件曾经存在过」,
      * 也就没法统计、没法追责。
      *
-     * @return 影响行数(1 = 删掉了;0 = 本来就不存在 / 已经删过)
+     * <p>⚠️ <b>按 id 删也要删整组</b>:契约 B-2 写的是「删的是这份源文件的全部版本」,
+     * 而一份源文件现在是多行。只删一行的话,用户删完还能在列表里看到旧版本。
+     *
+     * @return 影响行数(0 = 本来就不存在 / 已经删过 / 不属于你)
      */
     @Update("""
-            UPDATE t_ai_artifact
-               SET deleted = true,
-                   deleted_time = now(),
-                   update_time = now()
-             WHERE id = #{id} AND deleted = false
+            UPDATE t_ai_artifact a SET
+                deleted = true,
+                deleted_time = now(),
+                update_time = now()
+             WHERE a.deleted = false
+               AND a.owner_user_id = #{ownerUserId}
+               AND (CASE
+                      WHEN a.session_id IS NOT NULL AND a.message_id IS NOT NULL AND a.artifact_idx IS NOT NULL
+                        THEN a.session_id || '|' || a.message_id || '|' || a.artifact_idx::text
+                      ELSE COALESCE(a.source_path, a.id::text)
+                    END) = (
+                   SELECT CASE
+                            WHEN a.session_id IS NOT NULL AND a.message_id IS NOT NULL AND a.artifact_idx IS NOT NULL
+                              THEN a.session_id || '|' || a.message_id || '|' || a.artifact_idx::text
+                            ELSE COALESCE(a.source_path, a.id::text)
+                          END
+                     FROM t_ai_artifact a
+                    WHERE a.id = #{id} AND a.deleted = false)
             """)
-    int softDeleteById(@Param("id") long id);
+    int softDeleteById(@Param("id") long id, @Param("ownerUserId") Long ownerUserId);
 
     /**
-     * 墓碑删除(按来源三元组)—— 兼容旧的寻址方式。
+     * 墓碑删除(按来源三元组)—— 兼容旧的寻址方式,删掉该三元组的全部版本。
      *
-     * <p>⚠️ <b>删的是「同一个源文件」的全部历史版本</b>:一行就是一份源文件,
-     * 它的 N 次产出记在 {@code version_count} 里 —— 删掉这一行,那些版本一起没了
-     * (和 WeKnora 的语义一致)。
+     * @return 影响行数
      */
     @Update("""
-            UPDATE t_ai_artifact
-               SET deleted = true,
-                   deleted_time = now(),
-                   update_time = now()
+            UPDATE t_ai_artifact SET
+                deleted = true,
+                deleted_time = now(),
+                update_time = now()
              WHERE session_id = #{sessionId}
                AND message_id = #{messageId}
                AND artifact_idx = #{artifactIdx}
                AND deleted = false
+               AND owner_user_id = #{ownerUserId}
             """)
     int softDeleteBySource(@Param("sessionId") String sessionId,
                            @Param("messageId") String messageId,
-                           @Param("artifactIdx") int artifactIdx);
-
-    /**
-     * 版本数 +1 —— 同一份源文件又被产出一次时调用。
-     *
-     * <p>⚠️ <b>「先查再插」是不行的</b>:两个请求同时产出同一份文件,都会查到「没有这一行」,
-     * 然后各插一行 —— 库里就有两份一模一样的产物。这里用 UPDATE 原子地加版本数,
-     * 查不到行的那条路才走插入。
-     *
-     * @return 影响行数(0 = 没有这一行,调用方应该走插入)
-     */
-    @Update("""
-            UPDATE t_ai_artifact
-               SET version_count = version_count + 1,
-                   update_time = now()
-             WHERE id = #{id} AND deleted = false
-            """)
-    int bumpVersionCount(@Param("id") long id);
+                           @Param("artifactIdx") int artifactIdx,
+                           @Param("ownerUserId") Long ownerUserId);
 }

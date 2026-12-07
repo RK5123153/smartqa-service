@@ -5,6 +5,8 @@ import com.smartqa.chat.domain.dos.AiArtifactDO;
 import com.smartqa.chat.domain.mapper.AiArtifactMapper;
 import com.smartqa.chat.model.vo.artifact.*;
 import com.smartqa.common.MybatisTestSupport;
+import com.smartqa.common.auth.AuthContext;
+import com.smartqa.common.auth.AuthPrincipal;
 import com.smartqa.common.enums.ResponseCodeEnum;
 import com.smartqa.common.exception.BizException;
 import com.smartqa.common.utils.PageResponse;
@@ -14,6 +16,7 @@ import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -55,8 +58,15 @@ class ArtifactServiceTests {
         factory = MybatisTestSupport.sessionFactory(AiArtifactMapper.class);
     }
 
+    /**
+     * 测试用的登录身份 —— 接线后每个入口都要身份,没有就 401。
+     */
+    private static final Long OWNER = 4242L;
+
     @BeforeEach
     void openSession() {
+        AuthContext.set(new AuthPrincipal(String.valueOf(OWNER), "it-artifact", "产物测试",
+                "it-jti", Instant.now(), Instant.now().plusSeconds(3600), false));
         session = factory.openSession();
         mapper = session.getMapper(AiArtifactMapper.class);
         service = new ArtifactServiceImpl(mapper, new ArtifactFileStore(storageDir.toString()));
@@ -64,6 +74,7 @@ class ArtifactServiceTests {
 
     @AfterEach
     void cleanUp() {
+        AuthContext.clear();
         try {
             // ⚠️ 测试库默认是 autoCommit,rollback 没用 —— 只能显式删
             mapper.delete(new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<AiArtifactDO>()
@@ -104,22 +115,78 @@ class ArtifactServiceTests {
     }
 
     @Test
-    @DisplayName("同源文件再次产出 → 合并成一行,版本数 +1")
-    void sameSourceMergesVersionCount() {
+    @DisplayName("同源文件再次产出 → 新开一行;列表只展示最新一行,版本数算成 2")
+    void sameSourceKeepsBothRowsAndListsLatest() {
         String fileName = TEST_PREFIX + UUID.randomUUID() + ".pdf";
         String sourcePath = "2026/01/" + fileName;
 
         AiArtifactDO first = service.register(new ArtifactService.ArtifactRegisterCommand(
                 "sess-2", null, "msg-2", 3, null, fileName, "pdf", 100L, sourcePath));
         AiArtifactDO second = service.register(new ArtifactService.ArtifactRegisterCommand(
-                "sess-2", null, "msg-2", 3, null, fileName, "pdf", 100L, sourcePath));
+                "sess-2", null, "msg-2", 3, null, fileName, "pdf", 200L, sourcePath));
 
-        assertEquals(first.getId(), second.getId(), "同一份源文件应该合并到同一行,而不是新开一行");
-        assertEquals(2, second.getVersionCount(), "版本数应该 +1");
+        assertNotEquals(first.getId(), second.getId(),
+                "每次产出都要有自己的行 —— 合并到旧行的话新产出的字节永远下载不到");
 
         ArtifactListReqVO req = new ArtifactListReqVO();
         req.setKeyword(fileName);
-        assertEquals(1, service.list(req).getTotal(), "合并后列表里只有一行");
+        PageResponse<ArtifactVO> page = service.list(req);
+
+        assertEquals(1, page.getTotal(), "同源的多行在列表里只算一条(最新那行)");
+        ArtifactVO vo = page.getData().get(0);
+        assertEquals(second.getId(), vo.getId(), "列表要展示最新那一行");
+        assertEquals(200L, vo.getFileSize(), "展示的是最新一次产出的元数据,不是第一次的");
+        assertEquals(2, vo.getVersionCount(), "version_count 由 SQL 按分组行数算出来");
+    }
+
+    @Test
+    @DisplayName("按 id 删 → 删掉整组版本(契约 B-2:删的是这份源文件的全部版本)")
+    void deleteByIdRemovesWholeVersionGroup() {
+        String fileName = TEST_PREFIX + UUID.randomUUID() + ".md";
+        String sourcePath = "2026/04/" + fileName;
+
+        AiArtifactDO first = service.register(new ArtifactService.ArtifactRegisterCommand(
+                "sess-4", null, "msg-4", 1, null, fileName, "md", 1L, sourcePath));
+        service.register(new ArtifactService.ArtifactRegisterCommand(
+                "sess-4", null, "msg-4", 1, null, fileName, "md", 2L, sourcePath));
+
+        ArtifactDeleteReqVO req = new ArtifactDeleteReqVO();
+        req.setId(first.getId());
+        ArtifactDeleteResultVO result = service.delete(req);
+
+        assertEquals(2, result.getDeleted(), "两个版本都要删掉,不然用户删完还能看到旧版本");
+
+        ArtifactListReqVO listReq = new ArtifactListReqVO();
+        listReq.setKeyword(fileName);
+        assertEquals(0, service.list(listReq).getTotal());
+    }
+
+    @Test
+    @DisplayName("别人的产物查不到 / 删不掉(归属过滤)")
+    void othersArtifactsAreInvisible() {
+        String fileName = TEST_PREFIX + UUID.randomUUID() + ".md";
+        AiArtifactDO row = service.register(new ArtifactService.ArtifactRegisterCommand(
+                "sess-5", null, "msg-5", 0, null, fileName, "md", 1L, "2026/05/" + fileName));
+
+        // 换成另一个身份
+        AuthContext.set(new AuthPrincipal("9999", "other", "别人",
+                "other-jti", Instant.now(), Instant.now().plusSeconds(3600), false));
+
+        ArtifactListReqVO listReq = new ArtifactListReqVO();
+        listReq.setKeyword(fileName);
+        assertEquals(0, service.list(listReq).getTotal(), "不该看到别人的产物");
+
+        BizException ex = assertThrows(BizException.class,
+                () -> service.content(row.getId(), null, null, null));
+        assertEquals(ResponseCodeEnum.ARTIFACT_NOT_FOUND.getErrorCode(), ex.getErrorCode(),
+                "归属对不上和不存在必须是同一个码,不泄漏「它存在但不属于你」");
+
+        // ⚠️ 正向断言:切回 owner 必须能看见自己那一行。
+        //    只验「别人看不到」是不够的 —— owner 压根没写进库的话,两个身份都是 0,
+        //    上面的断言照样通过,「隔离」就被假绿了。这一条才真正钉住隔离性质。
+        AuthContext.set(new AuthPrincipal(String.valueOf(OWNER), "it-artifact", "产物测试",
+                "it-jti", Instant.now(), Instant.now().plusSeconds(3600), false));
+        assertEquals(1, service.list(listReq).getTotal(), "owner 必须能看见自己登记的产物");
     }
 
     @Test
@@ -158,7 +225,7 @@ class ArtifactServiceTests {
         assertEquals(1, result.getDeleted());
 
         // 行还在(墓碑),但对外一律当「不存在」
-        assertNull(mapper.selectAliveById(row.getId()), "软删之后不该再查得到");
+        assertNull(mapper.selectAliveById(row.getId(), OWNER), "软删之后不该再查得到");
         ArtifactListReqVO listReq = new ArtifactListReqVO();
         listReq.setKeyword(TEST_PREFIX);
         assertEquals(0, service.list(listReq).getTotal(), "软删之后不该再出现在列表里");
