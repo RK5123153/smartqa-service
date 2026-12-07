@@ -55,12 +55,19 @@ public class HttpMemoryClient implements MemoryClient {
     public void record(MemoryTurnRequest request, String authorization) {
         try {
             String base = resolver.resolve(SERVICE_ID, fallbackUrl);
+            // ⚠️ 头与 body 字段**归一成一个值**:memory 侧两个载体都看(见 T20 的 requireUsableIdentity),
+            //    调用方要是参数和字段各传各的,对面就会看到两个不同的 token,验哪个都说不清。
+            //    显式参数优先;没传才用字段;两个都没有就是「无身份」。
+            String token = firstNonBlank(authorization, request.authorization());
+            MemoryTurnRequest body = (token == null || token.equals(request.authorization()))
+                    ? request
+                    : request.withAuthorization(token);
             restClient.post()
                     .uri(base + "/internal/memory/turn")
                     .header(TRACE_HEADER, traceId())
                 .headers(tracePropagator::inject)
-                    .headers(headers -> setAuthorization(headers, authorization, request.authorization()))
-                    .body(request)
+                    .headers(headers -> setAuthorization(headers, token, null))
+                    .body(body)
                     .retrieve()
                     .toBodilessEntity();
         } catch (RuntimeException e) {
@@ -129,10 +136,18 @@ public class HttpMemoryClient implements MemoryClient {
      * <p>⚠️ <b>绝不打日志</b>:这是 bearer token。
      */
     private static void setAuthorization(HttpHeaders headers, String explicit, String fromRequest) {
-        String value = (explicit != null && !explicit.isBlank()) ? explicit : fromRequest;
-        if (value != null && !value.isBlank()) {
+        String value = firstNonBlank(explicit, fromRequest);
+        if (value != null) {
             headers.set(HttpHeaders.AUTHORIZATION, value);
         }
+    }
+
+    /** 取第一个非空白值;都没有就返回 null(表示「无身份」) */
+    private static String firstNonBlank(String first, String second) {
+        if (first != null && !first.isBlank()) {
+            return first;
+        }
+        return (second != null && !second.isBlank()) ? second : null;
     }
 
     private static String traceId() {
