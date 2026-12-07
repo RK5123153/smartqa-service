@@ -56,7 +56,7 @@ text = DOC.read_text(encoding='utf-8')
 sec3 = {}
 sec3_rows = []
 for m in re.finditer(
-        r'^\|\s*(\d+)\s*\|\s*`(\w+Controller)`\s*\|\s*([^|]*)\|\s*([^|]*)\|\s*([^|]*)\|',
+        r'^\|\s*(\d+[a-z]?)\s*\|\s*`(\w+Controller)`\s*\|\s*([^|]*)\|\s*([^|]*)\|\s*([^|]*)\|',
         text, re.M):
     num, ctrl, old_col, new_col, note = (m.group(1), m.group(2),
                                          m.group(3).strip(), m.group(4).strip(), m.group(5).strip())
@@ -72,7 +72,7 @@ for m in re.finditer(
         np_ = re.search(r'`(/[^`]*)`', new_col)
         new = np_.group(1) if np_ else None
         kind = 'mapped'
-    sec3[ctrl] = dict(num=int(num), old=old, new=new, kind=kind, note=note)
+    sec3[ctrl] = dict(num=num, old=old, new=new, kind=kind, note=note)
     sec3_rows.append(ctrl)
 
 # ══════════════════════════════════════════════════════════════
@@ -96,7 +96,7 @@ for line in text.splitlines():
             section_counts[cur_section] = cur_rows
             cur_section = None
         continue
-    if cur_section is not None and re.match(r'^\|\s*\d+\s*\|\s*`\w+Controller`', line):
+    if cur_section is not None and re.match(r'^\|\s*\d+[a-z]?\s*\|\s*`\w+Controller`', line):
         cur_rows += 1
 if cur_section is not None:
     section_counts[cur_section] = cur_rows

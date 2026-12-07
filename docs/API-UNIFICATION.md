@@ -109,8 +109,8 @@ cd smartqa-service && python docs/_scan_ctrl.py
 | 口径 | 数量 | 含义 |
 |---|---|---|
 | **源码端点总数** | **238** | 全仓 **41** 个 Controller 的全部方法级映射（T04~T10 落地后 consolidations 少了 6 个类） |
-| ├ **对外端点** | **231** | **本轮要统一路径的就是这批** |
-| └ **内部端点** | **7** | `/internal/catalog`(1) + `/internal/catalog/agents`(1，be-chat-core T15 新增) + `/internal/memory`(2) + `/internal/retrieval`(3) —— **本轮不动**，网关继续 403 |
+| ├ **对外端点** | **232** | **本轮要统一路径的就是这批** |
+| └ **内部端点** | **6** | `/internal/catalog`(1) + `/internal/memory`(2) + `/internal/retrieval`(3) —— **本轮不动**，网关继续 403。<br>⚠️ **`GET /internal/catalog/agents/{id}` 当前在源码里不存在**（`InternalAgentController` 从未提交、已从工作树消失），但 chat 的 `HttpAgentConfigClient.java:73` 在调它 —— 见 §7.8 |
 | **回填端点** | **149** | 旧 `BACKFILL-API.md` 覆盖的那批 —— **是 230 的子集，不是全集** |
 
 ⚠️ **旧文档说「149 个端点全部实测 LIVE」是对的，但只覆盖了回填能力**。
@@ -457,6 +457,7 @@ X-Role
 | **I2** | memory 组织域忽略请求体 `operatorUserId` | 以前 `operatorUserId: "别人的id"` 能冒充别人操作；现在一律按 JWT 里的身份 | be-memory-org（任务 #19） |
 | **I3** | chat 产物 / 自动化 / 通知、knowledge 文件夹 / 队列 / 预览**从「无身份」变成「必须有身份 + 按归属过滤」** | 以前能看全部数据，现在只能看自己的。**前端要处理 401** | be-chat-auto（#21）、be-knowledge（#23） |
 | **I4** | ~~`/admin/**` 变成「需要运维身份」~~ → **改为网关直接 403**（见 I5） | — | — |
+| **I6** | **用户 ID 形状不统一**：7 个历史账号里 6 个是非数字 id（`default-user` / `curl-user-*` / `stranger-x` / `u_01daf2b30b24`），被历史行真实引用、**改不了**。bigint 列上 `requireUserIdAsLong()` 遇到非数字 id 抛 `PARAM_NOT_VALID`(10001) → **这 6 个账号在 bigint 列的功能上回 400**。**过渡期这是已知且可接受的行为**，前端要能提示。终态统一 varchar(64)，见 `db/60_user_id_unify.sql`（**本轮不执行**）与 `docs/AUTH-WIRING-GUIDE.md` §2.1.1 | bigint 列：`t_ai_artifact` / `t_ai_automation` / `t_ai_notification` 的 `owner_user_id`（pg_chat），以及**不在 `db/` 里、需先核实**的 `t_chat.user_id`、`t_ai_customer_service_{file,md}_storage.user_id`。**catalog 那两个已迁 varchar**（`c26898b`） | be-auth（DDL 已备）+ 各模块 owner（改 DO 字段类型）+ qa（排停服窗口） |
 | **I5** | **`/admin/**` 与 `/v1/admins/**` 从「公开可调」变成「网关一律 403」**（team-lead 2026-12-06 裁决） | 已核实**前端零调用 `/admin`**（全仓只有组织角色注释里的 "admin" 字样），后端也只有文档引用 —— **零影响**。`AdminController` 代码**保留不删**，运维需要时**直连 memory 8085** | arch-api（#11 网关）+ qa（#13 验证 403） |
 
 **统一验收口径**：改造后，任何**不带合法 JWT** 的对外请求都必须回 **401 + `20090 AUTH_REQUIRED`**，
@@ -495,7 +496,44 @@ X-Role
    - **common 的 `requireOrgRole(...)` 直接抛 `20069`，不用 20097**（common 能直接引用 `ResponseCodeEnum`，没有依赖问题），memory 组织域不需要再 catch 换码。
 4. **HTTP 状态码是给客户端的说明书**：默认 400（「你的请求不对，重试没用」）；**只有服务端自己出问题的码才给 500**（磁盘 IO 失败、数据库抖了一下）。前端靠这个决定要不要重试。
 
-### 6.2 已分配的 20090-20099（be-auth，本轮新增）
+### 6.2 智能体可见性：`20029` 与 `20097` 的分工（源码级）
+
+> 来源：be-catalog-agent 的 T16 身份接线（`AgentService.java`，代码已写好、测试全绿）。
+> **按方法名定位，不按行号** —— 那个文件还在改。
+
+**读类端点**（`detail` / `copy` / `favorite-toggle` / `suggested-questions`）走
+`AgentService.requireVisibleAgent(id)` → 不可见就抛 **`20029 AGENT_NOT_FOUND`**。
+
+> ⚠️ **「不是你的」和「不存在」回同一个码 —— 刻意不泄露该 ID 是否存在。**
+> 读类端点一旦对「别人的智能体」回 403，等于泄露别人的资产清单。
+
+可见性规则（`visibleToCurrentUser(AiAgentDO row)`）：
+
+| 条件 | 可见 |
+|---|---|
+| `is_builtin = true`（内置智能体） | ✅ 谁都能看 |
+| `creator_user_id` == 当前用户 | ✅ |
+| `creator_user_id IS NULL` 且非内置（**历史无主行**） | ❌ **对谁都不可见** |
+| `creator_user_id` 是别人 | ❌ |
+
+⚠️ **catalog 没有 admin 概念** ——「只有 admin 可见」那条**待角色体系补齐**，现在不成立。
+
+**写类端点**（`update` / `delete` / `toggle`）走 `requireOwner(row)` →
+`AuthContext.requireOwner(row.getCreatorUserId())` → 非创建者抛
+**`20097 AUTH_PERMISSION_DENIED`（403）**。
+
+> ✅ **同一个「别人的智能体」：读 = `20029`（不泄露存在性），写 = `20097`（明确越权）。**
+> 这条分工是我裁决的用码边界的具体落点（§6.1 第 3 条）。
+
+`20029` 另有两个**与归属无关**的来源：
+- `requireAgent(id)`：`id == null` / 行不存在 / 已软删（`deleted = true`）
+- `create()` / `copy()` 插入后按 code 反查主键查不到（**写完读不回来**的兜底）
+
+**无 token**：13 个 agent 端点全部 **401 + `20090 AUTH_REQUIRED`**
+—— `AuthContext.requireUserId()` **不看 shadow / enforced 模式**，没 principal 就抛
+（口径见 `docs/AUTH-WIRING-GUIDE.md` §0.1）。
+
+### 6.3 已分配的 20090-20099（be-auth，本轮新增）
 
 | 码 | 名称 | HTTP | 语义 |
 |---|---|---|---|
@@ -603,6 +641,32 @@ private static final String BASE_PACKAGE = "com.smartqa.service";
 - **过渡期（收敛前）两个类共存也安全**：方法路径不重叠（`GET /v1/models` vs `POST /v1/models/create` 等），
   Spring 能正常启动。**但不要把「共享 base」当长期结论** —— 收敛后这个问题不存在。
 - 收敛由 be-catalog-toolbox 在任务 #5 里做。
+
+### 7.8 🔴 `GET /internal/catalog/agents/{id}` 当前不存在，但 chat 在调它
+
+**现象**：chat 的 `HttpAgentConfigClient.java:73` 走 catalog 的
+`GET /internal/catalog/agents/{id}` 读智能体配置（T15「智能体真正生效」依赖它），
+但 **catalog 侧没有这个端点**：
+
+```
+git log --all -- "*InternalAgentController.java"   → 空（从未提交）
+git ls-files | grep -i internalagent               → 空（不在 HEAD）
+find smartqa-catalog -name "*AgentController*.java" → 只有 AgentController + 1 个测试
+```
+
+`InternalCatalogController` 现在只有 `GET /models` 一个端点。
+
+**影响**：chat 调这个接口会 404（网关不拦 `/internal/**` 以外的路径，但
+`/internal/catalog/agents/**` 也没有任何 route → 带 `requestId` 的 404 = 网关没命中）。
+**T15 的「智能体真正生效」会直接失败**。
+
+⚠️ `smartqa-catalog/src/test/java/.../AuthRequiredInterceptorTests.java:76` 也引用了这个路径
+（测的是拦截器放行 `/internal/**`，不依赖端点真的存在 —— 但说明「这个端点应该存在」是共识）。
+
+**待确认（不是我能定的）**：
+1. `InternalAgentController` 是**被误删**了，还是**从没提交过**（可能在某人的未提交改动里被回退）？
+2. 补回来之后要确认它**不做归属校验** —— 内部接口给 chat 用，不该按 user 过滤。
+3. 补回来后 §3.1 要加一行、`docs/_controller-inventory.md` 重跑会多 1 条内部端点。
 
 ### 7.7 ⚠️ `SettingsController` 的「根路径与子路径共存」要保留
 
