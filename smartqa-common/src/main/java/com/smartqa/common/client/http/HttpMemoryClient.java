@@ -12,6 +12,7 @@ import org.springframework.stereotype.Component;
 import com.smartqa.common.client.http.TracePropagator;
 import org.springframework.http.HttpHeaders;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientResponseException;
 
 /**
  * 记忆能力的 HTTP 实现 —— chat 服务通过它调 memory 服务。
@@ -64,7 +65,7 @@ public class HttpMemoryClient implements MemoryClient {
                     .toBodilessEntity();
         } catch (RuntimeException e) {
             // ⚠️ 记忆不可用不该让对话失败 —— 记一条 WARN 就往下走
-            log.warn("[memory-client] 记这一轮失败(对话不受影响): {}", e.getMessage());
+            logFailure("记这一轮失败(对话不受影响)", e);
         }
     }
 
@@ -87,9 +88,32 @@ public class HttpMemoryClient implements MemoryClient {
             return (list == null) ? List.of() : Arrays.asList(list);
         } catch (RuntimeException e) {
             // ⚠️ 读不到历史就当没有历史 —— 模型少看几轮上下文,比整轮对话失败强
-            log.warn("[memory-client] 读历史失败(按「没有历史」处理): {}", e.getMessage());
+            logFailure("读历史失败(按「没有历史」处理)", e);
             return List.of();
         }
+    }
+
+    /**
+     * 失败日志 —— <b>把 HTTP 状态码打出来,401 单独给一句能照着查的话</b>。
+     *
+     * <p>⚠️ 为什么不能只打 {@code e.getMessage()}:这个客户端**故意吞异常**(记忆挂了不该让对话 500),
+     * 于是「memory 返回 401」也会被吞成一句普通 WARN —— 而 401 在这里几乎只有一个根因:
+     * <b>各服务的 {@code SMARTQA_AUTH_JWT_SECRET} 配不一致 / token 失效</b>,
+     * 表现是「归档静默不写、历史读不到」,不看状态码就会当成记忆服务抖动,根因被埋掉。
+     * (memory 侧的口径:带了 Authorization 但解析不出 principal → 401/20091,见 T20。)
+     */
+    private static void logFailure(String what, RuntimeException e) {
+        if (e instanceof RestClientResponseException response) {
+            int status = response.getStatusCode().value();
+            if (status == 401) {
+                log.warn("[memory-client] {}:memory 返回 401 —— 鉴权没通过(归档/历史会静默丢失)。"
+                        + "先查各服务的 SMARTQA_AUTH_JWT_SECRET 是否一致、token 是否还有效", what);
+                return;
+            }
+            log.warn("[memory-client] {}:memory 返回 {} {}", what, status, e.getMessage());
+            return;
+        }
+        log.warn("[memory-client] {}: {}", what, e.getMessage());
     }
 
     /**

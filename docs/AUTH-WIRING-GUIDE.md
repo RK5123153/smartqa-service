@@ -280,20 +280,29 @@ qa 查库（只读）确认：`t_member` **活成员行 0**（全表 1 行且已
 
 > ⚠️ 提醒：接线本身已经是拦截点（见 §0.1），所以「不切 enforced」并不能避免 401 —— 它只能避免「把 401 当成系统正式状态交付」。
 
-### 7.3 T24 必探：**worker 角色（8087）也会装配 controller 与鉴权过滤器**
+### 7.3 T24 必探：**knowledge 的 28 条端点在 8084(api) 和 8087(worker) 上都有**
 
-代码事实（`KnowledgeWorkerApplication`）：`scanBasePackages = {"com.smartqa.knowledge", "com.smartqa.common"}`
-→ **controller 会被注册**（类上没有 `role` 条件，只有 MQ 的 3 个类有），**`JwtAuthFilter` 也会生效**（common 被扫到）。
+**已确认的事实**（2026-12-07，be-knowledge 在两个进程都重启完之后实测 + 我核代码）：
+- `KnowledgeWorkerApplication` 的 `scanBasePackages = {"com.smartqa.knowledge", "com.smartqa.common"}`
+  → **controller 会注册**（类上没有 `role` 条件，只有 MQ 的 3 个类有）、**`JwtAuthFilter` 也会生效**；
+- 实测：`GET 8087/v1/knowledge-bases/list` → **200**、`GET 8084/v1/knowledge-bases/list` → **200**；
+  旧路径 `/customer-service/knowledge-base/list` 在**两个端口都 404**（T10 已迁到 `/v1/**`）。
+- 即 **worker 和 api 是同一个 jar，HTTP 表面不按 role 分** —— `KnowledgeWebMvcConfig` + `AuthRequiredInterceptor`
+  在两个进程里都会装配 → **T23 接线上线后，8087 的端点同样是 401/20090**。
 
-但 be-knowledge 实测**线上旧 jar**：`GET 8087/customer-service/knowledge-base/list` → **404**，而 8084 同路径 200；
-`GET 8087/actuator/health` → 200。也就是**线上现状是「worker 不出业务端点」，而代码看上去应该会出**。
+> ⚠️ **方法论（be-knowledge 踩过并更正）**：黑盒探测**必须先确认被探进程跑的是哪个 build / 启动时间**。
+> 她第一次探在 qa 的重启窗口里，拿到「8084 有旧路径、8087 没有」的**瞬时混合画面**，误判成「worker 不注册 controller」。
+> 一次瞬时不一致不能当结构性事实 —— 探之前先看进程启动时间与包的 commit。
 
-→ **T24 必须复探 8087**（旧 jar 的行为不能当新包的结论）：
-- 若新包上 8087 **仍然 404** → 现状不变，记一笔「代码与线上的差异未解释」；
-- 若新包上 8087 **开始出端点** → 它必须和 8084 一样被鉴权覆盖（`JwtAuthFilter` + `AuthRequiredInterceptor` 都在），
-  **enforced 下应是 401/20090**；出现 200 就说明有未受保护的旁路。
-- 下一轮建议：给 knowledge 的 controller 加 `@ConditionalOnProperty(prefix="app.knowledge", name="role", havingValue="api")`，
-  或给 worker 设 `spring.main.web-application-type=none`，把「代码上会出、线上没出」这个差异消掉（**本轮不做**）。
+**T24 口径**：
+- knowledge 的 28 条**在 8084 和 8087 都要探**（只探 8084 会漏掉 worker 那一半）；
+- 接上 T23 之后，**8087 也应是 401/20090**；**8087 出现 200 就是未受保护的旁路** —— 它比 8084 更值得盯，
+  因为 worker 的定位是「只干活」，暴露 HTTP 表面本来就多余。
+
+**下一轮建议**（本轮不做，避免在验证窗口动 knowledge）：给 worker 设 `spring.main.web-application-type=none`
+（be-knowledge 倾向这条：更彻底，连 actuator 都不出，与「worker 只干活」的定位一致），
+或给 controller 加 `@ConditionalOnProperty(prefix="app.knowledge", name="role", havingValue="api")`。
+⚠️ 改之前先确认**没有运维脚本依赖 8087 的 HTTP**。
 
 ---
 
