@@ -33,9 +33,9 @@ public class UserFavoriteDO {
     private Long id;
 
     /**
-     * 收藏人用户 ID
+     * 收藏人用户 ID —— ⚠️ <b>不透明字符串</b>(与 {@code t_user.id} 同型)
      */
-    private Long userId;
+    private String userId;
 
     /**
      * 资源类型:agent | kb | artifact …

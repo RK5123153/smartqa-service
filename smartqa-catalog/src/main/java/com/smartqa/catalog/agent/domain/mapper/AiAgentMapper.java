@@ -16,6 +16,10 @@ import java.util.List;
  *
  * <p>⚠️ <b>列表和计数的过滤条件必须完全一致</b> —— 少一个就会出现
  * 「共 30 条」但翻到底只有 8 条。所以过滤条件抽成一个常量,两处 SQL 拼同一个。
+ *
+ * <p>⚠️ <b>用户 ID 是字符串</b>:列是 {@code varchar(64)}(与 {@code t_user.id} 同型),
+ * 所以比对一律写成 {@code 列::text = CAST(? AS text)} —— 列还是 bigint 的老库也能跑
+ * (迁移见 {@code db/10_catalog_agent.sql} 末尾),迁完之后 {@code ::text} 变成空操作。
  */
 public interface AiAgentMapper extends BaseMapper<AiAgentDO> {
 
@@ -37,18 +41,18 @@ public interface AiAgentMapper extends BaseMapper<AiAgentDO> {
               AND (CAST(#{creator} AS text) IS NULL
                    OR CAST(#{creator} AS text) = 'all'
                    OR (CAST(#{creator} AS text) = 'mine'
-                       AND a.creator_user_id = CAST(#{userId} AS bigint))
+                       AND a.creator_user_id::text = CAST(#{userId} AS text))
                    OR (CAST(#{creator} AS text) = 'others'
                        AND (a.creator_user_id IS NULL
-                            OR a.creator_user_id <> CAST(#{userId} AS bigint))))
+                            OR a.creator_user_id::text <> CAST(#{userId} AS text))))
               AND (CAST(#{scope} AS text) IS NULL
                    OR CAST(#{scope} AS text) = 'all'
                    OR (CAST(#{scope} AS text) = 'mine'
-                       AND a.creator_user_id = CAST(#{userId} AS bigint))
+                       AND a.creator_user_id::text = CAST(#{userId} AS text))
                    OR (CAST(#{scope} AS text) = 'favorites'
                        AND EXISTS (SELECT 1
                                      FROM t_user_favorite f
-                                    WHERE f.user_id = CAST(#{userId} AS bigint)
+                                    WHERE f.user_id::text = CAST(#{userId} AS text)
                                       AND f.resource_type = 'agent'
                                       AND f.deleted = false
                                       AND f.resource_id = a.id::text)))

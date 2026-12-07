@@ -92,9 +92,11 @@ public class AiAgentDO {
     private String config;
 
     /**
-     * 创建者用户 ID
+     * 创建者用户 ID —— ⚠️ <b>不透明字符串</b>(与 {@code t_user.id} 同型):
+     * 种子账号里有 {@code '0'} / {@code '1'},也有 {@code 'default-user'} / {@code 'u_01daf2b30b24'} 这种,
+     * 用 bigint 存的话这些账号永远建不了智能体。
      */
-    private Long creatorUserId;
+    private String creatorUserId;
 
     /**
      * 创建者展示名(来源徽章)

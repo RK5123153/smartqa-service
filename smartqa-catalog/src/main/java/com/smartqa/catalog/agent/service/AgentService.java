@@ -153,7 +153,7 @@ public class AgentService {
                 .enabled(true)
                 .disabledByMe(false)
                 .config(JsonUtil.toJsonString(config))
-                .creatorUserId(userId)
+                .creatorUserId(String.valueOf(userId))
                 .creatorName(blankToNull(userName))
                 .sortNo(0)
                 .build();
@@ -260,7 +260,7 @@ public class AgentService {
                 .enabled(true)
                 .disabledByMe(false)
                 .config(src.getConfig())
-                .creatorUserId(userId)
+                .creatorUserId(String.valueOf(userId))
                 .creatorName(blankToNull(userName))
                 .sortNo(src.getSortNo())
                 .build();

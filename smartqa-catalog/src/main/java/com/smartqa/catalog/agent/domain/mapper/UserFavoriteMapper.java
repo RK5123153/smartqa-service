@@ -16,6 +16,10 @@ import java.util.List;
  * 目前只有智能体在用,但接口层已经是「按资源类型 + 资源 ID」的形状,以后加种类不用改表。
  *
  * <p>⚠️ 没有 XML mapper:SQL 写在 Java 文本块里。
+ *
+ * <p>⚠️ <b>用户 ID 是字符串</b>:列是 {@code varchar(64)}(与 {@code t_user.id} 同型),
+ * 所以比对一律写成 {@code 列::text = CAST(? AS text)} —— 列还是 bigint 的老库也能跑
+ * (迁移见 {@code db/10_catalog_agent.sql} 末尾)。
  */
 public interface UserFavoriteMapper extends BaseMapper<UserFavoriteDO> {
 
@@ -31,7 +35,7 @@ public interface UserFavoriteMapper extends BaseMapper<UserFavoriteDO> {
      */
     @Select("""
             SELECT resource_id FROM t_user_favorite
-             WHERE user_id = CAST(#{userId} AS bigint)
+             WHERE user_id::text = CAST(#{userId} AS text)
                AND resource_type = #{resourceType}
                AND deleted = false
              ORDER BY update_time DESC, id DESC
@@ -48,7 +52,7 @@ public interface UserFavoriteMapper extends BaseMapper<UserFavoriteDO> {
     @Update("""
             UPDATE t_user_favorite
                SET deleted = false, update_time = CURRENT_TIMESTAMP
-             WHERE user_id = CAST(#{userId} AS bigint)
+             WHERE user_id::text = CAST(#{userId} AS text)
                AND resource_type = #{resourceType}
                AND resource_id = #{resourceId}
                AND deleted = true
@@ -62,10 +66,13 @@ public interface UserFavoriteMapper extends BaseMapper<UserFavoriteDO> {
      *
      * <p>⚠️ 插重用 {@code ON CONFLICT … DO UPDATE} —— 不要「先查再插」,
      * 两次请求同时打过来会插出两条。
+     *
+     * <p>⚠️ {@code user_id} 按 <b>text</b> 插:列是 {@code varchar(64)},插 bigint 表达式 PG 会拒
+     * 「列是 character varying 但表达式是 bigint」。
      */
     @Insert("""
             INSERT INTO t_user_favorite (user_id, resource_type, resource_id)
-            VALUES (CAST(#{userId} AS bigint), #{resourceType}, #{resourceId})
+            VALUES (CAST(#{userId} AS text), #{resourceType}, #{resourceId})
             ON CONFLICT (user_id, resource_type, resource_id) WHERE (deleted = false)
             DO UPDATE SET update_time = CURRENT_TIMESTAMP
             """)
@@ -79,7 +86,7 @@ public interface UserFavoriteMapper extends BaseMapper<UserFavoriteDO> {
     @Update("""
             UPDATE t_user_favorite
                SET deleted = true, update_time = CURRENT_TIMESTAMP
-             WHERE user_id = CAST(#{userId} AS bigint)
+             WHERE user_id::text = CAST(#{userId} AS text)
                AND resource_type = #{resourceType}
                AND resource_id = #{resourceId}
                AND deleted = false
