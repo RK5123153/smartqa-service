@@ -642,31 +642,50 @@ private static final String BASE_PACKAGE = "com.smartqa.service";
   Spring 能正常启动。**但不要把「共享 base」当长期结论** —— 收敛后这个问题不存在。
 - 收敛由 be-catalog-toolbox 在任务 #5 里做。
 
-### 7.8 🔴 `GET /internal/catalog/agents/{id}` 当前不存在，但 chat 在调它
+### 7.8 ✅ `GET /internal/catalog/agents/{id}` —— 尚未提交，随 T16 落地（不是缺口）
 
-**现象**：chat 的 `HttpAgentConfigClient.java:73` 走 catalog 的
-`GET /internal/catalog/agents/{id}` 读智能体配置（T15「智能体真正生效」依赖它），
-但 **catalog 侧没有这个端点**：
+> **状态（be-catalog-agent 说明，2026-12-07）**：端点**没丢，是还没提交**。T16 接线 commit 落地后补齐。
 
+**来龙去脉**：`InternalAgentController` 这个独立类**从来没进过任何 commit** ——
+它只存在于 be-catalog-agent 的工作树里，后来按 team-lead 的要求
+「挂在 `InternalCatalogController`（`/internal/catalog`），写法跟现有的 `/internal/catalog/models` 完全一致」
+**挪进了 `InternalCatalogController`**，独立类删掉。
+
+**落地后的形态**（`InternalCatalogController.java`）：
+
+```java
+@RestController
+@RequestMapping("/internal/catalog")     // 和 /models 同一个 base、同一个类
+public class InternalCatalogController {
+    @GetMapping("/models")      public CatalogModelsResponse models() { … }
+
+    @GetMapping("/agents/{id}")                      // 新增
+    public AgentDetailVO agent(@PathVariable("id") Long id) {
+        return agentService.detailForInternal(id);
+    }
+}
 ```
-git log --all -- "*InternalAgentController.java"   → 空（从未提交）
-git ls-files | grep -i internalagent               → 空（不在 HEAD）
-find smartqa-catalog -name "*AgentController*.java" → 只有 AgentController + 1 个测试
-```
 
-`InternalCatalogController` 现在只有 `GET /models` 一个端点。
+**完整路径 = `GET /internal/catalog/agents/{id}`**，与 chat 侧
+`HttpAgentConfigClient.java:73` 调的 `base + "/internal/catalog/agents/" + agentId` 一致。
 
-**影响**：chat 调这个接口会 404（网关不拦 `/internal/**` 以外的路径，但
-`/internal/catalog/agents/**` 也没有任何 route → 带 `requestId` 的 404 = 网关没命中）。
-**T15 的「智能体真正生效」会直接失败**。
+**不做归属校验** ✅ —— `AgentService.detailForInternal(id)` 是**独立于公网 `detail()` 的第二条路**：
+只按 id 查、返回 `AgentDetailVO`，**不查「这个用户能不能用这个智能体」**。
+代码注释写明了原因：「服务间调用没有用户 token，真正的『能不能用』要由调用方（chat）在有身份的那一侧判断」。
+公网侧 `detail()` 仍然走可见性校验（读类端点对「不是你的」回 20029，见 §6.2）。
 
-⚠️ `smartqa-catalog/src/test/java/.../AuthRequiredInterceptorTests.java:76` 也引用了这个路径
-（测的是拦截器放行 `/internal/**`，不依赖端点真的存在 —— 但说明「这个端点应该存在」是共识）。
+**⚠️ 排查要点：现在调它是真 404，不是 403。**
+chat 侧的 `base` 是 `resolver.resolve("smartqa-catalog", fallbackUrl)` 拿到的**实例直连地址**，
+**不走网关** —— 所以不会被网关的 `block-internal`（`Path=/internal/**`）403 挡。
+（早先我误判成 403，已更正。）
 
-**待确认（不是我能定的）**：
-1. `InternalAgentController` 是**被误删**了，还是**从没提交过**（可能在某人的未提交改动里被回退）？
-2. 补回来之后要确认它**不做归属校验** —— 内部接口给 chat 用，不该按 user 过滤。
-3. 补回来后 §3.1 要加一行、`docs/_controller-inventory.md` 重跑会多 1 条内部端点。
+**当前影响可控**：be-chat-core 的 `AgentConfigClient` 找不到端点 → `Optional.empty()`
+→ 退化成「与现在完全一致」的行为，**不会 500**。T16 落地 + 重建 catalog 后才真生效。
+
+**落地后要做的**：
+- §3.1 加一行（`InternalCatalogController` 2 条端点）；
+- `docs/_controller-inventory.md` 重跑 —— 内部端点 **6 → 7**；
+- 本节加一句「已由 `<commit hash>` 补齐」。
 
 ### 7.7 ⚠️ `SettingsController` 的「根路径与子路径共存」要保留
 
