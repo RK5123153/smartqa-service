@@ -49,7 +49,7 @@ public class AgentController {
     @Operation(summary = "智能体列表", description = "按创建者 / 关键字 / 范围(全部/我的/收藏/最近)分页查询智能体")
     @ApiOperationLog(description = "查询智能体列表")
     public PageResponse<AgentVO> list(@RequestBody(required = false) @Valid AgentListReqVO req) {
-        return agentService.list(req == null ? new AgentListReqVO() : req, currentUser.id());
+        return agentService.list(req == null ? new AgentListReqVO() : req);
     }
 
     /**
@@ -72,11 +72,13 @@ public class AgentController {
     @Operation(summary = "新建智能体", description = "创建智能体;config 不传就用默认配置")
     @ApiOperationLog(description = "新建智能体")
     public Response<AgentDetailVO> create(@RequestBody @Valid AgentCreateReqVO req) {
-        return Response.success(agentService.create(req, currentUser.id(), currentUser.name()));
+        return Response.success(agentService.create(req));
     }
 
     /**
      * 编辑智能体 —— <b>没带的字段保留原值</b>(全指针语义)。
+     *
+     * <p>⚠️ 只有创建者能改,别人改报 {@code 20097 AUTH_PERMISSION_DENIED}(403)。
      */
     @PostMapping("/update")
     @Operation(summary = "编辑智能体", description = "编辑智能体;没传的字段保留原值(内置智能体不可改)")
@@ -102,7 +104,7 @@ public class AgentController {
     @Operation(summary = "复制智能体", description = "复制一个智能体,副本名加「副本」后缀")
     @ApiOperationLog(description = "复制智能体")
     public Response<AgentDetailVO> copy(@RequestBody @Valid AgentIdReqVO req) {
-        return Response.success(agentService.copy(req, currentUser.id(), currentUser.name()));
+        return Response.success(agentService.copy(req));
     }
 
     /**
@@ -122,7 +124,7 @@ public class AgentController {
     @Operation(summary = "收藏列表", description = "当前用户收藏的智能体 ID 列表")
     @ApiOperationLog(description = "查询收藏的智能体")
     public Response<List<Long>> favoriteList() {
-        return Response.success(agentService.favoriteIds(currentUser.id()));
+        return Response.success(agentService.favoriteIds());
     }
 
     /**
@@ -132,7 +134,7 @@ public class AgentController {
     @Operation(summary = "收藏/取消收藏", description = "收藏或取消收藏一个智能体")
     @ApiOperationLog(description = "收藏/取消收藏智能体")
     public Response<Boolean> favoriteToggle(@RequestBody @Valid AgentFavoriteToggleReqVO req) {
-        return Response.success(agentService.toggleFavorite(req, currentUser.id()));
+        return Response.success(agentService.toggleFavorite(req));
     }
 
     /**
@@ -141,6 +143,7 @@ public class AgentController {
     @GetMapping("/placeholders")
     @Operation(summary = "占位符目录", description = "按提示词字段类型分组的占位符清单")
     public Response<PlaceholderVO> placeholders() {
+        currentUser.requireAuthenticated();
         return Response.success(catalogService.placeholders());
     }
 
@@ -150,6 +153,7 @@ public class AgentController {
     @GetMapping("/type-presets")
     @Operation(summary = "类型预设", description = "智能体类型预设列表(rag-qa / wiki-qa / hybrid-rag-wiki / data-analysis / custom)")
     public Response<List<TypePresetVO>> typePresets() {
+        currentUser.requireAuthenticated();
         return Response.success(catalogService.typePresets());
     }
 
@@ -159,6 +163,7 @@ public class AgentController {
     @GetMapping("/tools")
     @Operation(summary = "工具目录", description = "智能体可勾选的工具清单 + 默认工具 + 开关管理的工具")
     public Response<AgentToolCatalogVO> tools() {
+        currentUser.requireAuthenticated();
         return Response.success(catalogService.tools());
     }
 

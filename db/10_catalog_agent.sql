@@ -78,6 +78,7 @@ SELECT id, code, name, is_builtin, creator_user_id
 -- ============ 清理:指向已软删智能体的收藏行(垃圾数据)============
 -- ⚠️ 探针 / 测试会留下这种行(收藏了一个已经软删的智能体)。线上实测还剩 2 行,
 --    指向 '__curl_probe_agent' / 'QA验证Agent' 这两个软删的探针智能体。
+--    不清也不会让接口出错(收藏列表只按 user_id 过滤),但它是脏数据。
 -- DELETE FROM t_user_favorite f
 --  WHERE f.resource_type = 'agent' AND f.deleted = false
 --    AND EXISTS (SELECT 1 FROM t_ai_agent a

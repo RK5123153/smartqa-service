@@ -18,7 +18,7 @@ import java.util.List;
  * 「共 30 条」但翻到底只有 8 条。所以过滤条件抽成一个常量,两处 SQL 拼同一个。
  *
  * <p>⚠️ <b>用户 ID 是字符串</b>:列是 {@code varchar(64)}(与 {@code t_user.id} 同型),
- * 所以比对一律写成 {@code 列::text = CAST(? AS text)} —— 列还是 bigint 的老库也能跑
+ * 所以比对一律写成 {@code 列::text = CAST(? AS text)} —— 这样列还是 bigint 的老库也能跑
  * (迁移见 {@code db/10_catalog_agent.sql} 末尾),迁完之后 {@code ::text} 变成空操作。
  */
 public interface AiAgentMapper extends BaseMapper<AiAgentDO> {
@@ -29,11 +29,17 @@ public interface AiAgentMapper extends BaseMapper<AiAgentDO> {
      * <p>⚠️ Java 里的 {@code static final String} 常量可以参与注解里的字符串拼接(编译期常量折叠),
      * 所以「列表 SQL」和「count SQL」天生用的是同一段条件 —— 不会出现「改了列表忘了改计数」这种坑。
      *
+     * <p>⚠️ <b>可见性</b>:只返回「我自己建的」+「内置的」。{@code creator_user_id IS NULL}
+     * 的历史无主行(既不是我建的、也不是内置的)对谁都不可见 —— catalog 里没有 admin 概念,
+     * 「只有 admin 可见」这条得等有角色体系了再补。
+     *
      * <p>可空参数一律 {@code CAST(... AS ...)}:MyBatis 给 null 参数发的是「类型未定」,
      * PG 靠 CAST 推类型,不 CAST 直接报 {@code could not determine data type of parameter}。
      */
     String FILTER = """
             a.deleted = false
+              AND (a.creator_user_id::text = CAST(#{userId} AS text)
+                   OR a.is_builtin = true)
               AND (CAST(#{keyword} AS text) IS NULL
                    OR strpos(lower(a.name), lower(CAST(#{keyword} AS text))) > 0
                    OR strpos(lower(coalesce(a.description, '')), lower(CAST(#{keyword} AS text))) > 0
@@ -80,7 +86,7 @@ public interface AiAgentMapper extends BaseMapper<AiAgentDO> {
     List<AiAgentDO> pageAgents(@Param("keyword") String keyword,
                                @Param("creator") String creator,
                                @Param("scope") String scope,
-                               @Param("userId") Long userId,
+                               @Param("userId") String userId,
                                @Param("limit") int limit,
                                @Param("offset") long offset);
 
@@ -91,7 +97,7 @@ public interface AiAgentMapper extends BaseMapper<AiAgentDO> {
     long countAgents(@Param("keyword") String keyword,
                      @Param("creator") String creator,
                      @Param("scope") String scope,
-                     @Param("userId") Long userId);
+                     @Param("userId") String userId);
 
     /**
      * 按主键查一行(只查没被软删的)。
@@ -150,6 +156,10 @@ public interface AiAgentMapper extends BaseMapper<AiAgentDO> {
      *
      * <p>⚠️ {@code config} 显式 {@code CAST(... AS jsonb)} —— 不 CAST 的话 pgjdbc 会按
      * varchar 塞进去,PG 直接拒。
+     *
+     * <p>⚠️ {@code creator_user_id} <b>不 CAST</b>:MyBatis 把 String 参数按「类型未定」发出去,
+     * PG 会按目标列的类型推 —— 列是 {@code varchar(64)} 就原样存,列还是老的 {@code bigint}
+     * 就按数字存。写成 {@code CAST(? AS text)} 反而会让 PG 报「列是 bigint 但表达式是 text」。
      */
     @Insert("""
             INSERT INTO t_ai_agent (code, name, description, avatar, agent_type, agent_mode,

@@ -1,5 +1,6 @@
 package com.smartqa.catalog.agent.controller;
 
+import com.smartqa.catalog.controller.InternalCatalogController;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -113,5 +114,24 @@ class AgentControllerPathTests {
         Set<String> expected = new TreeSet<>(EXPECTED);
         Set<String> actual = new TreeSet<>(actualEndpoints());
         assertEquals(expected, actual);
+    }
+
+    @Test
+    @DisplayName("服务间读取端点挂在 /internal/catalog/agents 下,不混进对外路径")
+    void internalEndpointIsUnderInternalPrefix() {
+        RequestMapping classMapping = InternalCatalogController.class.getAnnotation(RequestMapping.class);
+        assertNotNull(classMapping, "InternalCatalogController 必须有类级 @RequestMapping");
+        assertEquals("/internal/catalog", classMapping.value()[0]);
+
+        Method agent = null;
+        for (Method method : InternalCatalogController.class.getDeclaredMethods()) {
+            if (method.getAnnotation(GetMapping.class) != null
+                    && "/agents/{id}".equals(method.getAnnotation(GetMapping.class).value()[0])) {
+                agent = method;
+            }
+        }
+        assertNotNull(agent, "internal 端点 GET /internal/catalog/agents/{id} 必须注册");
+        assertFalse("/internal/catalog/agents/{id}".startsWith("/v1/"),
+                "内部端点不许挂在对外前缀下");
     }
 }

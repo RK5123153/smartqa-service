@@ -40,7 +40,7 @@ public interface UserFavoriteMapper extends BaseMapper<UserFavoriteDO> {
                AND deleted = false
              ORDER BY update_time DESC, id DESC
             """)
-    List<String> listResourceIds(@Param("userId") Long userId, @Param("resourceType") String resourceType);
+    List<String> listResourceIds(@Param("userId") String userId, @Param("resourceType") String resourceType);
 
     /**
      * 「复活」一条被软删的收藏记录。
@@ -57,7 +57,7 @@ public interface UserFavoriteMapper extends BaseMapper<UserFavoriteDO> {
                AND resource_id = #{resourceId}
                AND deleted = true
             """)
-    int revive(@Param("userId") Long userId,
+    int revive(@Param("userId") String userId,
                @Param("resourceType") String resourceType,
                @Param("resourceId") String resourceId);
 
@@ -67,16 +67,16 @@ public interface UserFavoriteMapper extends BaseMapper<UserFavoriteDO> {
      * <p>⚠️ 插重用 {@code ON CONFLICT … DO UPDATE} —— 不要「先查再插」,
      * 两次请求同时打过来会插出两条。
      *
-     * <p>⚠️ {@code user_id} 按 <b>text</b> 插:列是 {@code varchar(64)},插 bigint 表达式 PG 会拒
-     * 「列是 character varying 但表达式是 bigint」。
+     * <p>⚠️ {@code user_id} <b>不 CAST</b>:MyBatis 把 String 参数按「类型未定」发出去,
+     * PG 按目标列推类型 —— 列是 {@code varchar(64)} 就原样存,列还是老的 {@code bigint} 就按数字存。
      */
     @Insert("""
             INSERT INTO t_user_favorite (user_id, resource_type, resource_id)
-            VALUES (CAST(#{userId} AS text), #{resourceType}, #{resourceId})
+            VALUES (#{userId}, #{resourceType}, #{resourceId})
             ON CONFLICT (user_id, resource_type, resource_id) WHERE (deleted = false)
             DO UPDATE SET update_time = CURRENT_TIMESTAMP
             """)
-    int insertFavorite(@Param("userId") Long userId,
+    int insertFavorite(@Param("userId") String userId,
                        @Param("resourceType") String resourceType,
                        @Param("resourceId") String resourceId);
 
@@ -91,7 +91,7 @@ public interface UserFavoriteMapper extends BaseMapper<UserFavoriteDO> {
                AND resource_id = #{resourceId}
                AND deleted = false
             """)
-    int removeFavorite(@Param("userId") Long userId,
+    int removeFavorite(@Param("userId") String userId,
                        @Param("resourceType") String resourceType,
                        @Param("resourceId") String resourceId);
 }

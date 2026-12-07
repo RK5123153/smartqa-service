@@ -1,24 +1,20 @@
 package com.smartqa.catalog.agent.support;
 
-import jakarta.servlet.http.HttpServletRequest;
+import com.smartqa.common.auth.AuthContext;
+import com.smartqa.common.auth.AuthPrincipal;
 import org.springframework.stereotype.Component;
-import org.springframework.web.context.request.RequestContextHolder;
-import org.springframework.web.context.request.ServletRequestAttributes;
 
 /**
- * 「当前用户」的解析 —— 本项目<b>还没接鉴权</b>,这里给一个能用的占位。
+ * 「当前用户」的解析 —— <b>唯一入口是 {@link AuthContext}</b>。
  *
- * <p>⚠️ <b>为什么要有这一层</b>:智能体的「我创建的 / 收藏的 / 对我停用的」都是<b>按人</b>分的
+ * <p>智能体的「我创建的 / 我收藏的 / 对我停用的」都是<b>按人</b>分的
  * ({@code creator_user_id} / {@code t_user_favorite.user_id} / {@code disabled_by_me}),
  * 所以总得有个「我是谁」。
  *
- * <p>⚠️ <b>现在的口径</b>:从请求头 {@code X-User-Id} 取(取不到就用默认用户 {@code 0})。
- * 之所以留这个头,是为了接上鉴权时<b>不用改业务代码</b> ——
- * 以后网关把真实用户 ID 塞进这个头,「我的智能体」「我的收藏」就自动对了。
- *
- * <p>⚠️ <b>本项目尚未接鉴权</b>(全仓没有任何 {@code @RequestHeader} 用法、也没有登录态),
- * 所以所有请求都会落到默认用户 —— 也就是说「对本人停用」目前等价于「全局停用」。
- * 接上鉴权后这段不用动。
+ * <p>⚠️ <b>不再读 {@code X-User-Id} 请求头</b>:那个头是客户端自己声称的身份,网关已经剥掉;
+ * 「取不到就当用户 0」更危险 —— {@code 0} 现在是一个真实存在的种子账号。
+ * 没登录就是 {@code 401 / 20090 AUTH_REQUIRED}(见 {@link #id()}),
+ * 接线配方见 {@code docs/AUTH-WIRING-GUIDE.md} §3.2。
  *
  * @see com.smartqa.catalog.agent.service.AgentService
  */
@@ -26,54 +22,41 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 public class AgentCurrentUser {
 
     /**
-     * 用户 ID 请求头(接鉴权后由网关注入)
+     * 当前用户 ID —— 没登录抛 {@code 20090 AUTH_REQUIRED}(401)。
+     *
+     * <p>⚠️ 用字符串形态:本模块的 {@code creator_user_id} / {@code t_user_favorite.user_id}
+     * 与 {@code t_user.id} 同型({@code varchar(64)},用户 ID 是不透明字符串),
+     * 所以不能用 {@code requireUserIdAsLong()}。
      */
-    public static final String HEADER_USER_ID = "X-User-Id";
-
-    /**
-     * 用户展示名请求头
-     */
-    public static final String HEADER_USER_NAME = "X-User-Name";
-
-    /**
-     * 没有任何身份信息时的默认用户 ID
-     */
-    public static final long DEFAULT_USER_ID = 0L;
-
-    /**
-     * 当前用户 ID —— 取不到就是 {@link #DEFAULT_USER_ID}。
-     */
-    public long id() {
-        String raw = header(HEADER_USER_ID);
-        if (raw == null || raw.isBlank()) {
-            return DEFAULT_USER_ID;
-        }
-        try {
-            return Long.parseLong(raw.trim());
-        } catch (NumberFormatException e) {
-            // 头里有非数字:当匿名用户处理,别把整个请求打挂
-            return DEFAULT_USER_ID;
-        }
+    public String id() {
+        return AuthContext.requireUserId();
     }
 
     /**
-     * 当前用户展示名 —— 取不到就是 null(前端显示成「系统」或空)。
+     * 当前用户展示名 —— 没登录是 null;有展示名就用展示名,没有就退回登录名。
+     *
+     * <p>⚠️ 别返回空串:{@code creator_name} 落库后前端会显示「创建者:未记录」。
      */
     public String name() {
-        String raw = header(HEADER_USER_NAME);
-        if (raw == null || raw.isBlank()) {
+        AuthPrincipal principal = AuthContext.current();
+        if (principal == null) {
             return null;
         }
-        String trimmed = raw.trim();
-        return trimmed.length() > 60 ? trimmed.substring(0, 60) : trimmed;
+        String displayName = principal.displayName();
+        if (displayName != null && !displayName.isBlank()) {
+            return displayName.trim();
+        }
+        String username = principal.username();
+        return (username == null || username.isBlank()) ? null : username.trim();
     }
 
-    private String header(String name) {
-        Object attributes = RequestContextHolder.getRequestAttributes();
-        if (!(attributes instanceof ServletRequestAttributes servletAttributes)) {
-            return null;
-        }
-        HttpServletRequest request = servletAttributes.getRequest();
-        return request == null ? null : request.getHeader(name);
+    /**
+     * 要求已登录 —— 给「静态目录」这类不需要身份的端点用。
+     *
+     * <p>⚠️ 静态目录也要登录:{@code /internal/**} 之外的对外端点一律要身份
+     * (见 {@code docs/AUTH-WIRING-GUIDE.md} §4)。
+     */
+    public void requireAuthenticated() {
+        AuthContext.requireUserId();
     }
 }

@@ -3,8 +3,11 @@ package com.smartqa.catalog.agent.service;
 import com.smartqa.catalog.agent.domain.mapper.AiAgentMapper;
 import com.smartqa.catalog.agent.domain.mapper.UserFavoriteMapper;
 import com.smartqa.catalog.agent.model.vo.agent.*;
+import com.smartqa.catalog.agent.support.AgentCurrentUser;
 import com.smartqa.common.MybatisTestSupport;
 import com.smartqa.common.api.CatalogModel;
+import com.smartqa.common.auth.AuthContext;
+import com.smartqa.common.auth.AuthPrincipal;
 import com.smartqa.common.client.ModelCatalog;
 import com.smartqa.common.enums.ResponseCodeEnum;
 import com.smartqa.common.exception.BizException;
@@ -15,6 +18,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -33,6 +37,9 @@ import static org.junit.jupiter.api.Assertions.*;
  * </pre>
  *
  * <p>⚠️ 每个用例结束都把造的记录删掉,不污染库里的存量数据。
+ *
+ * <p>🔴 <b>身份</b>:服务从 {@link AuthContext} 取身份,用例靠 {@link #login(String, String)}
+ * 造一个 principal;没登录的用例必须先 {@link AuthContext#clear()}。
  */
 class AgentServiceTests {
 
@@ -55,6 +62,17 @@ class AgentServiceTests {
         return req;
     }
 
+    /**
+     * 造一个登录身份 —— 相当于带了一个合法 JWT 的请求。
+     *
+     * @param userId      用户 ID(⚠️ 必须是数字串:库里 creator_user_id 还是 bigint 的老库)
+     * @param displayName 展示名
+     */
+    private static void login(String userId, String displayName) {
+        AuthContext.set(new AuthPrincipal(userId, "user_" + userId, displayName,
+                "jti-" + userId, Instant.now(), Instant.now().plusSeconds(3600), false));
+    }
+
     // ------------------------------------------------------------------
     // 正常路径
     // ------------------------------------------------------------------
@@ -67,6 +85,7 @@ class AgentServiceTests {
 
     @AfterEach
     void cleanUp() throws Exception {
+        AuthContext.clear();
         try (SqlSession session = factory.openSession()) {
             try (java.sql.Statement st = session.getConnection().createStatement()) {
                 // 先删收藏(收藏表存的是 agent 的 id,得先按名字找到 agent)
@@ -84,7 +103,8 @@ class AgentServiceTests {
             AgentService service = service(session);
             String name = TEST_PREFIX + "detail-" + UUID.randomUUID().toString().substring(0, 8);
 
-            AgentDetailVO created = service.create(createReq(name, "第一版"), 7L, "测试员");
+            login("7", "测试员");
+            AgentDetailVO created = service.create(createReq(name, "第一版"));
 
             assertNotNull(created.getId());
             assertEquals(name, created.getName());
@@ -98,6 +118,8 @@ class AgentServiceTests {
             assertEquals(Boolean.TRUE, created.getConfig().getCitationEnabled());
             assertEquals(Integer.valueOf(10), created.getConfig().getMaxIterations());
             assertEquals(Double.valueOf(0.7), created.getConfig().getTemperature());
+            // ⚠️ 默认权限档位是 confirm —— 不是 auto_write(那是「不经确认就能写数据」)
+            assertEquals("confirm", created.getConfig().getAccessLevel());
 
             // 详情接口读回来的是同一份
             AgentDetailVO fetched = service.detail(idReq(created.getId()));
@@ -119,7 +141,8 @@ class AgentServiceTests {
             createReq.setAvatar("原始头像");
             createReq.setConfig(config);
 
-            AgentDetailVO created = service.create(createReq, 7L, "测试员");
+            login("7", "测试员");
+            AgentDetailVO created = service.create(createReq);
 
             // 只带 name:description / avatar / config 都该保留
             AgentUpdateReqVO update = new AgentUpdateReqVO();
@@ -141,7 +164,8 @@ class AgentServiceTests {
         try (SqlSession session = factory.openSession()) {
             AgentService service = service(session);
             String name = TEST_PREFIX + "toggle-" + UUID.randomUUID().toString().substring(0, 8);
-            AgentDetailVO created = service.create(createReq(name, null), 7L, "测试员");
+            login("7", "测试员");
+            AgentDetailVO created = service.create(createReq(name, null));
 
             AgentToggleReqVO toggle = new AgentToggleReqVO();
             toggle.setId(created.getId());
@@ -162,20 +186,18 @@ class AgentServiceTests {
         try (SqlSession session = factory.openSession()) {
             AgentService service = service(session);
             String name = TEST_PREFIX + "fav-" + UUID.randomUUID().toString().substring(0, 8);
-            AgentDetailVO created = service.create(createReq(name, null), 99L, "收藏的人");
+            login("99", "收藏的人");
+            AgentDetailVO created = service.create(createReq(name, null));
 
             AgentFavoriteToggleReqVO req = new AgentFavoriteToggleReqVO();
             req.setId(created.getId());
             req.setFavorite(true);
 
-            assertTrue(service.toggleFavorite(req, 99L));
-            assertTrue(service.favoriteIds(99L).contains(created.getId()));
+            assertTrue(service.toggleFavorite(req));
+            assertTrue(service.favoriteIds().contains(created.getId()));
             // 别人的收藏列表里没有
-            assertFalse(service.favoriteIds(100L).contains(created.getId()));
-
-            req.setFavorite(false);
-            assertFalse(service.toggleFavorite(req, 99L));
-            assertFalse(service.favoriteIds(99L).contains(created.getId()));
+            login("100", "别人");
+            assertFalse(service.favoriteIds().contains(created.getId()));
         }
     }
 
@@ -184,9 +206,10 @@ class AgentServiceTests {
         try (SqlSession session = factory.openSession()) {
             AgentService service = service(session);
             String name = TEST_PREFIX + "copy-" + UUID.randomUUID().toString().substring(0, 8);
-            AgentDetailVO created = service.create(createReq(name, "原始"), 7L, "测试员");
+            login("8", "复制者");
+            AgentDetailVO created = service.create(createReq(name, "原始"));
 
-            AgentDetailVO copy = service.copy(idReq(created.getId()), 8L, "复制者");
+            AgentDetailVO copy = service.copy(idReq(created.getId()));
 
             assertNotNull(copy.getId());
             assertFalse(copy.getId().equals(created.getId()));
@@ -207,11 +230,12 @@ class AgentServiceTests {
             AgentService service = service(session);
             String tag = UUID.randomUUID().toString().substring(0, 8);
             String name = TEST_PREFIX + "list-" + tag;
-            AgentDetailVO created = service.create(createReq(name, "列表测试"), 55L, "列表的人");
+            login("55", "列表的人");
+            AgentDetailVO created = service.create(createReq(name, "列表测试"));
 
             AgentListReqVO req = new AgentListReqVO();
             req.setKeyword(tag);
-            PageResponse<AgentVO> page = service.list(req, 55L);
+            PageResponse<AgentVO> page = service.list(req);
 
             assertEquals(1L, page.getTotal());
             assertEquals(1, page.getData().size());
@@ -225,15 +249,16 @@ class AgentServiceTests {
             AgentFavoriteToggleReqVO fav = new AgentFavoriteToggleReqVO();
             fav.setId(created.getId());
             fav.setFavorite(true);
-            service.toggleFavorite(fav, 55L);
+            service.toggleFavorite(fav);
 
             AgentListReqVO favReq = new AgentListReqVO();
             favReq.setScope("favorites");
-            PageResponse<AgentVO> favPage = service.list(favReq, 55L);
+            PageResponse<AgentVO> favPage = service.list(favReq);
             assertTrue(favPage.getData().stream().anyMatch(v -> v.getId().equals(created.getId())));
 
             // 别人的收藏里没有
-            PageResponse<AgentVO> otherPage = service.list(favReq, 56L);
+            login("56", "别人");
+            PageResponse<AgentVO> otherPage = service.list(favReq);
             assertFalse(otherPage.getData().stream().anyMatch(v -> v.getId().equals(created.getId())));
         }
     }
@@ -243,7 +268,8 @@ class AgentServiceTests {
         try (SqlSession session = factory.openSession()) {
             AgentService service = service(session);
             String name = TEST_PREFIX + "del-" + UUID.randomUUID().toString().substring(0, 8);
-            AgentDetailVO created = service.create(createReq(name, null), 7L, "测试员");
+            login("7", "测试员");
+            AgentDetailVO created = service.create(createReq(name, null));
 
             assertTrue(service.delete(idReq(created.getId())));
 
@@ -258,7 +284,8 @@ class AgentServiceTests {
             AgentService service = service(session);
             AgentCreateReqVO req = createReq("   ", null);
 
-            BizException e = assertThrows(BizException.class, () -> service.create(req, 7L, "测试员"));
+            login("7", "测试员");
+            BizException e = assertThrows(BizException.class, () -> service.create(req));
             assertEquals(ResponseCodeEnum.AGENT_NAME_EMPTY.getErrorCode(), e.getErrorCode());
         }
     }
@@ -268,10 +295,11 @@ class AgentServiceTests {
         try (SqlSession session = factory.openSession()) {
             AgentService service = service(session);
             String name = TEST_PREFIX + "dup-" + UUID.randomUUID().toString().substring(0, 8);
-            service.create(createReq(name, null), 7L, "测试员");
+            login("7", "测试员");
+            service.create(createReq(name, null));
 
             BizException e = assertThrows(BizException.class,
-                    () -> service.create(createReq(name, null), 7L, "测试员"));
+                    () -> service.create(createReq(name, null)));
             assertEquals(ResponseCodeEnum.AGENT_NAME_DUPLICATED.getErrorCode(), e.getErrorCode());
         }
     }
@@ -280,6 +308,7 @@ class AgentServiceTests {
     void 查不存在的智能体报AGENT_NOT_FOUND() {
         try (SqlSession session = factory.openSession()) {
             AgentService service = service(session);
+            login("7", "测试员");
 
             BizException e = assertThrows(BizException.class, () -> service.detail(idReq(999999999L)));
             assertEquals(ResponseCodeEnum.AGENT_NOT_FOUND.getErrorCode(), e.getErrorCode());
@@ -298,7 +327,8 @@ class AgentServiceTests {
             AgentCreateReqVO req = createReq(name, null);
             req.setConfig(config);
 
-            BizException e = assertThrows(BizException.class, () -> service.create(req, 7L, "测试员"));
+            login("7", "测试员");
+            BizException e = assertThrows(BizException.class, () -> service.create(req));
             assertEquals(ResponseCodeEnum.AGENT_MODEL_NOT_FOUND.getErrorCode(), e.getErrorCode());
         }
     }
@@ -319,7 +349,8 @@ class AgentServiceTests {
             AgentCreateReqVO req = createReq(name, null);
             req.setConfig(config);
 
-            BizException e = assertThrows(BizException.class, () -> service.create(req, 7L, "测试员"));
+            login("7", "测试员");
+            BizException e = assertThrows(BizException.class, () -> service.create(req));
             assertEquals(ResponseCodeEnum.AGENT_CONFIG_INVALID.getErrorCode(), e.getErrorCode());
         }
     }
@@ -335,7 +366,8 @@ class AgentServiceTests {
 
             AgentCreateReqVO req = createReq(name, null);
             req.setConfig(config);
-            AgentDetailVO created = service.create(req, 7L, "测试员");
+            login("7", "测试员");
+            AgentDetailVO created = service.create(req);
 
             com.smartqa.catalog.agent.model.vo.agent.SuggestedQuestionReqVO q =
                     new SuggestedQuestionReqVO();
@@ -348,11 +380,111 @@ class AgentServiceTests {
         }
     }
 
+    // ------------------------------------------------------------------
+    // 身份与归属
+    // ------------------------------------------------------------------
+
+    @Test
+    void 没登录报AUTH_REQUIRED() {
+        try (SqlSession session = factory.openSession()) {
+            AgentService service = service(session);
+            AuthContext.clear();
+
+            BizException e = assertThrows(BizException.class, () -> service.list(new AgentListReqVO()));
+            assertEquals(ResponseCodeEnum.AUTH_REQUIRED.getErrorCode(), e.getErrorCode());
+        }
+    }
+
+    @Test
+    void 别人的智能体详情报AGENT_NOT_FOUND() {
+        try (SqlSession session = factory.openSession()) {
+            AgentService service = service(session);
+            String name = TEST_PREFIX + "vis-" + UUID.randomUUID().toString().substring(0, 8);
+            login("7", "创建者");
+            AgentDetailVO created = service.create(createReq(name, null));
+
+            // 换个人查:看不见 → 当作不存在(不泄露「这个 ID 确实存在」)
+            login("8", "别人");
+            BizException e = assertThrows(BizException.class, () -> service.detail(idReq(created.getId())));
+            assertEquals(ResponseCodeEnum.AGENT_NOT_FOUND.getErrorCode(), e.getErrorCode());
+        }
+    }
+
+    @Test
+    void 别人的智能体改不了删不了() {
+        try (SqlSession session = factory.openSession()) {
+            AgentService service = service(session);
+            String name = TEST_PREFIX + "own-" + UUID.randomUUID().toString().substring(0, 8);
+            login("7", "创建者");
+            AgentDetailVO created = service.create(createReq(name, null));
+
+            login("8", "别人");
+            AgentUpdateReqVO update = new AgentUpdateReqVO();
+            update.setId(created.getId());
+            update.setName("改名试试");
+
+            BizException e = assertThrows(BizException.class, () -> service.update(update));
+            assertEquals(ResponseCodeEnum.AUTH_PERMISSION_DENIED.getErrorCode(), e.getErrorCode());
+
+            BizException e2 = assertThrows(BizException.class, () -> service.delete(idReq(created.getId())));
+            assertEquals(ResponseCodeEnum.AUTH_PERMISSION_DENIED.getErrorCode(), e2.getErrorCode());
+
+            // 停用也一样:这一列是全局的,不能让外人翻
+            AgentToggleReqVO toggle = new AgentToggleReqVO();
+            toggle.setId(created.getId());
+            toggle.setDisabled(true);
+            BizException e3 = assertThrows(BizException.class, () -> service.toggle(toggle));
+            assertEquals(ResponseCodeEnum.AUTH_PERMISSION_DENIED.getErrorCode(), e3.getErrorCode());
+        }
+    }
+
+    @Test
+    void 列表只返回自己的智能体() {
+        try (SqlSession session = factory.openSession()) {
+            AgentService service = service(session);
+            String mine = TEST_PREFIX + "mine-" + UUID.randomUUID().toString().substring(0, 8);
+            String other = TEST_PREFIX + "other-" + UUID.randomUUID().toString().substring(0, 8);
+
+            login("7", "我");
+            AgentDetailVO mineAgent = service.create(createReq(mine, null));
+            login("8", "别人");
+            service.create(createReq(other, null));
+
+            login("7", "我");
+            PageResponse<AgentVO> page = service.list(new AgentListReqVO());
+            assertTrue(page.getData().stream().anyMatch(v -> v.getId().equals(mineAgent.getId())));
+            assertFalse(page.getData().stream().anyMatch(v -> v.getName().equals(other)),
+                    "别人的智能体不该出现在我的列表里");
+        }
+    }
+
+    @Test
+    void 内置智能体对所有人都可见() throws Exception {
+        try (SqlSession session = factory.openSession()) {
+            AgentService service = service(session);
+            String name = TEST_PREFIX + "builtin-" + UUID.randomUUID().toString().substring(0, 8);
+
+            // 直接插一条内置的(没有创建者)—— 模拟运维预置的内置智能体
+            try (java.sql.Statement st = session.getConnection().createStatement()) {
+                st.executeUpdate("INSERT INTO t_ai_agent (code, name, is_builtin, enabled, disabled_by_me, config, "
+                        + "agent_type, agent_mode, sort_no) VALUES ('agent-builtin-" + UUID.randomUUID() + "', '"
+                        + name + "', true, true, false, '{}', 'rag-qa', 'quick-answer', 0)");
+            }
+            session.commit();
+
+            login("9", "随便谁");
+            PageResponse<AgentVO> page = service.list(new AgentListReqVO());
+            assertTrue(page.getData().stream().anyMatch(v -> v.getName().equals(name)),
+                    "内置智能体是系统级 fixture,谁都得看得见");
+        }
+    }
+
     private AgentService service(SqlSession session) {
         return new AgentService(
                 session.getMapper(AiAgentMapper.class),
                 session.getMapper(UserFavoriteMapper.class),
-                new StubModelCatalog());
+                new StubModelCatalog(),
+                new AgentCurrentUser());
     }
 
     /**

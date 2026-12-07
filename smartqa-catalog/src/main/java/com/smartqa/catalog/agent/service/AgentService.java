@@ -4,6 +4,8 @@ import com.smartqa.catalog.agent.domain.dos.AiAgentDO;
 import com.smartqa.catalog.agent.domain.mapper.AiAgentMapper;
 import com.smartqa.catalog.agent.domain.mapper.UserFavoriteMapper;
 import com.smartqa.catalog.agent.model.vo.agent.*;
+import com.smartqa.catalog.agent.support.AgentCurrentUser;
+import com.smartqa.common.auth.AuthContext;
 import com.smartqa.common.client.ModelCatalog;
 import com.smartqa.common.enums.ResponseCodeEnum;
 import com.smartqa.common.exception.BizException;
@@ -17,6 +19,9 @@ import java.util.*;
 
 /**
  * 智能体服务 —— 智能体的增删改查 / 启停 / 复制 / 收藏。
+ *
+ * <p>🔴 <b>身份一律从 {@link com.smartqa.common.auth.AuthContext} 取</b>(经 {@link AgentCurrentUser}),
+ * 不再读请求头 {@code X-User-Id} —— 那个头是客户端自己声称的身份。没登录 = {@code 401 / 20090}。
  *
  * <p><b>两层结构</b>(照抄 WeKnora {@code internal/types/custom_agent.go:100-130}):主表只放展示字段,
  * 其余全在 {@code config} 这一列 jsonb 里。
@@ -68,11 +73,14 @@ public class AgentService {
     private final AiAgentMapper agentMapper;
     private final UserFavoriteMapper favoriteMapper;
     private final ModelCatalog modelCatalog;
+    private final AgentCurrentUser currentUser;
 
-    public AgentService(AiAgentMapper agentMapper, UserFavoriteMapper favoriteMapper, ModelCatalog modelCatalog) {
+    public AgentService(AiAgentMapper agentMapper, UserFavoriteMapper favoriteMapper, ModelCatalog modelCatalog,
+                        AgentCurrentUser currentUser) {
         this.agentMapper = agentMapper;
         this.favoriteMapper = favoriteMapper;
         this.modelCatalog = modelCatalog;
+        this.currentUser = currentUser;
     }
 
     // ------------------------------------------------------------------
@@ -83,10 +91,14 @@ public class AgentService {
      * 智能体列表 —— 分页。三个筛选可叠加:{@code creator}(谁建的)、{@code keyword}(搜什么)、
      * {@code scope}(看哪一批)。
      *
-     * @param req    入参(current / size 来自 {@code BasePageQuery})
-     * @param userId 当前用户 —— 「我创建的」「我收藏的」靠它区分
+     * <p>⚠️ <b>可见性</b>:只返回「我自己建的」+「内置的」(过滤条件在
+     * {@link AiAgentMapper#FILTER} 里)。别人的智能体一律看不见 —— 详情里带着系统提示词、
+     * 知识库 / MCP 的 ID,不该随便让别人读到。
+     *
+     * @param req 入参(current / size 来自 {@code BasePageQuery})
      */
-    public PageResponse<AgentVO> list(AgentListReqVO req, long userId) {
+    public PageResponse<AgentVO> list(AgentListReqVO req) {
+        String userId = currentUser.id();
         int current = req.currentOrDefault();
         int size = req.sizeOrDefault();
         // ⚠️ offset 用 long:页码无上限,(current-1)*size 在 int 里会溢出成负数
@@ -112,9 +124,12 @@ public class AgentService {
 
     /**
      * 智能体详情 —— 列表项 + 配置体。
+     *
+     * <p>⚠️ 别人的智能体一律报 {@code 20029 AGENT_NOT_FOUND}(不报「无权限」)——
+     * 报 403 等于告诉对方「这个 ID 确实存在」。
      */
     public AgentDetailVO detail(AgentIdReqVO req) {
-        return toDetail(requireAgent(req.getId()));
+        return toDetail(requireVisibleAgent(req.getId()));
     }
 
     // ------------------------------------------------------------------
@@ -122,12 +137,11 @@ public class AgentService {
     // ------------------------------------------------------------------
 
     /**
-     * 新建智能体。
-     *
-     * @param userId   当前用户(创建者)
-     * @param userName 当前用户展示名(来源徽章,可空)
+     * 新建智能体 —— 创建者就是当前登录用户。
      */
-    public AgentDetailVO create(AgentCreateReqVO req, long userId, String userName) {
+    public AgentDetailVO create(AgentCreateReqVO req) {
+        String userId = currentUser.id();
+        String userName = currentUser.name();
         String name = req.getName() == null ? "" : req.getName().trim();
         if (name.isEmpty()) {
             throw new BizException(ResponseCodeEnum.AGENT_NAME_EMPTY);
@@ -174,12 +188,16 @@ public class AgentService {
 
     /**
      * 编辑智能体 —— <b>没带的字段保留原值</b>,不是置空。
+     *
+     * <p>⚠️ <b>只有创建者能改</b>:不是本人的 → {@code 20097 AUTH_PERMISSION_DENIED}(403)。
+     * 顺序是「先查出来再比 owner」—— 反过来会有 TOCTOU 窗口。
      */
     public AgentDetailVO update(AgentUpdateReqVO req) {
         AiAgentDO row = requireAgent(req.getId());
         if (Boolean.TRUE.equals(row.getIsBuiltin())) {
             throw new BizException(ResponseCodeEnum.AGENT_BUILTIN_CANT_UPDATE);
         }
+        requireOwner(row);
 
         String name = row.getName();
         if (req.getName() != null) {
@@ -222,12 +240,15 @@ public class AgentService {
 
     /**
      * 删除智能体 —— 软删(内置智能体不许删)。
+     *
+     * <p>⚠️ <b>只有创建者能删</b>:不是本人的 → {@code 20097 AUTH_PERMISSION_DENIED}(403)。
      */
     public boolean delete(AgentIdReqVO req) {
         AiAgentDO row = requireAgent(req.getId());
         if (Boolean.TRUE.equals(row.getIsBuiltin())) {
             throw new BizException(ResponseCodeEnum.AGENT_BUILTIN_CANT_DELETE);
         }
+        requireOwner(row);
         agentMapper.softDelete(row.getId());
         log.info("[agent] 删除智能体 id={} code={}", row.getId(), row.getCode());
         return true;
@@ -238,13 +259,15 @@ public class AgentService {
     // ------------------------------------------------------------------
 
     /**
-     * 复制智能体 —— 副本名字加「副本」后缀,内置标记清掉(副本是新的自定义智能体)。
+     * 复制智能体 —— 副本名字加「副本」后缀,内置标记清掉(副本是新的自定义智能体,归当前用户)。
      *
      * <p>⚠️ WeKnora 的 {@code CopyAgent} 复制前要校验知识库可见范围;本模块够不着知识库服务,
      * 所以<b>不</b>做那一步 —— 绑定的是不透明 ID 数组,复制的是同一组 ID,含义不变。
      */
-    public AgentDetailVO copy(AgentIdReqVO req, long userId, String userName) {
-        AiAgentDO src = requireAgent(req.getId());
+    public AgentDetailVO copy(AgentIdReqVO req) {
+        String userId = currentUser.id();
+        String userName = currentUser.name();
+        AiAgentDO src = requireVisibleAgent(req.getId());
         String name = uniqueCopyName(src.getName());
 
         AiAgentDO row = AiAgentDO.builder()
@@ -283,6 +306,7 @@ public class AgentService {
      */
     public AgentVO toggle(AgentToggleReqVO req) {
         AiAgentDO row = requireAgent(req.getId());
+        requireOwner(row);
         agentMapper.updateDisabledByMe(row.getId(), Boolean.TRUE.equals(req.getDisabled()));
         return toVO(agentMapper.selectActiveById(row.getId()));
     }
@@ -294,7 +318,8 @@ public class AgentService {
     /**
      * 当前用户收藏的智能体 ID 列表 —— 「收藏」tab 用它标星。
      */
-    public List<Long> favoriteIds(long userId) {
+    public List<Long> favoriteIds() {
+        String userId = currentUser.id();
         List<String> raw = favoriteMapper.listResourceIds(userId, UserFavoriteMapper.TYPE_AGENT);
         List<Long> ids = new ArrayList<>(raw.size());
         for (String item : raw) {
@@ -313,8 +338,9 @@ public class AgentService {
      *
      * @return 收藏后的状态(true = 已收藏)
      */
-    public boolean toggleFavorite(AgentFavoriteToggleReqVO req, long userId) {
-        requireAgent(req.getId());
+    public boolean toggleFavorite(AgentFavoriteToggleReqVO req) {
+        String userId = currentUser.id();
+        requireVisibleAgent(req.getId());
         String resourceId = String.valueOf(req.getId());
         boolean favorite = Boolean.TRUE.equals(req.getFavorite());
         try {
@@ -344,7 +370,7 @@ public class AgentService {
      * 本模块<b>够不着</b>(业务模块之间只依赖 common)—— 所以取智能体自己配的开场问题,不编数据。
      */
     public List<SuggestedQuestionVO> suggestedQuestions(SuggestedQuestionReqVO req) {
-        AiAgentDO row = requireAgent(req.getId());
+        AiAgentDO row = requireVisibleAgent(req.getId());
         AgentConfigVO config = readConfig(row);
         List<String> starters = config.getStarterQuestions();
         if (starters == null || starters.isEmpty()) {
@@ -371,6 +397,17 @@ public class AgentService {
     // ------------------------------------------------------------------
     // 内部:DO → VO
     // ------------------------------------------------------------------
+
+    /**
+     * 服务间读配置 —— <b>不做归属校验</b>。
+     *
+     * <p>⚠️ 给 {@code GET /internal/catalog/agents/{id}} 用:服务间调用没有用户身份,
+     * 「这个用户能不能用这个智能体」要由调用方(chat)在有身份的那一侧判断。
+     * 公网侧走 {@link #detail(AgentIdReqVO)},那里有可见性校验。
+     */
+    public AgentDetailVO detailForInternal(Long id) {
+        return toDetail(requireAgent(id));
+    }
 
     /**
      * DO → 列表项。徽章字段(联网搜索 / 知识库 / 多轮 / MCP / 技能)都来自配置体。
@@ -671,6 +708,42 @@ public class AgentService {
             throw new BizException(ResponseCodeEnum.AGENT_NOT_FOUND);
         }
         return row;
+    }
+
+    /**
+     * 读之前先判「这个智能体对我可见吗」—— 不可见就当不存在({@code 20029})。
+     *
+     * <p>⚠️ 可见 = <b>我建的</b> 或 <b>内置的</b>。别人的智能体一律看不见:
+     * 详情里带着系统提示词和知识库 / MCP 的 ID。
+     */
+    private AiAgentDO requireVisibleAgent(Long id) {
+        AiAgentDO row = requireAgent(id);
+        if (!visibleToCurrentUser(row)) {
+            throw new BizException(ResponseCodeEnum.AGENT_NOT_FOUND);
+        }
+        return row;
+    }
+
+    /**
+     * 写之前先判「这个智能体是不是我建的」—— 不是就 {@code 20097}(403)。
+     *
+     * <p>⚠️ <b>顺序不能反</b>:必须先按 id 把行查出来,再拿它的 {@code creator_user_id} 比 ——
+     * 反过来(先比再查)会有 TOCTOU 窗口。
+     */
+    private void requireOwner(AiAgentDO row) {
+        AuthContext.requireOwner(row.getCreatorUserId());
+    }
+
+    /**
+     * 这个智能体对当前用户可见吗 —— 我建的,或者内置的。
+     */
+    private boolean visibleToCurrentUser(AiAgentDO row) {
+        if (Boolean.TRUE.equals(row.getIsBuiltin())) {
+            return true;
+        }
+        String creator = row.getCreatorUserId();
+        // ⚠️ creator 为 null = 历史无主行(既不是我建的,也不是内置的)—— 对谁都不可见
+        return creator != null && creator.equals(currentUser.id());
     }
 
     private String blankToNull(String value) {
