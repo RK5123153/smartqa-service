@@ -203,6 +203,21 @@ OrgRoleResolver orgRoleResolver(OrganizationMemberMapper mapper) {
 
 ---
 
+### 4.1 模块级闸门的标准做法（knowledge / media / catalog 已落地）
+
+三个模块各自加了一套「必须登录」的模块级闸门，做法统一：
+
+- `support/AuthRequiredInterceptor` + `config/XxxWebMvcConfig`（`addPathPatterns("/**")`），
+  **放行名单读公共配置 `smartqa.auth.permit-paths`** —— 要加免登录路径找 be-auth 改 `application-common.yml`，**别在模块里私开洞**；
+- **一个模块只放一个**（agent 端点各自再显式 `requireUserId()` / `requireOwner()`，双层不冲突）；
+- ⚠️ 比路径前**先剥掉 context path**：否则部署在子路径下时 `/internal/**` 会被误拦（be-catalog-toolbox 实测并写进单测）；
+- **`/internal/**` 必须始终放行** —— 服务间调用不带用户 token；
+- 闸门在业务层，**不看 shadow / enforced** → 接线即 401（见 §0.1）。
+
+> 下一轮由 be-auth 收口到 `com.smartqa.common.auth`（三个模块各 ~60 行重复实现），模块侧换成公共实现即可。
+
+---
+
 ## 5. 前端要做什么（fe-api / fe-views）
 
 1. 登录页调 `POST /v1/auth/login`（`{username, password}`），拿到 `{token, tokenType:"Bearer", expiresAt, mustChangePassword, user}`。
@@ -264,6 +279,21 @@ qa 查库（只读）确认：`t_member` **活成员行 0**（全表 1 行且已
 > **T23 的放行条件 = 该脚本执行完且核对通过**；在此之前不要切 enforced —— 否则等于把「全员 403」当成正式状态交付。
 
 > ⚠️ 提醒：接线本身已经是拦截点（见 §0.1），所以「不切 enforced」并不能避免 401 —— 它只能避免「把 401 当成系统正式状态交付」。
+
+### 7.3 T24 必探：**worker 角色（8087）也会装配 controller 与鉴权过滤器**
+
+代码事实（`KnowledgeWorkerApplication`）：`scanBasePackages = {"com.smartqa.knowledge", "com.smartqa.common"}`
+→ **controller 会被注册**（类上没有 `role` 条件，只有 MQ 的 3 个类有），**`JwtAuthFilter` 也会生效**（common 被扫到）。
+
+但 be-knowledge 实测**线上旧 jar**：`GET 8087/customer-service/knowledge-base/list` → **404**，而 8084 同路径 200；
+`GET 8087/actuator/health` → 200。也就是**线上现状是「worker 不出业务端点」，而代码看上去应该会出**。
+
+→ **T24 必须复探 8087**（旧 jar 的行为不能当新包的结论）：
+- 若新包上 8087 **仍然 404** → 现状不变，记一笔「代码与线上的差异未解释」；
+- 若新包上 8087 **开始出端点** → 它必须和 8084 一样被鉴权覆盖（`JwtAuthFilter` + `AuthRequiredInterceptor` 都在），
+  **enforced 下应是 401/20090**；出现 200 就说明有未受保护的旁路。
+- 下一轮建议：给 knowledge 的 controller 加 `@ConditionalOnProperty(prefix="app.knowledge", name="role", havingValue="api")`，
+  或给 worker 设 `spring.main.web-application-type=none`，把「代码上会出、线上没出」这个差异消掉（**本轮不做**）。
 
 ---
 
