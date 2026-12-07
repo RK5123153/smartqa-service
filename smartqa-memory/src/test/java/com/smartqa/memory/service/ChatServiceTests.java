@@ -2,10 +2,12 @@ package com.smartqa.memory.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.smartqa.common.MybatisTestSupport;
+import com.smartqa.common.auth.AuthContext;
+import com.smartqa.common.auth.AuthPrincipal;
 import com.smartqa.common.enums.ResponseCodeEnum;
 import com.smartqa.common.exception.BizException;
 import com.smartqa.common.support.TurnMeta;
-import com.smartqa.common.MybatisTestSupport;
+import com.smartqa.memory.config.ChatAccessProperties;
 import com.smartqa.memory.config.ChatMemoryOperations;
 import com.smartqa.memory.domain.dos.ChatDO;
 import com.smartqa.memory.domain.dos.ChatMessageDO;
@@ -23,14 +25,17 @@ import com.smartqa.memory.model.vo.chat.RollbackTurnRspVO;
 import com.smartqa.memory.service.ChatService;
 import com.smartqa.memory.service.ChatServiceImpl;
 import com.smartqa.memory.service.ChatSessionService;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.apache.ibatis.session.SqlSession;
 import org.apache.ibatis.session.SqlSessionFactory;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.memory.ChatMemoryRepository;
@@ -65,8 +70,16 @@ class ChatServiceTests {
         factory = MybatisTestSupport.sessionFactory(com.smartqa.memory.domain.mapper.ChatMapper.class, com.smartqa.memory.domain.mapper.ChatMessageMapper.class);
     }
 
+    @BeforeEach
+    void login() {
+        // ⚠️ 身份接线之后,会话的读写都要有身份 —— 测试里统一以 user_id=1 登录
+        AuthContext.set(new AuthPrincipal("1", "user-1", "用户", "jti",
+                Instant.now(), Instant.now().plusSeconds(3600), false));
+    }
+
     @AfterEach
     void cleanUp() {
+        AuthContext.clear();
         if (testUuid == null) {
             return;
         }
@@ -79,9 +92,22 @@ class ChatServiceTests {
         }
     }
 
+    /** 归属判定 —— 运维名单留空(测试只关心「自己的会话」) */
+    private static ChatAccessGuard accessGuard() {
+        ChatAccessProperties properties = new ChatAccessProperties();
+        properties.setLegacyAdminUserIds(Set.of());
+        return new ChatAccessGuard(properties);
+    }
+
+    /** 当前调用者的可见范围 */
+    private static ChatAccessGuard.Scope scope() {
+        return new ChatAccessGuard.Scope(1L, false);
+    }
+
     /** 用真 Mapper 搭一套 service(不依赖 Spring 代理,事务由测试自己 commit) */
     private ChatService service(SqlSession session) {
-        return new ChatServiceImpl(sessionService(session), new ChatMemoryOperations(memoryRepository));
+        return new ChatServiceImpl(sessionService(session), new ChatMemoryOperations(memoryRepository),
+                accessGuard());
     }
 
     /** 归档服务(测「会话存不存在」这类问题时直接用它) */
@@ -173,7 +199,7 @@ class ChatServiceTests {
             testUuid = rsp.getUuid();
             session.commit();
 
-            assertTrue(session.getMapper(ChatMapper.class).listLatestChats(ChatSessionService.SCENE_CHAT, 50).stream()
+            assertTrue(session.getMapper(ChatMapper.class).listLatestChats(ChatSessionService.SCENE_CHAT, 1L, false, 50).stream()
                             .anyMatch(c -> testUuid.equals(c.getUuid())),
                     "新会话应该出现在最近列表里");
         }
@@ -255,7 +281,7 @@ class ChatServiceTests {
             session.commit();
 
             Long chatId = session.getMapper(ChatMapper.class).selectByUuid(testUuid).getId();
-            assertTrue(sessionService(session).softDelete(testUuid));
+            assertTrue(sessionService(session).softDelete(scope(), testUuid));
             session.commit();
 
             BizException ex = assertThrows(BizException.class, () -> service.renameChatSummary(
@@ -314,7 +340,7 @@ class ChatServiceTests {
             NewChatRspVO rsp = service.newChat(NewChatReqVO.builder().message("先软删").build());
             testUuid = rsp.getUuid();
             session.commit();
-            assertTrue(sessionService(session).softDelete(testUuid));
+            assertTrue(sessionService(session).softDelete(scope(), testUuid));
             session.commit();
 
             service.deleteChat(DeleteChatReqVO.builder().uuid(testUuid).build());
@@ -508,6 +534,44 @@ class ChatServiceTests {
             assertEquals(0, rsp.getData().size());
             assertFalse(rsp.isHasMore());
             assertEquals(0L, rsp.getTotalTurns());
+        }
+    }
+
+    @Test
+    @DisplayName("归档补建的会话 → 不进侧边栏;显式开的会话 → 进")
+    void implicitSessionsStayOutOfTheSidebar() {
+        String implicitUuid = "it-implicit-" + UUID.randomUUID();
+        try (SqlSession session = factory.openSession()) {
+            ChatService service = service(session);
+            ChatSessionService archive = sessionService(session);
+
+            // 显式开的会话(走 POST /v1/chats/new 那一路)
+            NewChatRspVO explicitRsp = service.newChat(NewChatReqVO.builder().message("显式开的").build());
+            testUuid = explicitRsp.getUuid();
+            session.commit();
+
+            // 归档补建的会话(用户没显式开过 —— 默认问答 / 探针)
+            archive.record(implicitUuid, "随手问一句", "答一句",
+                    TurnMeta.empty(), ChatSessionService.STATUS_COMPLETED);
+            session.commit();
+
+            List<String> listed = session.getMapper(ChatMapper.class)
+                    .listLatestChats(ChatSessionService.SCENE_CHAT, 1L, false, 100).stream()
+                    .map(ChatDO::getUuid)
+                    .toList();
+            assertTrue(listed.contains(testUuid), "显式开的会话应该在侧边栏里");
+            assertFalse(listed.contains(implicitUuid), "归档补建的会话不该在侧边栏里");
+
+            // 但它本身读得到、也归当前用户 —— 隐藏的是「列表」不是「数据」
+            ChatDO implicit = session.getMapper(ChatMapper.class).selectByUuid(implicitUuid);
+            assertEquals(ChatSessionService.SCENE_IMPLICIT_CHAT, implicit.getScene());
+            assertEquals(1L, implicit.getUserId());
+        } finally {
+            try (SqlSession session = factory.openSession()) {
+                session.getMapper(ChatMapper.class)
+                        .delete(new LambdaQueryWrapper<ChatDO>().eq(ChatDO::getUuid, implicitUuid));
+                session.commit();
+            }
         }
     }
 

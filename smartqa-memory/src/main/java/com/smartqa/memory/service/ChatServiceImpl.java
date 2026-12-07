@@ -24,6 +24,7 @@ import com.smartqa.memory.model.vo.chat.RollbackTurnRspVO;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -45,20 +46,27 @@ public class ChatServiceImpl implements ChatService {
     /** 聊天记忆操作层(Cassandra)—— 删对话时要把记忆窗口一起清掉 */
     private final ChatMemoryOperations memoryOps;
 
-    public ChatServiceImpl(ChatSessionService sessionService, ChatMemoryOperations memoryOps) {
+    /** 归属判定 —— 「只能看/改自己的会话」 */
+    private final ChatAccessGuard accessGuard;
+
+    public ChatServiceImpl(ChatSessionService sessionService, ChatMemoryOperations memoryOps,
+                           ChatAccessGuard accessGuard) {
         this.sessionService = sessionService;
         this.memoryOps = memoryOps;
+        this.accessGuard = accessGuard;
     }
 
     @Override
     public NewChatRspVO newChat(NewChatReqVO newChatReqVO) {
+        // ⚠️ 身份只从 AuthContext 取 —— 新建的会话归当前用户(t_chat.user_id)
+        ChatAccessGuard.Scope scope = accessGuard.currentScope();
         String uuid = UUID.randomUUID().toString();
         String summary = StringUtil.truncate(newChatReqVO.getMessage(), ChatSessionService.SUMMARY_MAX_LENGTH);
 
         // ⚠️ 只写会话头,不写这条提问 —— 提问是聊天接口归档时写的,两处都写历史里就重复了
-        sessionService.createSession(uuid, summary);
+        sessionService.createSession(uuid, summary, scope.userId());
 
-        log.info("[chat] 新建对话 uuid={} summary={}", uuid, summary);
+        log.info("[chat] 新建对话 uuid={} user={} summary={}", uuid, scope.userId(), summary);
 
         return NewChatRspVO.builder()
                 .uuid(uuid)
@@ -71,6 +79,7 @@ public class ChatServiceImpl implements ChatService {
      */
     @Override
     public ChatMessagePageRspVO findChatHistoryMessages(FindChatHistoryMessageReqVO req) {
+        ChatAccessGuard.Scope scope = accessGuard.currentScope();
         // 对话 ID:去掉首尾空白 —— 客户端复制粘贴很容易带上
         String chatId = StrUtil.trim(req.getChatId());
         int size = req.sizeOrDefault();
@@ -79,9 +88,12 @@ public class ChatServiceImpl implements ChatService {
         //    软删的会话不该还能读到历史 —— 会话列表里本来就看不到它,
         //    拿着旧链接却能读出来,等于软删没起作用。
         //    (这一步是唯一的多余查询:chat_uuid 走唯一索引,一次索引查找而已。)
-        if (!sessionService.exists(chatId)) {
+        ChatDO chat = sessionService.findChatByUuid(chatId);
+        if (chat == null || Boolean.TRUE.equals(chat.getDeleted())) {
             throw new BizException(ResponseCodeEnum.CHAT_NOT_FOUND, HttpStatus.NOT_FOUND);
         }
+        // ⚠️ 归属:不是本人的会话 → 403(20097)
+        accessGuard.requireOwned(chat, scope);
 
         CursorUtil.Anchor anchor = decodeCursor(req.getCursor());
 
@@ -151,6 +163,7 @@ public class ChatServiceImpl implements ChatService {
      */
     @Override
     public CursorResponse<FindChatListRspVO> findChatList(FindChatListReqVO req) {
+        ChatAccessGuard.Scope scope = accessGuard.currentScope();
         // ⚠️ 请求体可以是空的(这个接口没有必填项)—— 控制器用 required=false 放它进来
         FindChatListReqVO query = (req == null) ? new FindChatListReqVO() : req;
         int size = query.sizeOrDefault();
@@ -158,8 +171,8 @@ public class ChatServiceImpl implements ChatService {
 
         int limit = size + 1;
         List<ChatDO> chats = (anchor == null)
-                ? sessionService.listChats(limit)
-                : sessionService.listChatsBefore(anchor.sortKey(), anchor.id(), limit);
+                ? sessionService.listChats(scope, limit)
+                : sessionService.listChatsBefore(scope, anchor.sortKey(), anchor.id(), limit);
 
         boolean hasMore = chats.size() > size;
         if (hasMore) {
@@ -184,6 +197,7 @@ public class ChatServiceImpl implements ChatService {
      */
     @Override
     public RenameChatRspVO renameChatSummary(RenameChatReqVO req) {
+        ChatAccessGuard.Scope scope = accessGuard.currentScope();
         Long chatId = req.getId();
 
         // ⚠️ 摘要必须截到列宽以内:t_chat.summary 是 varchar(60),超了直接报
@@ -195,13 +209,20 @@ public class ChatServiceImpl implements ChatService {
             throw new BizException(ResponseCodeEnum.PARAM_NOT_VALID);
         }
 
-        // ⚠️ 影响行数为 0 = 会话不存在**或者已被软删** —— 两种情况对用户是一回事(改不了),
-        //    统一按「会话不存在」404 返回(和查历史、软删的接口口径一致)。
-        if (!sessionService.renameSummary(chatId, summary)) {
+        // ⚠️ 先查出来判归属,再改 —— 不是本人的会话 → 403(20097),不是 404
+        ChatDO chat = sessionService.findChatById(chatId);
+        if (chat == null) {
+            throw new BizException(ResponseCodeEnum.CHAT_NOT_FOUND, HttpStatus.NOT_FOUND);
+        }
+        accessGuard.requireOwned(chat, scope);
+
+        // ⚠️ 影响行数为 0 = 会话**已被软删**(归属判定在上面已经过了) —— 统一按「会话不存在」404 返回
+        //    (和查历史、软删的接口口径一致)。
+        if (!sessionService.renameSummary(scope, chatId, summary)) {
             throw new BizException(ResponseCodeEnum.CHAT_NOT_FOUND, HttpStatus.NOT_FOUND);
         }
 
-        log.info("[chat] 重命名摘要 id={} summary={}", chatId, summary);
+        log.info("[chat] 重命名摘要 id={} user={} summary={}", chatId, scope.userId(), summary);
 
         // ⚠️ 回带「实际入库的值」,不是用户输入的原文:超长的标题被截断了,
         //    前端拿原文刷新本地标题,刷新页面后标题会变短,看着像丢字。
@@ -219,13 +240,21 @@ public class ChatServiceImpl implements ChatService {
      */
     @Override
     public DeleteChatRspVO deleteChat(DeleteChatReqVO req) {
+        ChatAccessGuard.Scope scope = accessGuard.currentScope();
         // uuid 去掉首尾空白 —— 客户端复制粘贴很容易带上
         String uuid = StrUtil.trim(req.getUuid());
 
+        // ⚠️ 先查出来判归属,再删 —— 不是本人的会话 → 403(20097),不是 404
+        ChatDO chat = sessionService.findChatByUuid(uuid);
+        if (chat == null) {
+            throw new BizException(ResponseCodeEnum.CHAT_NOT_FOUND, HttpStatus.NOT_FOUND);
+        }
+        accessGuard.requireOwned(chat, scope);
+
         // ⚠️ 彻底删除:t_chat 的行没了,它下面的消息由外键级联一起删
         //    (fk_chat_message_chat ON DELETE CASCADE,见 ChatMapper#hardDeleteByUuid)
-        //    影响行数为 0 = 没有这个会话 → 404(和查历史、软删的口径一致)
-        if (!sessionService.hardDelete(uuid)) {
+        //    影响行数为 0 = 会话已经被并发删了 → 404(和查历史、软删的口径一致)
+        if (!sessionService.hardDelete(scope, uuid)) {
             throw new BizException(ResponseCodeEnum.CHAT_NOT_FOUND, HttpStatus.NOT_FOUND);
         }
 
@@ -259,7 +288,15 @@ public class ChatServiceImpl implements ChatService {
      */
     @Override
     public RollbackTurnRspVO rollbackLastTurn(String uuid) {
+        ChatAccessGuard.Scope scope = accessGuard.currentScope();
         String chatId = StrUtil.trim(uuid);
+
+        // ⚠️ 归属:不是本人的会话 → 403(20097);压根没有这个会话 → 404
+        ChatDO chat = sessionService.findChatByUuid(chatId);
+        if (chat == null) {
+            throw new BizException(ResponseCodeEnum.CHAT_NOT_FOUND, HttpStatus.NOT_FOUND);
+        }
+        accessGuard.requireOwned(chat, scope);
 
         // 1) 先问归档:最后一轮是什么样子?(只读,不动数据)
         //
@@ -292,5 +329,51 @@ public class ChatServiceImpl implements ChatService {
                 .memoryMessages(memory)
                 .archivedMessages(archived)
                 .build();
+    }
+
+    /**
+     * 查某个会话的<b>完整</b>消息历史(按时间顺序)。
+     *
+     * <p>⚠️ 一次性返回全部消息,没有分页 —— 消息很多时响应会很大。
+     * 前端做「边滚边加载」请用 {@code POST /v1/chats/message/list}(游标分页)。
+     */
+    @Override
+    public List<FindChatHistoryMessageRspVO> chatHistory(String uuid) {
+        ChatAccessGuard.Scope scope = accessGuard.currentScope();
+
+        // ⚠️ 先确认会话「存在且没被软删」:软删的会话列表里看不到,这儿也不该读得到
+        ChatDO chat = sessionService.findChatByUuid(uuid);
+        if (chat == null || Boolean.TRUE.equals(chat.getDeleted())) {
+            throw new BizException(ResponseCodeEnum.CHAT_NOT_FOUND, HttpStatus.NOT_FOUND);
+        }
+        // ⚠️ 归属:不是本人的会话 → 403(20097)
+        accessGuard.requireOwned(chat, scope);
+
+        return sessionService.listMessages(uuid).stream()
+                .map(FindChatHistoryMessageRspVO::of)
+                .toList();
+    }
+
+    /**
+     * 软删一个会话 —— 消息保留,会话从列表里消失。
+     *
+     * <p>⚠️ <b>这是「软删」,不是彻底删除</b>:行还在、消息还在,同一个 chatId 再来对话会被「复活」。
+     * 要连数据一起清掉 → 用 {@code POST /v1/chats/delete}。
+     */
+    @Override
+    public Map<String, Object> softDeleteChat(String uuid) {
+        ChatAccessGuard.Scope scope = accessGuard.currentScope();
+
+        ChatDO chat = sessionService.findChatByUuid(uuid);
+        if (chat == null) {
+            // 会话压根不存在 → 「没删掉」(不是错误,和原来一致)
+            return Map.of("uuid", uuid, "deleted", false);
+        }
+        // ⚠️ 归属:不是本人的会话 → 403(20097)
+        accessGuard.requireOwned(chat, scope);
+
+        boolean deleted = sessionService.softDelete(scope, uuid);
+        log.info("[chat] 软删会话 uuid={} user={} deleted={}", uuid, scope.userId(), deleted);
+        return Map.of("uuid", uuid, "deleted", deleted);
     }
 }

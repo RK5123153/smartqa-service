@@ -1,6 +1,9 @@
 package com.smartqa.memory.service;
 
+import com.smartqa.common.auth.AuthContext;
 import com.smartqa.common.config.ModelCatalogProperties;
+import com.smartqa.common.enums.ResponseCodeEnum;
+import com.smartqa.common.exception.BizException;
 import com.smartqa.common.support.TurnMeta;
 import com.smartqa.common.support.TurnStatus;
 import com.smartqa.common.utils.StringUtil;
@@ -44,6 +47,19 @@ public class ChatSessionService {
      * 所以这个值目前只有测试在用。
      */
     public static final String SCENE_CUSTOMER_SERVICE = "customer_service";
+    /**
+     * 会话场景:<b>归档时补建的会话</b> —— 用户没显式开过这个会话。
+     *
+     * <p>⚠️ <b>它不进侧边栏</b>:会话列表按 {@code scene = 'chat'} 过滤。
+     * 走这条路的两种情况:
+     * <ul>
+     *   <li>「不传 chatId 的默认问答」(chat 服务把 chatId 兜底成 {@code default});</li>
+     *   <li>探针/脚本用一个没建过的 chatId 直接发消息。</li>
+     * </ul>
+     * 真实用户路径不受影响:前端总是先 {@code POST /v1/chats/new} 建会话(那一路是
+     * {@link #SCENE_CHAT}),归档只是更新那一行。
+     */
+    public static final String SCENE_IMPLICIT_CHAT = "implicit_chat";
 
     /** 状态:本轮正常完成 */
     public static final String STATUS_COMPLETED = TurnStatus.COMPLETED;
@@ -137,20 +153,30 @@ public class ChatSessionService {
 
     /**
      * 新建一个会话 —— 只建「会话头」,还没有任何消息。
+     *
+     * @param userId 会话归属人({@code t_chat.user_id})—— 传 null 就是「无主」的行
      */
-    public void createSession(String uuid, String summary) {
+    public void createSession(String uuid, String summary, Long userId) {
         // ⚠️ model 列 NOT NULL,库里的默认值 'deepseek-chat' 是老默认值 —— 显式写配置的默认模型名
-        insertChatRow(uuid, summary, defaultModelName);
+        insertChatRow(uuid, summary, defaultModelName, userId, SCENE_CHAT);
     }
 
     /**
      * 确保 {@code t_chat} 里有这条会话 —— 顺便处理「软删过的会话又来对话」和并发首轮。
+     *
+     * <p>⚠️ <b>这条路径拿不到用户身份</b>:它由 chat 服务通过 {@code /internal/memory/turn} 触发,
+     * 那个内部调用<b>不带 JWT</b>(见 {@code HttpMemoryClient})。所以补建的会话头是「无主」的 ——
+     * 正常流程里会话早已由 {@code POST /v1/chats/new} 建好(那一路带身份),这里只是兜底。
+     *
+     * <p>⚠️ <b>补建的行场景是 {@link #SCENE_IMPLICIT_CHAT} → 不进侧边栏</b>:
+     * 用户没显式开过这个会话(默认问答 / 探针),不该出现在历史列表里。
      */
     private void ensureChatRow(String chatUuid, String userMessage, String model) {
         ChatDO existing = chatMapper.selectByUuid(chatUuid);
         if (existing == null) {
             try {
-                insertChatRow(chatUuid, summaryOf(userMessage), model);
+                insertChatRow(chatUuid, summaryOf(userMessage), model, currentOwnerId(),
+                        SCENE_IMPLICIT_CHAT);
                 return;
             } catch (DuplicateKeyException e) {
                 // 并发:同一个 chatId 的第一轮同时到了,另一个线程已经插进去过 → 重新读一次
@@ -160,18 +186,84 @@ public class ChatSessionService {
                 }
             }
         }
+        // ⚠️ 防御性归属校验:万一有人绕过入口直接调归档,这里再挡一次
+        //    (入口那道在 InternalMemoryController —— 那边更早,能挡住记忆窗口的写入)
+        requireWritable(existing, currentOwnerId());
         if (Boolean.TRUE.equals(existing.getDeleted())) {
             // 这个 chatId 之前被软删过,现在又用它对话 → 复活(消息还在,计数不用重置)
             chatMapper.reviveByUuid(chatUuid);
         }
     }
 
+    /**
+     * 读写这个会话<b>之前</b>的归属校验 —— 防止「A 动 B 的会话」。
+     *
+     * <p>⚠️ <b>必须在读/写记忆窗口之前判</b>:记忆窗口(Cassandra)按 chatId 分区,归档(PostgreSQL)
+     * 只标记归属 —— 晚一步判,窗口里就已经混进别人的话了,模型下一轮就会把它当上下文。
+     *
+     * <p>口径:
+     * <ul>
+     *   <li><b>没有身份</b>(老调用方 / 后台线程)→ 放行,归档的行记成无主;</li>
+     *   <li>会话行<b>不存在</b> → 放行(新会话,归当前用户);</li>
+     *   <li>会话行<b>归当前用户</b> → 放行;</li>
+     *   <li>会话行<b>是别人的 / legacy 无主的</b> → 拒绝(20097 / 403)。</li>
+     * </ul>
+     *
+     * @param chatUuid 这一轮归属的会话(= 前端传的 chatId)
+     */
+    public void requireSessionAccessible(String chatUuid) {
+        Long owner = currentOwnerId();
+        if (owner == null) {
+            return;
+        }
+        ChatDO chat = findChatByUuid(chatUuid);
+        if (chat == null) {
+            return;
+        }
+        requireWritable(chat, owner);
+    }
+
+    /**
+     * 归属判定 —— 写别人的会话一律拒绝。
+     *
+     * <p>⚠️ <b>legacy 无主(user_id IS NULL)的会话也拒绝</b>:归属不明就是不可写
+     * (fail-closed)—— 那批行是接鉴权之前的历史数据,没人能证明是谁的。
+     */
+    private static void requireWritable(ChatDO chat, Long owner) {
+        if (owner == null) {
+            // 没有身份 → 不拦(老调用方 / 后台线程不能被打死);那种情况下归档的行是无主的
+            return;
+        }
+        Long chatOwner = chat.getUserId();
+        if (chatOwner == null || !chatOwner.equals(owner)) {
+            throw new BizException(ResponseCodeEnum.AUTH_PERMISSION_DENIED);
+        }
+    }
+
+    /**
+     * 当前身份对应的 {@code t_chat.user_id} —— <b>没有身份就是 null</b>(记无主)。
+     *
+     * <p>⚠️ 归档这条路<b>常常没有身份</b>:它由 chat 服务通过 {@code /internal/memory/turn} 触发,
+     * 那个内部调用默认不带 JWT。所以这里<b>不抛 401</b>,只把「不知道归属」如实记成 null ——
+     * 正常流程里会话早已由 {@code POST /v1/chats/new} 建好(那一路带身份),这里是兜底。
+     *
+     * <p>⚠️ <b>有身份但不是数字 → 400</b>(PARAM_NOT_VALID):{@code t_chat.user_id} 是 bigint,
+     * 身份塞不进去就等于「归属无法验证」—— 按 fail-closed 处理,和会话端点同一口径。
+     */
+    private static Long currentOwnerId() {
+        if (AuthContext.current() == null) {
+            return null;
+        }
+        return AuthContext.requireUserIdAsLong();
+    }
+
     /** 插一行 t_chat —— 新建会话和「首轮对话时补建会话头」共用这一处 */
-    private void insertChatRow(String uuid, String summary, String model) {
+    private void insertChatRow(String uuid, String summary, String model, Long userId, String scene) {
         chatMapper.insert(ChatDO.builder()
                 .uuid(uuid)
+                .userId(userId)
                 // ⚠️ scene 显式写,不靠数据库默认值兜底:场景错了会话列表就串了
-                .scene(SCENE_CHAT)
+                .scene(scene)
                 .summary(summary)
                 .model(model)
                 .webSearch(false)
@@ -190,19 +282,23 @@ public class ChatSessionService {
      * 列出最近更新的会话(未删除)—— 会话列表的第一页。
      *
      * <p>只列<b>普通聊天</b>(scene=chat)的会话:AI 客服那些是另一个场景,不该混在侧边栏里。
+     *
+     * <p>⚠️ 只列当前用户的会话(scope 里的 userId)—— 归属过滤写死在 SQL 里。
      */
-    public List<ChatDO> listChats(int limit) {
-        return chatMapper.listLatestChats(SCENE_CHAT, limit);
+    public List<ChatDO> listChats(ChatAccessGuard.Scope scope, int limit) {
+        return chatMapper.listLatestChats(SCENE_CHAT, scope.userId(), scope.includeLegacy(), limit);
     }
 
     /**
      * 列出<b>比游标更早更新</b>的会话 —— 会话列表的下一页。
      */
-    public List<ChatDO> listChatsBefore(Instant cursorTime, long cursorId, int limit) {
+    public List<ChatDO> listChatsBefore(ChatAccessGuard.Scope scope,
+                                        Instant cursorTime, long cursorId, int limit) {
         // ⚠️ 用 OffsetDateTime 而不是 Instant 传给 JDBC:pgjdbc 对 Instant 的处理各版本不一,
         //    OffsetDateTime 明确映射成 timestamptz,不做任何时区转换。
         OffsetDateTime cursor = cursorTime.atOffset(ZoneOffset.UTC);
-        return chatMapper.listChatsBefore(SCENE_CHAT, cursor, cursorId, limit);
+        return chatMapper.listChatsBefore(SCENE_CHAT, scope.userId(), scope.includeLegacy(),
+                cursor, cursorId, limit);
     }
 
     /**
@@ -262,30 +358,54 @@ public class ChatSessionService {
     }
 
     /**
+     * 按 uuid 查会话行 —— <b>不过滤软删</b>,归属判定要用它
+     * (软删的会话照样有归属,照样不是你能改的)。
+     *
+     * @return 查不到就是 null
+     */
+    public ChatDO findChatByUuid(String chatUuid) {
+        if (chatUuid == null || chatUuid.isBlank()) {
+            return null;
+        }
+        return chatMapper.selectByUuid(chatUuid);
+    }
+
+    /**
+     * 按主键查会话行 —— <b>不过滤软删</b>,归属判定要用它。
+     *
+     * @return 查不到就是 null
+     */
+    public ChatDO findChatById(long id) {
+        return chatMapper.selectById(id);
+    }
+
+    /**
      * 重命名会话摘要 —— 只改 {@code t_chat.summary} 一列。
      *
      * <p>⚠️ <b>软删的会话改不了</b>(SQL 里带了 {@code deleted = false}):
      * 软删的会话在侧边栏已经看不见了,改了也没地方显示。
      *
-     * @return true = 改到了;false = 会话不存在或已被软删
+     * <p>⚠️ <b>归属条件写死在 SQL 里</b>:不是自己的会话改了也不生效(影响行数仍是 0)。
+     *
+     * @return true = 改到了;false = 会话不存在、已被软删,或不是当前用户的
      */
-    public boolean renameSummary(long id, String summary) {
-        return chatMapper.renameSummaryById(id, summary) > 0;
+    public boolean renameSummary(ChatAccessGuard.Scope scope, long id, String summary) {
+        return chatMapper.renameSummaryById(id, summary, scope.userId(), scope.includeLegacy()) > 0;
     }
 
     /**
      * 彻底删除一个会话 —— <b>行和消息都没了</b>(消息靠外键级联一起删)。
      *
-     * <p>⚠️ 和 {@link #softDelete(String)} 的区别,别用混:
+     * <p>⚠️ 和 {@link #softDelete(ChatAccessGuard.Scope, String)} 的区别,别用混:
      * <ul>
      *   <li>软删:标记 {@code deleted = true},行还在、消息还在,同一个 chatId 再来对话会被「复活」;</li>
      *   <li>彻底删除:物理删除,找不回来。</li>
      * </ul>
      *
-     * @return true = 删掉了;false = 没有这个会话
+     * @return true = 删掉了;false = 没有这个会话,或不是当前用户的
      */
-    public boolean hardDelete(String chatUuid) {
-        return chatMapper.hardDeleteByUuid(chatUuid) > 0;
+    public boolean hardDelete(ChatAccessGuard.Scope scope, String chatUuid) {
+        return chatMapper.hardDeleteByUuid(chatUuid, scope.userId(), scope.includeLegacy()) > 0;
     }
 
     /**
@@ -409,10 +529,12 @@ public class ChatSessionService {
     /**
      * 软删一个会话(消息保留,靠外键级联删的是 t_chat 整行被删的情况)。
      *
-     * @return true = 确实删掉了;false = 本来就不存在或已经删过
+     * <p>⚠️ <b>归属条件写死在 SQL 里</b>:不是自己的会话软删不掉。
+     *
+     * @return true = 确实删掉了;false = 本来就不存在、已经删过,或不是当前用户的
      */
-    public boolean softDelete(String chatUuid) {
-        return chatMapper.softDeleteByUuid(chatUuid) > 0;
+    public boolean softDelete(ChatAccessGuard.Scope scope, String chatUuid) {
+        return chatMapper.softDeleteByUuid(chatUuid, scope.userId(), scope.includeLegacy()) > 0;
     }
 
     private static String nullToEmpty(String s) {

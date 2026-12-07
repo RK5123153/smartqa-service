@@ -1,11 +1,8 @@
 package com.smartqa.memory.controller;
 
 import com.smartqa.common.aspect.ApiOperationLog;
-import com.smartqa.common.enums.ResponseCodeEnum;
-import com.smartqa.common.exception.BizException;
 import com.smartqa.common.utils.CursorResponse;
 import com.smartqa.common.utils.Response;
-import com.smartqa.memory.domain.dos.ChatMessageDO;
 import com.smartqa.memory.model.vo.chat.ChatMessagePageRspVO;
 import com.smartqa.memory.model.vo.chat.DeleteChatReqVO;
 import com.smartqa.memory.model.vo.chat.DeleteChatRspVO;
@@ -19,13 +16,11 @@ import com.smartqa.memory.model.vo.chat.RenameChatReqVO;
 import com.smartqa.memory.model.vo.chat.RenameChatRspVO;
 import com.smartqa.memory.model.vo.chat.RollbackTurnRspVO;
 import com.smartqa.memory.service.ChatService;
-import com.smartqa.memory.service.ChatSessionService;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
 import jakarta.validation.Valid;
 import java.util.List;
 import java.util.Map;
-import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -37,12 +32,16 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * 会话端点 —— 会话生命周期的<b>唯一</b>入口(新建 / 列表 / 历史消息 / 重命名 / 删除 / 回滚 / 按 uuid 查)。
  *
- * <p>⚠️ <b>{@code {uuid}} 必须约束成 UUID 格式</b>:不约束的话 {@code GET|DELETE /v1/chats/{uuid}}
- * 会吃掉 {@code /v1/chats/list} 这类字面量路径 —— 它们会被当成 uuid 去查会话,然后 404。
- * 少了这个正则,同一个 domain 下的字面量端点就全部不可达。
+ * <p>⚠️ <b>{@code {uuid}} 必须约束成 UUID 格式,别「顺手放宽」</b>:不约束的话
+ * {@code GET|DELETE /v1/chats/{uuid}} 会吃掉 {@code /v1/chats/list} 这类字面量路径 ——
+ * 它们会被当成 uuid 去查会话,然后 404。
+ * <br>今天 {@code /v1/chats} 下面还没有 GET/DELETE 的字面量端点(只有 POST 的
+ * {@code /new}、{@code /list}、{@code /delete}、{@code /message/list}),所以看不出来;
+ * <b>但只要有人加一个 GET/DELETE 的字面量端点,立刻就撞</b> —— 少了这个正则,
+ * 同一个 domain 下的字面量端点就全部不可达。
  *
- * <p>⚠️ <b>安全:这组端点目前还没接鉴权</b> —— 拿到 uuid 就能读 / 改别人的会话。
- * 归属校验按 {@code t_chat.user_id} 做(会话列表 / 详情 / 删除 / 改名都要带 user_id 过滤)。
+ * <p>⚠️ <b>归属</b>:这组端点只读写当前用户的会话(身份从 {@code AuthContext} 取,
+ * 归属按 {@code t_chat.user_id} 判)。判定规则在 {@code ChatAccessGuard} 里,不在这一层。
  */
 @RestController
 @RequestMapping("/v1/chats")
@@ -55,9 +54,6 @@ public class ChatSessionController {
 
     @Resource
     private ChatService chatService;
-
-    @Resource
-    private ChatSessionService sessionService;
 
     /**
      * 新建对话 —— 前端发第一条提问前调它,拿会话 uuid。
@@ -150,15 +146,7 @@ public class ChatSessionController {
     @GetMapping("/{uuid:" + UUID_REGEX + "}")
     @ApiOperationLog(description = "查询会话完整历史")
     public Response<List<FindChatHistoryMessageRspVO>> chatHistory(@PathVariable String uuid) {
-        // ⚠️ 先确认会话「存在且没被软删」:软删的会话列表里看不到,这儿也不该读得到
-        if (!sessionService.exists(uuid)) {
-            // 会话压根不存在或已被软删(业务码 20001);「会话在、但还没发过问」那种返回空列表
-            throw new BizException(ResponseCodeEnum.CHAT_NOT_FOUND, HttpStatus.NOT_FOUND);
-        }
-        List<ChatMessageDO> messages = sessionService.listMessages(uuid);
-        return Response.success(messages.stream()
-                .map(FindChatHistoryMessageRspVO::of)
-                .toList());
+        return Response.success(chatService.chatHistory(uuid));
     }
 
     /**
@@ -170,7 +158,6 @@ public class ChatSessionController {
     @DeleteMapping("/{uuid:" + UUID_REGEX + "}")
     @ApiOperationLog(description = "软删会话")
     public Response<Map<String, Object>> softDeleteChat(@PathVariable String uuid) {
-        boolean deleted = sessionService.softDelete(uuid);
-        return Response.success(Map.of("uuid", uuid, "deleted", deleted));
+        return Response.success(chatService.softDeleteChat(uuid));
     }
 }

@@ -5,6 +5,7 @@ import com.smartqa.memory.model.vo.chat.ChatMessagePageRspVO;
 import com.smartqa.memory.model.vo.chat.DeleteChatReqVO;
 import com.smartqa.memory.model.vo.chat.DeleteChatRspVO;
 import com.smartqa.memory.model.vo.chat.FindChatHistoryMessageReqVO;
+import com.smartqa.memory.model.vo.chat.FindChatHistoryMessageRspVO;
 import com.smartqa.memory.model.vo.chat.FindChatListReqVO;
 import com.smartqa.memory.model.vo.chat.FindChatListRspVO;
 import com.smartqa.memory.model.vo.chat.NewChatReqVO;
@@ -12,6 +13,8 @@ import com.smartqa.memory.model.vo.chat.NewChatRspVO;
 import com.smartqa.memory.model.vo.chat.RenameChatReqVO;
 import com.smartqa.memory.model.vo.chat.RenameChatRspVO;
 import com.smartqa.memory.model.vo.chat.RollbackTurnRspVO;
+import java.util.List;
+import java.util.Map;
 
 /**
  * 对话业务 —— 「会话生命周期」的入口(新建对话等)。
@@ -71,4 +74,23 @@ public interface ChatService {
      * @return 两处各删掉了几条消息
      */
     RollbackTurnRspVO rollbackLastTurn(String uuid);
+
+    /**
+     * 查某个会话的<b>完整</b>消息历史(按时间顺序)—— 一次性返回全部,没有分页。
+     *
+     * <p>要分页请用 {@link #findChatHistoryMessages}。
+     *
+     * @return 该会话的全部消息
+     */
+    List<FindChatHistoryMessageRspVO> chatHistory(String uuid);
+
+    /**
+     * 软删一个会话 —— 消息保留,会话从列表里消失。
+     *
+     * <p>⚠️ <b>这是「软删」,不是彻底删除</b>:行还在、消息还在,同一个 chatId 再来对话会被「复活」。
+     * 要连数据一起清掉 → 用 {@link #deleteChat(DeleteChatReqVO)}。
+     *
+     * @return {@code uuid} + {@code deleted}(会话压根不存在时 deleted=false)
+     */
+    Map<String, Object> softDeleteChat(String uuid);
 }

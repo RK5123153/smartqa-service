@@ -2,18 +2,21 @@ package com.smartqa.memory.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.smartqa.common.MybatisTestSupport;
+import com.smartqa.common.auth.AuthContext;
+import com.smartqa.common.auth.AuthPrincipal;
 import com.smartqa.common.support.TurnMeta;
-import com.smartqa.common.MybatisTestSupport;
 import com.smartqa.memory.domain.dos.ChatDO;
 import com.smartqa.memory.domain.dos.ChatMessageDO;
 import com.smartqa.memory.domain.mapper.ChatMapper;
 import com.smartqa.memory.domain.mapper.ChatMessageMapper;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.apache.ibatis.session.SqlSession;
 import org.apache.ibatis.session.SqlSessionFactory;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -38,8 +41,16 @@ class ChatSessionServiceTests {
         factory = MybatisTestSupport.sessionFactory(com.smartqa.memory.domain.mapper.ChatMapper.class, com.smartqa.memory.domain.mapper.ChatMessageMapper.class);
     }
 
+    @BeforeEach
+    void login() {
+        // ⚠️ 归档路径会从 AuthContext 取会话归属(user_id=1)—— 没有身份就记成「无主」的行
+        AuthContext.set(new AuthPrincipal("1", "user-1", "用户", "jti",
+                Instant.now(), Instant.now().plusSeconds(3600), false));
+    }
+
     @AfterEach
     void cleanUp() {
+        AuthContext.clear();
         if (testUuid == null) {
             return;
         }
@@ -50,6 +61,11 @@ class ChatSessionServiceTests {
         } finally {
             testUuid = null;
         }
+    }
+
+    /** 当前调用者的可见范围 —— 测试只关心「自己的会话」 */
+    private static ChatAccessGuard.Scope scope() {
+        return new ChatAccessGuard.Scope(1L, false);
     }
 
     /** 用真 Mapper 搭一个 service(不依赖 Spring 代理,事务由测试自己 commit) */
@@ -160,13 +176,16 @@ class ChatSessionServiceTests {
         testUuid = "it-test-" + UUID.randomUUID();
         try (SqlSession session = factory.openSession()) {
             ChatSessionService service = service(session);
+            // ⚠️ 用「显式开的会话」那一路建(scene=chat)—— 归档补建的会话
+            //    本来就不在列表里(scene=implicit_chat),那不是软删的语义
+            service.createSession(testUuid, "要删掉", 1L);
             service.record(testUuid, "要删掉", "好", TurnMeta.empty(), ChatSessionService.STATUS_COMPLETED);
             session.commit();
 
-            assertTrue(service.listChats(50).stream().anyMatch(c -> testUuid.equals(c.getUuid())));
+            assertTrue(service.listChats(scope(), 50).stream().anyMatch(c -> testUuid.equals(c.getUuid())));
 
-            assertTrue(service.softDelete(testUuid));
-            assertTrue(service.listChats(50).stream().noneMatch(c -> testUuid.equals(c.getUuid())));
+            assertTrue(service.softDelete(scope(), testUuid));
+            assertTrue(service.listChats(scope(), 50).stream().noneMatch(c -> testUuid.equals(c.getUuid())));
         }
     }
 

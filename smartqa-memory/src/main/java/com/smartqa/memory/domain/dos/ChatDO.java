@@ -40,17 +40,25 @@ public class ChatDO {
     /** 会话唯一标识(= 前端传的 chatId);数据库默认 gen_random_uuid(),但本项目总是显式给 */
     private String uuid;
 
-    /** 用户 ID(本项目还没接鉴权,一律留 null) */
+    /**
+     * 会话归属人 —— 会话列表 / 详情 / 删除 / 改名都按它过滤。
+     *
+     * <p>⚠️ <b>可能是 NULL</b>:接鉴权之前建的历史会话没有归属(见
+     * {@code tools/backfill/t_chat_user_id_backfill.sql})。这些「无主」的会话
+     * 普通用户看不见,只有运维账号能碰(见 {@code ChatAccessProperties})。
+     */
     private Long userId;
 
     /**
-     * 会话场景 —— {@code chat}=普通聊天,{@code customer_service}=AI 客服。
+     * 会话场景 —— {@code chat}=用户显式开的会话,{@code customer_service}=AI 客服,
+     * {@code implicit_chat}=归档时补建的会话(默认问答 / 探针,<b>不进侧边栏</b>)。
      *
      * <p>⚠️ <b>列是 {@code NOT NULL DEFAULT 'chat'},但应用侧一律显式写</b>:
      * 靠数据库默认值兜底的话,哪天默认值改了或者插错了列,场景就悄悄变了,
      * 而场景变了会话列表就串了(AI 客服的会话混进普通聊天的侧边栏)。
      *
-     * <p>取值见 {@code ChatSessionService#SCENE_CHAT} / {@code SCENE_CUSTOMER_SERVICE}。
+     * <p>取值见 {@code ChatSessionService#SCENE_CHAT} / {@code SCENE_CUSTOMER_SERVICE} /
+     * {@code SCENE_IMPLICIT_CHAT}。
      */
     private String scene;
 

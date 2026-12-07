@@ -61,3 +61,9 @@ app:
     # 本服务不调聊天模型(检索/入库/记忆/目录都不需要)——
     # 关掉,省得建一堆用不上的 Bean,还省内存
     enabled: false
+  chat-access:
+    # ⚠️ 运维账号(user_id)—— 只有它们能看见/操作「无主」的 legacy 会话
+    #    (t_chat.user_id IS NULL 的历史行,接鉴权之前建的)。
+    # 默认空 = 谁都看不见(安全默认)。要放行就把 user_id 列进来,例如: [0]
+    # 根治办法:用 tools/backfill/t_chat_user_id_backfill.sql 一次性回填归属。
+    legacy-admin-user-ids: []
