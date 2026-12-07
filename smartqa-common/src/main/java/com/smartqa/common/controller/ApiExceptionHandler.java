@@ -258,7 +258,7 @@ public class ApiExceptionHandler {
      *
      * <p>⚠️ <b>必须显式指定</b>,不能靠 Spring 按请求的 {@code Accept} 头去挑转换器:
      * <ul>
-     *   <li>SSE 接口({@code POST /chat/completion})的客户端会发 {@code Accept: text/event-stream};
+     *   <li>SSE 接口({@code POST /v1/chat/completions})的客户端会发 {@code Accept: text/event-stream};
      *       <b>没有能把 JSON 写进 text/event-stream 的转换器</b>,不显式指定的话协商直接失败,
      *       抛 {@code HttpMediaTypeNotAcceptableException}:响应变成 <b>406 + 空 body</b>
      *       (原本想给的 503 也丢了),前端只能显示「请求失败(HTTP 406)」这种没有原因的提示;</li>

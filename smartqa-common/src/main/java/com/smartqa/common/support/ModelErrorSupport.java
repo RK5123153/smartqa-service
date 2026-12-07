@@ -8,7 +8,7 @@ import java.util.List;
 /**
  * 厂商报错 → 一句能照着改的话。
  *
- * <p>两条「能按请求换模型」的对话路径({@code /chat/completion} 和 {@code /customer-service/chat})共用这一层翻译:
+ * <p>两条「能按请求换模型」的对话路径({@code /v1/chat/completions} 和 {@code /v1/customer-services/chat})共用这一层翻译:
  * 写两遍的话,改一处忘了另一处,用户就会在某个接口上看到「unknown model 'xxx'」这种没法处理的原文。
  */
 public final class ModelErrorSupport {

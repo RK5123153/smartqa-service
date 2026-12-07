@@ -17,7 +17,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 /**
  * 把 {@code ?model=xxx} 解析成「用哪个 provider 的哪个模型」,供 {@code /ai/**}、{@code /v1/prompts/**}、
- * {@code /chat/completion} 共用同一套规则。
+ * {@code /v1/chat/completions} 共用同一套规则。
  *
  * <p>规则(按顺序):空 → 默认 provider 的 default-model;是 provider 名 → 该 provider 的 default-model;
  * 是 alias → 该 provider 的真实模型 ID;是数据库模型清单(t_ai_model)里的 <b>code</b> 或 <b>展示名</b>

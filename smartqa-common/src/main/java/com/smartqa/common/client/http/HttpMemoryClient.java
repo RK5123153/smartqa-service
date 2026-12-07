@@ -10,6 +10,7 @@ import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import com.smartqa.common.client.http.TracePropagator;
+import org.springframework.http.HttpHeaders;
 import org.springframework.web.client.RestClient;
 
 /**
@@ -50,13 +51,14 @@ public class HttpMemoryClient implements MemoryClient {
     }
 
     @Override
-    public void record(MemoryTurnRequest request) {
+    public void record(MemoryTurnRequest request, String authorization) {
         try {
             String base = resolver.resolve(SERVICE_ID, fallbackUrl);
             restClient.post()
                     .uri(base + "/internal/memory/turn")
                     .header(TRACE_HEADER, traceId())
                 .headers(tracePropagator::inject)
+                    .headers(headers -> setAuthorization(headers, authorization, request.authorization()))
                     .body(request)
                     .retrieve()
                     .toBodilessEntity();
@@ -68,12 +70,18 @@ public class HttpMemoryClient implements MemoryClient {
 
     @Override
     public List<MemoryMessageDTO> history(String chatId) {
+        return history(chatId, null);
+    }
+
+    @Override
+    public List<MemoryMessageDTO> history(String chatId, String authorization) {
         try {
             String base = resolver.resolve(SERVICE_ID, fallbackUrl);
             MemoryMessageDTO[] list = restClient.get()
                     .uri(base + "/internal/memory/{chatId}/history", chatId)
                     .header(TRACE_HEADER, traceId())
                 .headers(tracePropagator::inject)
+                    .headers(headers -> setAuthorization(headers, authorization, null))
                     .retrieve()
                     .body(MemoryMessageDTO[].class);
             return (list == null) ? List.of() : Arrays.asList(list);
@@ -81,6 +89,25 @@ public class HttpMemoryClient implements MemoryClient {
             // ⚠️ 读不到历史就当没有历史 —— 模型少看几轮上下文,比整轮对话失败强
             log.warn("[memory-client] 读历史失败(按「没有历史」处理): {}", e.getMessage());
             return List.of();
+        }
+    }
+
+    /**
+     * 把用户的原始 {@code Authorization} 头转发给 memory —— <b>T22 配套</b>。
+     *
+     * <p>memory 侧的 {@code JwtAuthFilter} 对任何路径都解析 token,而 {@code /internal/**} 在免登录名单里:
+     * <b>有 token 就填 AuthContext、没 token 不拦</b> —— 所以这一跳转过去,归档行就能记上归属;
+     * 没有就按「无主」处理(不会 401)。
+     *
+     * <p>⚠️ <b>显式参数优先</b>:调用方传了就用调用方的;没传才退回 {@code request.authorization()}
+     * (那个字段是同值的镜像,主要为序列化与日志脱敏而存在)。
+     *
+     * <p>⚠️ <b>绝不打日志</b>:这是 bearer token。
+     */
+    private static void setAuthorization(HttpHeaders headers, String explicit, String fromRequest) {
+        String value = (explicit != null && !explicit.isBlank()) ? explicit : fromRequest;
+        if (value != null && !value.isBlank()) {
+            headers.set(HttpHeaders.AUTHORIZATION, value);
         }
     }
 

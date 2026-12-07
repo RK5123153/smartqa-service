@@ -89,14 +89,14 @@ public class ModelCatalogProperties {
         /** 用户别名 → 真实模型 ID 的映射,key 不区分大小写。 */
         private Map<String, String> aliases = new LinkedHashMap<>();
         /**
-         * 该 provider 的图片生成配置(文生图等,见 {@code /v10/ai/text2img})。
+         * 该 provider 的图片生成配置(文生图等,见 {@code /v1/images/text2img})。
          *
          * <p>单独开节点:图片和聊天的接口路径、模型名、参数都不同,混在一起迟早配串。
          * 没配这个节点的 provider 就是「不支持图片生成」。
          */
         private ImageConfig image;
         /**
-         * 该 provider 的联网搜索配置(见 {@code /chat/completion} 的 networkSearch 参数)。
+         * 该 provider 的联网搜索配置(见 {@code /v1/chat/completions} 的 networkSearch 参数)。
          *
          * <p>⚠️ 没配这个节点 = 该 provider 的模型<b>不支持</b>联网搜索:请求带 networkSearch=true
          * 会直接 400,不会静默降级成「没搜」。
@@ -136,7 +136,7 @@ public class ModelCatalogProperties {
         public void setWebSearch(WebSearchConfig webSearch) { this.webSearch = webSearch; }
 
         /**
-         * 该 provider 的视频生成配置(图生视频,见 {@code /v12/ai/text2video})。
+         * 该 provider 的视频生成配置(图生视频,见 {@code /v1/videos/text2video})。
          *
          * <p>视频生成是异步任务制:提交拿 task_id,再轮询状态。没配这个节点的 provider 不支持视频生成。
          */

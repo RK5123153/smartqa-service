@@ -53,25 +53,36 @@
 | 方法 | 返回 | 没登录时 | 用途 |
 |---|---|---|---|
 | `requireUserId()` | `String` | 抛 `AUTH_REQUIRED`(20090/401) | **默认用这个**。组织域 / 审计 / 字符串 `user_id` 列 |
-| `requireUserIdAsLong()` | `Long` | 抛 401；ID 不是数字抛 `PARAM_NOT_VALID`(10001/400) | `user_id` 是 **bigint** 的表（`t_chat` / `t_ai_agent` / `t_user_favorite` / `t_ai_customer_service_*` / `t_ai_artifact.owner_user_id` …） |
+| `requireUserIdAsLong()` | `Long` | 抛 401；ID 不是数字抛 `PARAM_NOT_VALID`(10001/400) | `user_id` 是 **bigint** 的表（实测 2026-12-07：`t_chat.user_id`、`t_ai_artifact.owner_user_id`、`t_ai_automation.owner_user_id`、`t_ai_notification.owner_user_id`、`t_ai_customer_service_{file,md}_storage.user_id`）—— **先查真实列类型再选 accessor**，见下面那句提醒 |
 | `currentUserId()` | `String`（可 null） | 返回 `null` | **只给审计日志用**（`t_audit_log.actor_user_id` 允许为空；别编假 ID） |
-| `requireOwner(ownerUserId)` | 当前用户 ID | 抛 401；owner 对不上抛 `AUTH_PERMISSION_DENIED`(20097/403) | 「只能改 / 删 / 看自己的东西」——**先查资源再比 owner**（owner 是**字符串**列时用） |
-| `requireOwnerAsLong(ownerUserId)` | 当前用户 ID(Long) | 抛 401；owner 对不上抛 20097/403；当前用户 id 不是数字抛 10001 | 同上，但 owner 是 **bigint** 列（`t_chat.user_id` / `t_ai_agent.creator_user_id` / `t_ai_artifact.owner_user_id` …）—— 数字比数字，不绕字符串 |
+| `requireOwner(ownerUserId)` | 当前用户 ID | 抛 401；owner 对不上抛 `AUTH_PERMISSION_DENIED`(20097/403) | 「只能改 / 删 / 看自己的东西」——**先查资源再比 owner**（owner 是**字符串**列时用，如 `t_ai_agent.creator_user_id` / `t_user_favorite.user_id` —— 这两列**已经是 varchar**） |
+| `requireOwnerAsLong(ownerUserId)` | 当前用户 ID(Long) | 抛 401；owner 对不上抛 20097/403；当前用户 id 不是数字抛 10001 | 同上，但 owner 是 **bigint** 列（`t_chat.user_id` / `t_ai_artifact.owner_user_id` / `t_ai_automation.owner_user_id` / `t_ai_notification.owner_user_id` / `t_ai_customer_service_*`）—— 数字比数字，不绕字符串 |
 | `requireOrgRole(orgId, roles...)` | 该用户角色 | 抛 401；不是成员 / 角色不够 / 解析器没接线抛 `ORG_PERMISSION_DENIED`(20069/400) | 组织域角色校验 |
 | `isAuthenticated()` / `current()` / `find()` | — | — | 需要「匿名也放行」的只读接口（尽量少用） |
 | `runWith(principal, runnable)` | — | — | 跨线程带身份（`@Async` / SSE 异步写 / MQ 消费） |
 
 > ⚠️ **bigint vs varchar**：`t_user.id` 是 `varchar(64)`（既有数据里的 user_id 本来就是不透明字符串：`default-user` / `u_01daf2b30b24` / `0` / `1`）。拿 `requireUserId()` 的字符串去比 bigint 列，PG 会报 `operator does not exist: bigint = character varying` —— **bigint 列一律用 `requireUserIdAsLong()` / `requireOwnerAsLong()`**。详见下面 §2.1.1。
+>
+> 🔴 **按真实列类型选 accessor,别照抄这份文档**（2026-12-07 踩过：指南曾把 `t_ai_agent.creator_user_id` / `t_user_favorite.user_id` 写成 bigint，**实际已是 varchar**，照着做会让 `default-user` / `u_01daf2b30b24` / `curl-user-*` / `stranger-x` 这几个账号在智能体列表 + 收藏上直接 10001）。
+> **不确定就查库**（三库通用）：
+> ```sql
+> SELECT table_schema, table_name, column_name, data_type
+>   FROM information_schema.columns
+>  WHERE column_name LIKE '%user_id%' OR column_name LIKE '%owner_user_id%'
+>  ORDER BY 1, 2, 3;
+> ```
+> bigint → `requireUserIdAsLong()` / `requireOwnerAsLong(Long)`；varchar → `requireUserId()` / `requireOwner(String)`。
 
-### 2.1.1 🔴 用户 ID 的形状：bigint 列 vs varchar 列（**未决，需 arch-api 拍板**）
+### 2.1.1 🔴 用户 ID 的形状：bigint 列 vs varchar 列（**已裁决：终态 A，本轮过渡态 B**）
 
-**事实**（实测）：
+**事实**（2026-12-07 实测）：
 - `t_user.id` 是 `varchar(64)`；组织域那批表（`t_member` / `t_organization_member` / `t_organization.owner_user_id` / `t_audit_log.actor_user_id` …）的 user 列也是 `varchar(64)`；
-- 会话 / 智能体 / 产物 / 自动化 / 通知 / 知识库这 7 个列是 **bigint**：`t_chat.user_id`、`t_ai_agent.creator_user_id`、`t_user_favorite.user_id`、`t_ai_artifact.owner_user_id`、`t_ai_automation.owner_user_id`、`t_ai_notification.owner_user_id`、`t_ai_customer_service_{file,md}_storage.user_id`；
+- **catalog 那两列已经迁成 varchar 了**（`t_ai_agent.creator_user_id`、`t_user_favorite.user_id`）—— 方向已经走了一半；
+- **还剩 6 个 bigint 列**：`t_chat.user_id`、`t_ai_artifact.owner_user_id`、`t_ai_automation.owner_user_id`、`t_ai_notification.owner_user_id`（pg_chat）、`t_ai_customer_service_file_storage.user_id`、`t_ai_customer_service_md_storage.user_id`（pg_knowledge）；
 - 种子 8 个账号里**只有 `0` 和 `1` 是数字**，另外 6 个（`default-user` / `curl-user-b` / `curl-user-d` / `curl-user-joiner` / `stranger-x` / `u_01daf2b30b24`）是历史遗留的非数字 id —— **不能改**（改了引用它们的历史行全对不上）。
 - 目前**没有任何注册端点**，种子脚本也只保留既有 id、不生成新 id。
 
-**已落地的缓解（两种方案都兼容）**：
+**已落地的缓解（本轮过渡态 = 方案 B）**：
 1. **新账号一律发数字 id** —— `db/50_auth_user.sql` 加了发号器 `seq_user_id`（从 100001 起，避开既有 0/1），种子脚本加 `--create-user`：
    ```bash
    python smartqa-auth/seed/seed_users.py --create-user t24-verify --display-name "T24 联调账号"
@@ -80,13 +91,14 @@
    → 新账号走 `requireUserIdAsLong()` 不会 10001。**T24 联调必须用这种数字 id 账号**（用 `default-user` / `probe` 之类会假绿或直接 10001）。
 2. `AuthContext.requireOwnerAsLong(Long)` —— bigint owner 列的归属判定用它，别自己转字符串比（`"01"` vs `1` 会误判）。
 
-**仍未决的两条路**（本轮不做，等裁决）：
-| 方案 | 做法 | 代价 |
+**裁决（team-lead，2026-12-07）**：
+| 方案 | 状态 | 做法 / 代价 |
 |---|---|---|
-| **A（推荐）** | 把那 7 个 bigint 列 `ALTER … TYPE varchar(64)`，全仓统一用 `requireUserId()` / `requireOwner(String)` 字符串比 | 3 个库 7 列 DDL + catalog/chat/knowledge 的 DO 类型与比较改字符串；**DDL 与代码必须同时落**（否则 `bigint = character varying`）；bigint→varchar 无损、表都很小 |
-| **B** | 保持 bigint，只发数字 id | 6 个历史非数字账号永远用不了 bigint 列的功能；且「id 必须数字」这条约束要一直守着，漏一处就是 10001 |
+| **A（终态）** | **方向已定，DDL 放下一轮** | 剩余 6 个 bigint 列 `ALTER … TYPE varchar(64)`，全仓统一用 `requireUserId()` / `requireOwner(String)` 字符串比。代价：2 个库 6 列 DDL + chat/knowledge 的 DO 类型与比较改字符串；**DDL 与代码必须同时落**（否则 `bigint = character varying`）；本轮只剩 T24 一个部署窗口，不塞跨库 DDL |
+| **B（本轮过渡态）** | **生效中** | 保持 bigint，只发数字 id。代价：6 个 legacy 非数字账号在 bigint 列功能上仍是 400/10001；「id 必须数字」这条约束要一直守着 |
 
-> 现状是**过渡态**：新账号数字 id 已能跑通，legacy 非数字账号在 bigint 列功能上仍是 10001 —— 这个缺口要么靠方案 A 消掉，要么在方案 B 下明确接受。
+> 过渡期口径：**新账号（数字 id）全功能可用；legacy 非数字账号在剩余 6 个 bigint 列的功能上是 400/10001**，等下一轮方案 A 落地后消失。
+> 下一轮做 A 时：`requireUserIdAsLong()` / `requireOwnerAsLong(Long)` 建议保留但标 deprecated，全仓改完再删。
 
 ### 2.2 错误码（20090-20099 段，arch-api 已批准）
 
@@ -241,6 +253,18 @@ enforced 模式下 Redis 不可用 = **带 token 的请求、登录、登出、�
 3. Redis 恢复后再改回 `enforced` + 再重启一次。
    - shadow 期间鉴权退化成「只解析不拦」，等于回到了本轮之前的状态 —— 所以这个窗口要尽量短，并且要留记录。
 
+### 7.2 🔴 切 enforced 的另一条硬前置：**空间 / 组织域的成员数据必须先补上**
+
+qa 查库（只读）确认：`t_member` **活成员行 0**（全表 1 行且已软删）、`t_organization` **3 行全软删**、`t_member` 没有 `organization_id` 列 → 可挂的空间只有 `t_tenant.id=2` 一个，org 域一个活组织都没有；而 `t_tenant.owner_user_id` **不授予任何权限**（`requireTenantAdmin` → `requireTenantMember`，没成员行直接 20069）。
+
+**后果**：切到 enforced 之后，**空间域和 org 域会对所有账号 403 —— 包括全部种子账号和 `t24-verify`**。那不是「功能受限」，是**登进去什么都做不了**。
+
+> ✅ **用户已授权「项目未上线，数据和配置可改」**（2026-12-07），所以这条前置的阻塞已解除：
+> qa 正在执行 `tools/qa/bootstrap-member-rows.sql`（幂等、带执行前快照 / 执行后核对 / 回滚语句）。
+> **T23 的放行条件 = 该脚本执行完且核对通过**；在此之前不要切 enforced —— 否则等于把「全员 403」当成正式状态交付。
+
+> ⚠️ 提醒：接线本身已经是拦截点（见 §0.1），所以「不切 enforced」并不能避免 401 —— 它只能避免「把 401 当成系统正式状态交付」。
+
 ---
 
 ## 8. 坑（踩过的 / 故意这么设计的）
@@ -249,6 +273,7 @@ enforced 模式下 Redis 不可用 = **带 token 的请求、登录、登出、�
 |---|---|
 | **ThreadLocal 不跨线程** | SSE 异步写、`@Async`、RocketMQ 消费线程里 `AuthContext` 是空的 → 用 `runWith` 手动带；过滤器在 `finally` 里清空，线程复用不会串味 |
 | **`shadow` 拦不住 `requireUserId()`** | 见 §0.1：模式只管过滤器那一层；模块一旦接线，无 token 请求就是 401/20090，与模式无关 → 打包/上线顺序要按「先不含接线」来排 |
+| **DDL 改了列类型，代码必须同批部署** | 2026-12-07 实测踩过：catalog 那两列先 `ALTER` 成 varchar（无损、方向对），但线上包还是旧 mapper（`CAST(0 AS bigint)`）→ `operator does not exist: character varying = bigint`，**线上 catalog 直接 500**。中间那个窗口就是故障。改真库结构前先报 lead、确认没有人在基于旧结构跑，然后**代码与 DDL 同批落地** |
 | **bigint 列必须用 Long** | 见 §2.1 的提醒，PG 不做隐式 `bigint = varchar` |
 | **别把角色写进 token** | 角色会变（升 / 降级 / 被移出组织），写进 token 要等过期才生效 → `requireOrgRole` 每次请求现查 |
 | **登录 / 改密接口不许加 `@ApiOperationLog`** | 那个切面打印完整入参 = 明文密码进日志 |
