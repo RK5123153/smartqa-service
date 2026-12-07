@@ -36,9 +36,12 @@
 
 import os
 import re
+import sys
 import pathlib
 import collections
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import _javaparse as jp
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 DOC = ROOT / 'docs/BACKFILL-API.md'
 
@@ -161,8 +164,10 @@ def _same_word(a, b):
 
 def map_path(base, method_path, cls_name):
     """旧路径 → 新路径（docs/API-UNIFICATION.md §2 的 R5 / R6）。"""
-    if base in ('/internal/catalog', '/internal/memory', '/internal/retrieval'):
-        return base.rstrip('/') + '/' + method_path.lstrip('/') if method_path else base
+    # /internal/** 本轮不动 —— 任何 /internal 前缀都原样返回（不只枚举那三个，
+    # 因为 T10 之后新增了 InternalAgentController: /internal/catalog/agents）
+    if base == '/internal' or base.startswith('/internal/'):
+        return (base.rstrip('/') + '/' + method_path.lstrip('/')) if method_path else base
 
     # 已经落在 /v1 上（be-auth 新建的 smartqa-auth/AuthController 直接就用了 /v1/auth）——
     # 不用映射，原样返回。以后谁直接按新规范落地都走这条。
@@ -235,9 +240,10 @@ def map_path(base, method_path, cls_name):
 # ══════════════════════════════════════════════════════════════════
 
 def strip_comments(s):
-    s = re.sub(r'/\*.*?\*/', '', s, flags=re.S)
-    s = re.sub(r'//[^\n]*', '', s)
-    return s
+    # ⚠️ 委托给 docs/_javaparse.py —— 朴素正则会把字符串字面量里的 /* 当注释开头
+    #    （@Tag(description="/v1/auth/** …") 会吃掉 public class 和第一个方法）
+    import _javaparse as _jp
+    return _jp.strip_comments(s)
 
 
 def clean_type(t):
@@ -384,23 +390,8 @@ for croot in CTRL_DIRS:
         #    ChatCompletionController / SpeechController 两个 Controller 直接一个端点都没扫出来，
         #    CustomerChatController 的 /chat、AiCustomerServiceController 的 /md/upload 也丢了。
         #    现在手动配平括号拿整个参数串，再从里面挑路径。
-        for m in re.finditer(r'@(Get|Post|Put|Delete|Patch)Mapping\s*\(', src):
-            verb = m.group(1).upper()
-            k = m.end() - 1
-            depth, e = 1, k + 1
-            while e < len(src) and depth > 0:
-                if src[e] == '(':
-                    depth += 1
-                elif src[e] == ')':
-                    depth -= 1
-                e += 1
-            args = src[k + 1:e - 1]
-            quoted = re.findall(r'["\']([^"\']*)["\']', args)
-            # 优先挑以 / 开头的（value= 不一定写在第一个位置）
-            sub = next((q for q in quoted if q.startswith('/')), quoted[0] if quoted else None)
-            if sub is None:
-                continue
-            tail = src[e:e + 1400]
+        for verb, sub, _args, _e in jp.mapping_annotations(src, after=jp.class_decl_pos(src, f.stem)):
+            tail = src[_e:_e + 1400]
             # 方法签名：从注解之后到第一个 '{'
             bi = tail.find('{')
             sig = tail[:bi] if bi > 0 else tail
@@ -701,6 +692,11 @@ for c in controllers:
 
 # ── 已知偏差 ──
 W("## 已知偏差（脚本实测，勿手改）")
+W("")
+W("> ⚠️ **本节的口径已经变了**：T04~T10 落地后，源码里的 Controller 全部迁到了 `/v1/**`，")
+W("> 所以「上一版文档的旧路径 vs 当前源码」这个 diff **不再可算**（旧路径在源码里已经不存在了）。")
+W("> 旧路径是否仍可达，现在由**网关别名**保证，校验见 `docs/_verify_gateway_routes.py`。")
+W("> 历史对照请查 git：`git show efe2e8b:docs/BACKFILL-API.md`（T01 定稿时的版本）。")
 W("")
 W("> 本节由脚本对比「上一版 `BACKFILL-API.md` 的端点表」与「当前源码」得出，")
 W("> 每一行都可以用 `grep` 复核。**能修的已经在上面修掉了**（时间格式、分页基类、嵌套 VO、")

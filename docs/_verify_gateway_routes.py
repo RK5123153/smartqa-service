@@ -30,6 +30,8 @@ try:
 except Exception:
     pass
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import _javaparse as jp
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 YML = ROOT / 'smartqa-gateway/src/main/resources/application.yml'
 
@@ -224,8 +226,12 @@ map_path = ns['map_path']
 
 
 def strip_comments(s):
-    s = re.sub(r'/\*.*?\*/', '', s, flags=re.S)
-    return re.sub(r'//[^\n]*', '', s)
+    # ⚠️ 委托给 docs/_javaparse.py。原先这里写的是朴素正则
+    #    `re.sub(r'/\*.*?\*/', '', s, flags=re.S)` —— 它把**字符串字面量里的 `/*`**
+    #    也当注释开头：`@Tag(description = "/v1/auth/** —— …")` 会把 `public class`
+    #    和第一个方法一起吃掉。后果是 class_decl_pos() 返回 -1 → after=-1 →
+    #    **类级 @RequestMapping 也被当成端点**，凭空多算 19 个「端点」。
+    return jp.strip_comments(s)
 
 
 endpoints = []
@@ -234,27 +240,23 @@ for mod, svc in MODULE_TO_SERVICE.items():
     if not base.exists():
         continue
     for f in sorted(base.rglob('*Controller.java')):
+        # ⚠️ 这两条守卫 _scan_ctrl.py 有、本脚本原先没有 —— 少了会多算 19 个「端点」：
+        #    测试目录里的 Controller、以及 @RestControllerAdvice（ApiExceptionHandler）
+        if '/src/test/' in f.as_posix():
+            continue
         raw = f.read_text(encoding='utf-8')
         if '@RestController' not in raw and '@Controller' not in raw:
+            continue
+        if '@RestControllerAdvice' in raw or '@ControllerAdvice' in raw:
             continue
         src = strip_comments(raw)
         cm = re.search(r'@RequestMapping\s*\(\s*(?:value\s*=\s*)?(?:\{)?\s*["\']([^"\']*)["\']', src)
         b = cm.group(1) if cm else ''
         cls = re.search(r'public\s+class\s+(\w+)', src)
         cls_name = cls.group(1) if cls else f.stem
-        for m in re.finditer(r'@(Get|Post|Put|Delete|Patch)Mapping\s*\(', src):
-            k = m.end() - 1
-            d, e = 1, k + 1
-            while e < len(src) and d > 0:
-                if src[e] == '(':
-                    d += 1
-                elif src[e] == ')':
-                    d -= 1
-                e += 1
-            q = re.findall(r'["\']([^"\']*)["\']', src[k + 1:e - 1])
-            sub = next((x for x in q if x.startswith('/')), q[0] if q else None)
-            if sub is None:
-                continue
+        # ⚠️ 用共享解析器：它能处理裸 @GetMapping（无括号无路径）、@PostMapping(produces=…)
+        # （无路径）、以及 `"/{uuid:" + UUID_REGEX + "}"` 这种常量拼接的路径。
+        for verb, sub, _args, _e in jp.mapping_annotations(src, after=jp.class_decl_pos(src, f.stem)):
             old = re.sub(r'/+', '/', (b.rstrip('/') + '/' + sub.lstrip('/')) if sub else b)
             new = map_path(b, sub, cls_name)
             endpoints.append((svc, old, new, cls_name))
@@ -291,7 +293,91 @@ def expected_block(path):
     return None
 
 
+# ── 旧路径从哪来？源码已经迁到 /v1/** 了，working tree 里没有旧路径。
+#    T01 定稿时的 BACKFILL-API.md 里有完整的「旧路径 / 新路径」两列，从 git 取。
+#    取不到就退化成「只验新路径 + 29 条顺序断言」，并在报告里明说覆盖降级。
+import subprocess
+
+OLD_NEW = []          # [(old, new)]
+baseline_doc = None
+try:
+    baseline_doc = subprocess.run(
+        ['git', 'show', 'efe2e8b:docs/BACKFILL-API.md'],
+        cwd=str(ROOT), capture_output=True, text=True, encoding='utf-8', errors='replace',
+    ).stdout or None
+except Exception:
+    baseline_doc = None
+
+if baseline_doc:
+    for line in baseline_doc.splitlines():
+        mm = re.match(
+            r'\|\s*\d+\s*\|\s*`(GET|POST|PUT|DELETE|PATCH)`\s*\|\s*`([^`]+)`\s*\|\s*`([^`]+)`',
+            line)
+        if mm:
+            OLD_NEW.append((mm.group(2), mm.group(3)))
+
+def _norm_path(p):
+    """把 `{uuid:[0-9a-fA-F]{8}-…}` 归一成 `{uuid}`。
+
+    ChatSessionController 按 §7.2 的硬要求给路径变量加了 UUID 正则约束，
+    而 T01 基线文档里记的是未加约束的 `{uuid}`。两者**不是不一致** ——
+    别名 `/v13/chats/{uuid}` 里的 `{uuid}` 是网关的路径变量，真实请求带的是具体 UUID，
+    改写后正好命中带约束的那个模式。所以比较前必须归一化。
+
+    ⚠️ 约束里本身带花括号（`[0-9a-fA-F]{8}`），所以不能用 `\{(\w+):[^}]*\}`
+    —— 会在第一个 `}` 处截断。必须配平括号。
+    """
+    out, i, n = [], 0, len(p)
+    while i < n:
+        if p[i] == '{':
+            m = re.match(r'\{(\w+):', p[i:])
+            if m:
+                depth, j = 1, i + 1
+                while j < n and depth:
+                    if p[j] == '{':
+                        depth += 1
+                    elif p[j] == '}':
+                        depth -= 1
+                    j += 1
+                out.append('{' + m.group(1) + '}')
+                i = j
+                continue
+        out.append(p[i])
+        i += 1
+    return ''.join(out)
+
+cur_new_paths = {_norm_path(new) for _svc, _old, new, _cls in endpoints if new}
+
+if not OLD_NEW:
+    warn("取不到 T01 基线 BACKFILL-API.md —— 旧路径别名**未做全量校验**，"
+         "只剩下面 29 条硬编码顺序断言在覆盖")
+else:
+    for old, new in OLD_NEW:
+        if old == new:
+            continue
+        for prefix in ('', '/api'):
+            p_ = prefix + old
+            hit = route_for(p_)
+            blk = expected_block(p_)
+            if hit is None:
+                err("旧路径无别名，会 404：%s（应到 %s）" % (p_, new))
+                continue
+            rid, uri, out = hit
+            if blk:
+                if rid != blk:
+                    err("%s 被 route %s 抢走（应为 %s）" % (p_, rid, blk))
+            else:
+                if out != new:
+                    err("旧路径 %s 改写成 %s，应为 %s（route %s）" % (p_, out, new, rid))
+                if _norm_path(new) not in cur_new_paths:
+                    err("旧路径 %s 的别名目标 %s 在当前源码里**不存在**（route %s）"
+                        % (p_, new, rid))
+            checked['legacy'] += 1
+
 for svc, old, new, cls in endpoints:
+    if new is None:
+        err("map_path 返回 None（未登记的路径）：%s（%s）" % (old, cls))
+        continue
     for prefix in ('', '/api'):
         # ── 新路径：必须命中正确服务且路径不被改坏 ──
         p = prefix + new

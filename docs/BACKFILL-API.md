@@ -7,14 +7,14 @@
 
 | 项 | 数量 |
 |---|---|
-| Controller | 47 |
-| **源码端点总数** | **236** |
-| ├ 对外端点（本轮统一路径的对象） | 230 |
-| └ 内部端点 `/internal/**`（不动，网关 403） | 6 |
-| VO 类（含继承字段） | 213 |
+| Controller | 41 |
+| **源码端点总数** | **238** |
+| ├ 对外端点（本轮统一路径的对象） | 231 |
+| └ 内部端点 `/internal/**`（不动，网关 403） | 7 |
+| VO 类（含继承字段） | 214 |
 
 > ⚠️ **上一版文档的「149 个端点」是「回填能力」的口径，不是全仓口径** —— 它是上表「对外端点」的**子集**。
-> 源码里另有 81 个对外端点（`/v2`~`/v12/ai`、`/ai`、`/chat`、`/admin`、`/mcp/ai`、`/customer-service/**` 等）
+> 源码里另有 82 个对外端点（`/v2`~`/v12/ai`、`/ai`、`/chat`、`/admin`、`/mcp/ai`、`/customer-service/**` 等）
 > **从来没进过任何接口文档**。本文件现在按全仓生成，diff 见文末「已知偏差」。
 
 ---
@@ -185,53 +185,116 @@
 
 - **模块**：`smartqa-catalog` · **文件**：`smartqa-catalog/src/main/java/com/smartqa/catalog/controller/InternalCatalogController.java`
 - **旧 base**：`/internal/catalog` · **新 base**：见下表「新路径」列
-- **端点数**：1
+- **端点数**：2
 
 ### 接口表
 
 | # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
 |---|---|---|---|---|---|---|---|
 | 1 | `GET` | `/internal/catalog/models` | `/internal/catalog/models` | — | — | `CatalogModelsResponse` | — |
+| 2 | `GET` | `/internal/catalog/agents/{id}` | `/internal/catalog/agents/{id}` | — | query：`{id}` | `AgentDetailVO` | — |
 
----
+### VO 字典
 
-## `ModelCatalogController` —— 模型清单 · PostgreSQL
+**`AgentConfigVO`**
 
-- **模块**：`smartqa-catalog` · **文件**：`smartqa-catalog/src/main/java/com/smartqa/catalog/controller/ModelCatalogController.java`
-- **旧 base**：`/v13` · **新 base**：见下表「新路径」列
-- **端点数**：1
+| 字段 | 类型 | 来源 | 序列化 / 备注 |
+|---|---|---|---|
+| `agentMode` | `String` | 本类 | — |
+| `agentType` | `String` | 本类 | — |
+| `systemPrompt` | `String` | 本类 | — |
+| `systemPromptId` | `String` | 本类 | — |
+| `contextTemplateId` | `String` | 本类 | — |
+| `contextTemplate` | `String` | 本类 | — |
+| `modelId` | `String` | 本类 | — |
+| `rerankModelId` | `String` | 本类 | — |
+| `temperature` | `Double` | 本类 | — |
+| `maxCompletionTokens` | `Integer` | 本类 | — |
+| `thinking` | `Boolean` | 本类 | — |
+| `reasoningEffort` | `String` | 本类 | — |
+| `citationEnabled` | `Boolean` | 本类 | — |
+| `maxIterations` | `Integer` | 本类 | — |
+| `llmCallTimeout` | `Integer` | 本类 | — |
+| `allowedTools` | `List<String>` | 本类 | — |
+| `reflectionEnabled` | `Boolean` | 本类 | — |
+| `accessLevel` | `String` | 本类 | — |
+| `mcpSelectionMode` | `String` | 本类 | — |
+| `mcpServices` | `List<String>` | 本类 | — |
+| `skillsSelectionMode` | `String` | 本类 | — |
+| `selectedSkills` | `List<String>` | 本类 | — |
+| `kbSelectionMode` | `String` | 本类 | — |
+| `knowledgeBases` | `List<String>` | 本类 | — |
+| `retrieveKbOnlyWhenMentioned` | `Boolean` | 本类 | — |
+| `webSearchEnabled` | `Boolean` | 本类 | — |
+| `webSearchProviderId` | `String` | 本类 | — |
+| `webSearchMaxResults` | `Integer` | 本类 | — |
+| `multiTurnEnabled` | `Boolean` | 本类 | — |
+| `historyTurns` | `Integer` | 本类 | — |
+| `memoryEnabled` | `Boolean` | 本类 | — |
+| `embeddingTopK` | `Integer` | 本类 | — |
+| `keywordThreshold` | `Double` | 本类 | — |
+| `vectorThreshold` | `Double` | 本类 | — |
+| `rerankTopK` | `Integer` | 本类 | — |
+| `rerankThreshold` | `Double` | 本类 | — |
+| `enableQueryExpansion` | `Boolean` | 本类 | — |
+| `enableRewrite` | `Boolean` | 本类 | — |
+| `fallbackStrategy` | `String` | 本类 | — |
+| `fallbackResponse` | `String` | 本类 | — |
+| `starterQuestions` | `List<String>` | 本类 | — |
 
-### 接口表
+**`AgentDetailVO`**
 
-| # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
-|---|---|---|---|---|---|---|---|
-| 1 | `GET` | `/v13/models` | `/v1/models` | — | — | `Response<List<ModelInfo>>` | — |
+| 字段 | 类型 | 来源 | 序列化 / 备注 |
+|---|---|---|---|
+| `id` | `Long` | 本类 | — |
+| `code` | `String` | 本类 | — |
+| `name` | `String` | 本类 | — |
+| `description` | `String` | 本类 | — |
+| `avatar` | `String` | 本类 | — |
+| `isBuiltin` | `Boolean` | 本类 | — |
+| `enabled` | `Boolean` | 本类 | — |
+| `disabledByMe` | `Boolean` | 本类 | — |
+| `modelId` | `String` | 本类 | — |
+| `agentMode` | `String` | 本类 | — |
+| `webSearchEnabled` | `Boolean` | 本类 | — |
+| `kbSelectionMode` | `String` | 本类 | — |
+| `knowledgeBases` | `List<String>` | 本类 | — |
+| `multiTurnEnabled` | `Boolean` | 本类 | — |
+| `mcpSelectionMode` | `String` | 本类 | — |
+| `mcpServices` | `List<String>` | 本类 | — |
+| `skillsSelectionMode` | `String` | 本类 | — |
+| `selectedSkills` | `List<String>` | 本类 | — |
+| `creatorName` | `String` | 本类 | — |
+| `lastUsedAt` | `Instant` | 本类 | ⏱ ISO-8601 **带 Z**（例 `2026-12-06T02:29:11Z`） |
+| `createTime` | `Instant` | 本类 | ⏱ ISO-8601 **带 Z**（例 `2026-12-06T02:29:11Z`） |
+| `updateTime` | `Instant` | 本类 | ⏱ ISO-8601 **带 Z**（例 `2026-12-06T02:29:11Z`） |
+| `config` | `AgentConfigVO` | 本类 | — |
 
 ---
 
 ## `AgentController` —— 智能体
 
 - **模块**：`smartqa-catalog` · **文件**：`smartqa-catalog/src/main/java/com/smartqa/catalog/agent/controller/AgentController.java`
-- **旧 base**：`/v13/agent` · **新 base**：见下表「新路径」列
+- **旧 base**：`/v1/agents` · **新 base**：见下表「新路径」列
 - **端点数**：13
 
 ### 接口表
 
 | # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
 |---|---|---|---|---|---|---|---|
-| 1 | `POST` | `/v13/agent/list` | `/v1/agents/list` | 智能体列表 | — | `PageResponse<AgentVO>` | — |
-| 2 | `POST` | `/v13/agent/detail` | `/v1/agents/detail` | 智能体详情 | AgentIdReqVO | `Response<AgentDetailVO>` | `20029` |
-| 3 | `POST` | `/v13/agent/create` | `/v1/agents/create` | 新建智能体 | AgentCreateReqVO | `Response<AgentDetailVO>` | `20030`、`20031`、`20035`、`20036` |
-| 4 | `POST` | `/v13/agent/update` | `/v1/agents/update` | 编辑智能体 | AgentUpdateReqVO | `Response<AgentDetailVO>` | `20029`、`20031`、`20033`、`20035` |
-| 5 | `POST` | `/v13/agent/delete` | `/v1/agents/delete` | 删除智能体 | AgentIdReqVO | `Response<Boolean>` | `20029`、`20032` |
-| 6 | `POST` | `/v13/agent/copy` | `/v1/agents/copy` | 复制智能体 | AgentIdReqVO | `Response<AgentDetailVO>` | `20029` |
-| 7 | `POST` | `/v13/agent/toggle` | `/v1/agents/toggle` | 启用/停用智能体 | AgentToggleReqVO | `Response<AgentVO>` | `20029` |
-| 8 | `POST` | `/v13/agent/favorite/list` | `/v1/agents/favorite/list` | 收藏列表 | — | `Response<List<Long>>` | — |
-| 9 | `POST` | `/v13/agent/favorite/toggle` | `/v1/agents/favorite/toggle` | 收藏/取消收藏 | AgentFavoriteToggleReqVO | `Response<Boolean>` | `20039` |
-| 10 | `GET` | `/v13/agent/placeholders` | `/v1/agents/placeholders` | 占位符目录 | — | `Response<PlaceholderVO>` | — |
-| 11 | `GET` | `/v13/agent/type-presets` | `/v1/agents/type-presets` | 类型预设 | — | `Response<List<TypePresetVO>>` | — |
-| 12 | `GET` | `/v13/agent/tools` | `/v1/agents/tools` | 工具目录 | — | `Response<AgentToolCatalogVO>` | — |
-| 13 | `POST` | `/v13/agent/suggested-questions` | `/v1/agents/suggested-questions` | 推荐问题 | SuggestedQuestionReqVO | `Response<List<SuggestedQuestionVO>>` | `20029` |
+| 1 | `POST` | `/v1/agents/list` | `/v1/agents/list` | 智能体列表 | — | `PageResponse<AgentVO>` | — |
+| 2 | `POST` | `/v1/agents/detail` | `/v1/agents/detail` | 智能体详情 | AgentIdReqVO | `Response<AgentDetailVO>` | — |
+| 3 | `POST` | `/v1/agents/create` | `/v1/agents/create` | 新建智能体 | AgentCreateReqVO | `Response<AgentDetailVO>` | — |
+| 4 | `POST` | `/v1/agents/update` | `/v1/agents/update` | 编辑智能体 | AgentUpdateReqVO | `Response<AgentDetailVO>` | — |
+| 5 | `POST` | `/v1/agents/delete` | `/v1/agents/delete` | 删除智能体 | AgentIdReqVO | `Response<Boolean>` | — |
+| 6 | `POST` | `/v1/agents/copy` | `/v1/agents/copy` | 复制智能体 | AgentIdReqVO | `Response<AgentDetailVO>` | — |
+| 7 | `POST` | `/v1/agents/toggle` | `/v1/agents/toggle` | 启用/停用智能体 | AgentToggleReqVO | `Response<AgentVO>` | — |
+| 8 | `POST` | `/v1/agents/favorite/list` | `/v1/agents/favorite/list` | 收藏列表 | — | `Response<List<Long>>` | — |
+| 9 | `POST` | `/v1/agents/favorite/toggle` | `/v1/agents/favorite/toggle` | 收藏/取消收藏 | AgentFavoriteToggleReqVO | `Response<Boolean>` | — |
+| 10 | `GET` | `/v1/agents/placeholders` | `/v1/agents/placeholders` | 占位符目录 | — | `Response<PlaceholderVO>` | — |
+| 11 | `GET` | `/v1/agents/type-presets` | `/v1/agents/type-presets` | 类型预设 | — | `Response<List<TypePresetVO>>` | — |
+| 12 | `GET` | `/v1/agents/tools` | `/v1/agents/tools` | 工具目录 | — | `Response<AgentToolCatalogVO>` | — |
+| 13 | `POST` | `/v1/agents/suggested-questions` | `/v1/agents/suggested-questions` | 推荐问题 | SuggestedQuestionReqVO | `Response<List<SuggestedQuestionVO>>` | — |
 
 ### VO 字典
 
@@ -476,54 +539,68 @@
 
 ---
 
+## `ToolboxBrowserController` —— 工具箱 · 浏览器连接
+
+- **模块**：`smartqa-catalog` · **文件**：`smartqa-catalog/src/main/java/com/smartqa/catalog/toolbox/controller/ToolboxBrowserController.java`
+- **旧 base**：`/v1/browsers` · **新 base**：见下表「新路径」列
+- **端点数**：1
+
+### 接口表
+
+| # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
+|---|---|---|---|---|---|---|---|
+| 1 | `GET` | `/v1/browsers/status` | `/v1/browsers/status` | 浏览器连接状态 | — | `Response<Map<String, Object>>` | — |
+
+---
+
 ## `ToolboxEngineController` —— 工具箱 · 引擎配置
 
 - **模块**：`smartqa-catalog` · **文件**：`smartqa-catalog/src/main/java/com/smartqa/catalog/toolbox/controller/ToolboxEngineController.java`
-- **旧 base**：`/v13/engine` · **新 base**：见下表「新路径」列
+- **旧 base**：`/v1/engines` · **新 base**：见下表「新路径」列
 - **端点数**：38
 
 ### 接口表
 
 | # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
 |---|---|---|---|---|---|---|---|
-| 1 | `GET` | `/v13/engine/ollama/status` | `/v1/engines/ollama/status` | Ollama 状态 | — | `Response<OllamaStatusVO>` | — |
-| 2 | `POST` | `/v13/engine/ollama/model/list` | `/v1/engines/ollama/model/list` | Ollama 已装模型 | — | `Response<List<OllamaModelVO>>` | — |
-| 3 | `POST` | `/v13/engine/ollama/model/check` | `/v1/engines/ollama/model/check` | 检查 Ollama 模型 | OllamaModelCheckReqVO | `Response<Map<String, Boolean>>` | — |
-| 4 | `POST` | `/v13/engine/ollama/model/download` | `/v1/engines/ollama/model/download` | 下载 Ollama 模型 | OllamaDownloadReqVO | `Response<DownloadTaskVO>` | — |
-| 5 | `GET` | `/v13/engine/ollama/download/progress` | `/v1/engines/ollama/download/progress` | Ollama 下载进度 | query：`taskId` | `Response<DownloadTaskVO>` | — |
-| 6 | `POST` | `/v13/engine/ollama/download/task/list` | `/v1/engines/ollama/download/task/list` | Ollama 下载任务列表 | — | `Response<List<DownloadTaskVO>>` | — |
-| 7 | `GET` | `/v13/engine/vector-store/types` | `/v1/engines/vector-store/types` | 向量库引擎类型 | — | `Response<List<VectorStoreTypeInfoVO>>` | — |
-| 8 | `POST` | `/v13/engine/vector-store/list` | `/v1/engines/vector-store/list` | 向量库实体列表 | — | `Response<List<VectorStoreEntityVO>>` | — |
-| 9 | `POST` | `/v13/engine/vector-store/create` | `/v1/engines/vector-store/create` | 新建向量库实体 | EngineSaveReqVO | `Response<VectorStoreEntityVO>` | — |
-| 10 | `POST` | `/v13/engine/vector-store/update` | `/v1/engines/vector-store/update` | 修改向量库实体 | EngineSaveReqVO | `Response<VectorStoreEntityVO>` | — |
-| 11 | `POST` | `/v13/engine/vector-store/delete` | `/v1/engines/vector-store/delete` | 删除向量库实体 | EngineIdReqVO | `Response<Boolean>` | — |
-| 12 | `POST` | `/v13/engine/vector-store/test` | `/v1/engines/vector-store/test` | 向量库连通性测试 | EngineTestReqVO | `Response<EngineTestResultVO>` | — |
-| 13 | `GET` | `/v13/engine/parser/list` | `/v1/engines/parser/list` | 解析引擎列表 | — | `Response<Map<String, Object>>` | — |
-| 14 | `GET` | `/v13/engine/parser/config` | `/v1/engines/parser/config` | 解析引擎配置 | — | `Response<ParserEngineConfigVO>` | — |
-| 15 | `POST` | `/v13/engine/parser/config/update` | `/v1/engines/parser/config/update` | 保存解析引擎配置 | ParserEngineConfigVO | `Response<ParserEngineConfigVO>` | — |
-| 16 | `POST` | `/v13/engine/parser/check` | `/v1/engines/parser/check` | 解析引擎可用性检查 | ParserEngineConfigVO | `Response<Map<String, Object>>` | — |
-| 17 | `POST` | `/v13/engine/parser/reconnect` | `/v1/engines/parser/reconnect` | 重连 docreader | ParserReconnectReqVO | `Response<Map<String, Object>>` | — |
-| 18 | `POST` | `/v13/engine/storage/list` | `/v1/engines/storage/list` | 存储后端列表 | — | `Response<Map<String, Object>>` | — |
-| 19 | `GET` | `/v13/engine/storage/types` | `/v1/engines/storage/types` | 存储后端类型 | — | `Response<List<String>>` | — |
-| 20 | `POST` | `/v13/engine/storage/create` | `/v1/engines/storage/create` | 新建存储后端 | StorageBackendSaveReqVO | `Response<StorageBackendVO>` | — |
-| 21 | `POST` | `/v13/engine/storage/update` | `/v1/engines/storage/update` | 修改存储后端 | StorageBackendSaveReqVO | `Response<StorageBackendVO>` | — |
-| 22 | `POST` | `/v13/engine/storage/delete` | `/v1/engines/storage/delete` | 删除存储后端 | EngineIdReqVO | `Response<Boolean>` | — |
-| 23 | `POST` | `/v13/engine/storage/set-default` | `/v1/engines/storage/set-default` | 设默认存储后端 | EngineIdReqVO | `Response<Boolean>` | — |
-| 24 | `POST` | `/v13/engine/storage/test` | `/v1/engines/storage/test` | 存储后端连通性测试 | EngineTestReqVO | `Response<EngineTestResultVO>` | — |
-| 25 | `POST` | `/v13/engine/sandbox/config/list` | `/v1/engines/sandbox/config/list` | 沙箱配置列表 | — | `Response<Map<String, Object>>` | — |
-| 26 | `POST` | `/v13/engine/sandbox/config/create` | `/v1/engines/sandbox/config/create` | 新建沙箱配置 | SandboxConfigSaveReqVO | `Response<SandboxConfigRecordVO>` | — |
-| 27 | `POST` | `/v13/engine/sandbox/config/update` | `/v1/engines/sandbox/config/update` | 修改沙箱配置 | SandboxConfigSaveReqVO | `Response<SandboxConfigRecordVO>` | — |
-| 28 | `POST` | `/v13/engine/sandbox/config/delete` | `/v1/engines/sandbox/config/delete` | 删除沙箱配置 | EngineIdReqVO | `Response<Boolean>` | — |
-| 29 | `GET` | `/v13/engine/sandbox/config/inventory` | `/v1/engines/sandbox/config/inventory` | 沙箱库存 | query：`id` | `Response<Map<String, Object>>` | — |
-| 30 | `POST` | `/v13/engine/sandbox/check` | `/v1/engines/sandbox/check` | 沙箱探活 | SandboxCheckReqVO | `Response<Map<String, Object>>` | — |
-| 31 | `POST` | `/v13/engine/sandbox/template/query` | `/v1/engines/sandbox/template/query` | 沙箱模板查询 | SandboxCheckReqVO | `Response<Map<String, Object>>` | — |
-| 32 | `POST` | `/v13/engine/web-search/list` | `/v1/engines/web-search/list` | 联网搜索供应商列表 | — | `Response<List<WebSearchProviderVO>>` | — |
-| 33 | `GET` | `/v13/engine/web-search/types` | `/v1/engines/web-search/types` | 联网搜索供应商类型 | — | `Response<List<WebSearchProviderTypeInfoVO>>` | — |
-| 34 | `POST` | `/v13/engine/web-search/create` | `/v1/engines/web-search/create` | 新建联网搜索供应商 | WebSearchProviderSaveReqVO | `Response<WebSearchProviderVO>` | — |
-| 35 | `POST` | `/v13/engine/web-search/update` | `/v1/engines/web-search/update` | 修改联网搜索供应商 | WebSearchProviderSaveReqVO | `Response<WebSearchProviderVO>` | — |
-| 36 | `POST` | `/v13/engine/web-search/patch` | `/v1/engines/web-search/patch` | 修改联网搜索供应商展示属性 | WebSearchProviderPatchReqVO | `Response<WebSearchProviderVO>` | — |
-| 37 | `POST` | `/v13/engine/web-search/delete` | `/v1/engines/web-search/delete` | 删除联网搜索供应商 | EngineIdReqVO | `Response<Boolean>` | — |
-| 38 | `POST` | `/v13/engine/web-search/test` | `/v1/engines/web-search/test` | 联网搜索连通性测试 | EngineTestReqVO | `Response<EngineTestResultVO>` | — |
+| 1 | `GET` | `/v1/engines/ollama/status` | `/v1/engines/ollama/status` | Ollama 状态 | — | `Response<OllamaStatusVO>` | — |
+| 2 | `POST` | `/v1/engines/ollama/model/list` | `/v1/engines/ollama/model/list` | Ollama 已装模型 | — | `Response<List<OllamaModelVO>>` | — |
+| 3 | `POST` | `/v1/engines/ollama/model/check` | `/v1/engines/ollama/model/check` | 检查 Ollama 模型 | OllamaModelCheckReqVO | `Response<Map<String, Boolean>>` | — |
+| 4 | `POST` | `/v1/engines/ollama/model/download` | `/v1/engines/ollama/model/download` | 下载 Ollama 模型 | OllamaDownloadReqVO | `Response<DownloadTaskVO>` | — |
+| 5 | `GET` | `/v1/engines/ollama/download/progress` | `/v1/engines/ollama/download/progress` | Ollama 下载进度 | query：`taskId` | `Response<DownloadTaskVO>` | — |
+| 6 | `POST` | `/v1/engines/ollama/download/task/list` | `/v1/engines/ollama/download/task/list` | Ollama 下载任务列表 | — | `Response<List<DownloadTaskVO>>` | — |
+| 7 | `GET` | `/v1/engines/vector-store/types` | `/v1/engines/vector-store/types` | 向量库引擎类型 | — | `Response<List<VectorStoreTypeInfoVO>>` | — |
+| 8 | `POST` | `/v1/engines/vector-store/list` | `/v1/engines/vector-store/list` | 向量库实体列表 | — | `Response<List<VectorStoreEntityVO>>` | — |
+| 9 | `POST` | `/v1/engines/vector-store/create` | `/v1/engines/vector-store/create` | 新建向量库实体 | EngineSaveReqVO | `Response<VectorStoreEntityVO>` | — |
+| 10 | `POST` | `/v1/engines/vector-store/update` | `/v1/engines/vector-store/update` | 修改向量库实体 | EngineSaveReqVO | `Response<VectorStoreEntityVO>` | — |
+| 11 | `POST` | `/v1/engines/vector-store/delete` | `/v1/engines/vector-store/delete` | 删除向量库实体 | EngineIdReqVO | `Response<Boolean>` | — |
+| 12 | `POST` | `/v1/engines/vector-store/test` | `/v1/engines/vector-store/test` | 向量库连通性测试 | EngineTestReqVO | `Response<EngineTestResultVO>` | — |
+| 13 | `GET` | `/v1/engines/parser/list` | `/v1/engines/parser/list` | 解析引擎列表 | — | `Response<Map<String, Object>>` | — |
+| 14 | `GET` | `/v1/engines/parser/config` | `/v1/engines/parser/config` | 解析引擎配置 | — | `Response<ParserEngineConfigVO>` | — |
+| 15 | `POST` | `/v1/engines/parser/config/update` | `/v1/engines/parser/config/update` | 保存解析引擎配置 | ParserEngineConfigVO | `Response<ParserEngineConfigVO>` | — |
+| 16 | `POST` | `/v1/engines/parser/check` | `/v1/engines/parser/check` | 解析引擎可用性检查 | ParserEngineConfigVO | `Response<Map<String, Object>>` | — |
+| 17 | `POST` | `/v1/engines/parser/reconnect` | `/v1/engines/parser/reconnect` | 重连 docreader | ParserReconnectReqVO | `Response<Map<String, Object>>` | — |
+| 18 | `POST` | `/v1/engines/storage/list` | `/v1/engines/storage/list` | 存储后端列表 | — | `Response<Map<String, Object>>` | — |
+| 19 | `GET` | `/v1/engines/storage/types` | `/v1/engines/storage/types` | 存储后端类型 | — | `Response<List<String>>` | — |
+| 20 | `POST` | `/v1/engines/storage/create` | `/v1/engines/storage/create` | 新建存储后端 | StorageBackendSaveReqVO | `Response<StorageBackendVO>` | — |
+| 21 | `POST` | `/v1/engines/storage/update` | `/v1/engines/storage/update` | 修改存储后端 | StorageBackendSaveReqVO | `Response<StorageBackendVO>` | — |
+| 22 | `POST` | `/v1/engines/storage/delete` | `/v1/engines/storage/delete` | 删除存储后端 | EngineIdReqVO | `Response<Boolean>` | — |
+| 23 | `POST` | `/v1/engines/storage/set-default` | `/v1/engines/storage/set-default` | 设默认存储后端 | EngineIdReqVO | `Response<Boolean>` | — |
+| 24 | `POST` | `/v1/engines/storage/test` | `/v1/engines/storage/test` | 存储后端连通性测试 | EngineTestReqVO | `Response<EngineTestResultVO>` | — |
+| 25 | `POST` | `/v1/engines/sandbox/config/list` | `/v1/engines/sandbox/config/list` | 沙箱配置列表 | — | `Response<Map<String, Object>>` | — |
+| 26 | `POST` | `/v1/engines/sandbox/config/create` | `/v1/engines/sandbox/config/create` | 新建沙箱配置 | SandboxConfigSaveReqVO | `Response<SandboxConfigRecordVO>` | — |
+| 27 | `POST` | `/v1/engines/sandbox/config/update` | `/v1/engines/sandbox/config/update` | 修改沙箱配置 | SandboxConfigSaveReqVO | `Response<SandboxConfigRecordVO>` | — |
+| 28 | `POST` | `/v1/engines/sandbox/config/delete` | `/v1/engines/sandbox/config/delete` | 删除沙箱配置 | EngineIdReqVO | `Response<Boolean>` | — |
+| 29 | `GET` | `/v1/engines/sandbox/config/inventory` | `/v1/engines/sandbox/config/inventory` | 沙箱库存 | query：`id` | `Response<Map<String, Object>>` | — |
+| 30 | `POST` | `/v1/engines/sandbox/check` | `/v1/engines/sandbox/check` | 沙箱探活 | SandboxCheckReqVO | `Response<Map<String, Object>>` | — |
+| 31 | `POST` | `/v1/engines/sandbox/template/query` | `/v1/engines/sandbox/template/query` | 沙箱模板查询 | SandboxCheckReqVO | `Response<Map<String, Object>>` | — |
+| 32 | `POST` | `/v1/engines/web-search/list` | `/v1/engines/web-search/list` | 联网搜索供应商列表 | — | `Response<List<WebSearchProviderVO>>` | — |
+| 33 | `GET` | `/v1/engines/web-search/types` | `/v1/engines/web-search/types` | 联网搜索供应商类型 | — | `Response<List<WebSearchProviderTypeInfoVO>>` | — |
+| 34 | `POST` | `/v1/engines/web-search/create` | `/v1/engines/web-search/create` | 新建联网搜索供应商 | WebSearchProviderSaveReqVO | `Response<WebSearchProviderVO>` | — |
+| 35 | `POST` | `/v1/engines/web-search/update` | `/v1/engines/web-search/update` | 修改联网搜索供应商 | WebSearchProviderSaveReqVO | `Response<WebSearchProviderVO>` | — |
+| 36 | `POST` | `/v1/engines/web-search/patch` | `/v1/engines/web-search/patch` | 修改联网搜索供应商展示属性 | WebSearchProviderPatchReqVO | `Response<WebSearchProviderVO>` | — |
+| 37 | `POST` | `/v1/engines/web-search/delete` | `/v1/engines/web-search/delete` | 删除联网搜索供应商 | EngineIdReqVO | `Response<Boolean>` | — |
+| 38 | `POST` | `/v1/engines/web-search/test` | `/v1/engines/web-search/test` | 联网搜索连通性测试 | EngineTestReqVO | `Response<EngineTestResultVO>` | — |
 
 ### VO 字典
 
@@ -822,102 +899,25 @@
 
 ---
 
-## `ToolboxModelController` —— 工具箱 · 模型管理
-
-- **模块**：`smartqa-catalog` · **文件**：`smartqa-catalog/src/main/java/com/smartqa/catalog/toolbox/controller/ToolboxModelController.java`
-- **旧 base**：`/v13/models` · **新 base**：见下表「新路径」列
-- **端点数**：5
-
-### 接口表
-
-| # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
-|---|---|---|---|---|---|---|---|
-| 1 | `POST` | `/v13/models/create` | `/v1/models/create` | 新建模型 | ModelSaveReqVO | `Response<ModelInfoVO>` | `20071`、`20072`、`20079` |
-| 2 | `POST` | `/v13/models/update` | `/v1/models/update` | 修改模型 | ModelSaveReqVO | `Response<ModelInfoVO>` | `20070`、`20079` |
-| 3 | `POST` | `/v13/models/delete` | `/v1/models/delete` | 删除模型 | ModelCodeReqVO | `Response<Boolean>` | `20070`、`20077` |
-| 4 | `POST` | `/v13/models/credential/update` | `/v1/models/credential/update` | 配置模型凭据 | ModelCredentialUpdateReqVO | `Response<Map<String, CredentialFieldVO>>` | `20070`、`20074` |
-| 5 | `POST` | `/v13/models/credential/status` | `/v1/models/credential/status` | 查询模型凭据状态 | ModelCodeReqVO | `Response<Map<String, CredentialFieldVO>>` | — |
-
-### VO 字典
-
-**`CredentialFieldVO`**
-
-| 字段 | 类型 | 来源 | 序列化 / 备注 |
-|---|---|---|---|
-| `configured` | `Boolean` | 本类 | — |
-| `masked` | `String` | 本类 | — |
-
-**`ModelCodeReqVO`**
-
-| 字段 | 类型 | 来源 | 序列化 / 备注 |
-|---|---|---|---|
-| `code` | `String` | 本类 | — |
-
-**`ModelCredentialUpdateReqVO`**
-
-| 字段 | 类型 | 来源 | 序列化 / 备注 |
-|---|---|---|---|
-| `code` | `String` | 本类 | — |
-| `body` | `Map<String, String>` | 本类 | — |
-
-**`ModelInfoVO`**
-
-| 字段 | 类型 | 来源 | 序列化 / 备注 |
-|---|---|---|---|
-| `code` | `String` | 本类 | — |
-| `name` | `String` | 本类 | — |
-| `provider` | `String` | 本类 | — |
-| `description` | `String` | 本类 | — |
-| `webSearch` | `Boolean` | 本类 | — |
-
-**`ModelSaveReqVO`**
-
-| 字段 | 类型 | 来源 | 序列化 / 备注 |
-|---|---|---|---|
-| `code` | `String` | 本类 | — |
-| `name` | `String` | 本类 | — |
-| `provider` | `String` | 本类 | — |
-| `apiKey` | `String` | 本类 | — |
-| `baseUrl` | `String` | 本类 | — |
-| `description` | `String` | 本类 | — |
-| `webSearch` | `Boolean` | 本类 | — |
-| `enabled` | `Boolean` | 本类 | — |
-
----
-
-## `ToolboxBrowserController` —— 工具箱 · 浏览器连接
-
-- **模块**：`smartqa-catalog` · **文件**：`smartqa-catalog/src/main/java/com/smartqa/catalog/toolbox/controller/ToolboxBrowserController.java`
-- **旧 base**：`/v13/toolbox/browser` · **新 base**：见下表「新路径」列
-- **端点数**：1
-
-### 接口表
-
-| # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
-|---|---|---|---|---|---|---|---|
-| 1 | `GET` | `/v13/toolbox/browser/status` | `/v1/browsers/status` | 浏览器连接状态 | — | `Response<Map<String, Object>>` | — |
-
----
-
 ## `ToolboxMcpServiceController` —— 工具箱 · MCP 服务
 
 - **模块**：`smartqa-catalog` · **文件**：`smartqa-catalog/src/main/java/com/smartqa/catalog/toolbox/controller/ToolboxMcpServiceController.java`
-- **旧 base**：`/v13/toolbox/mcp-service` · **新 base**：见下表「新路径」列
+- **旧 base**：`/v1/mcp-services` · **新 base**：见下表「新路径」列
 - **端点数**：9
 
 ### 接口表
 
 | # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
 |---|---|---|---|---|---|---|---|
-| 1 | `POST` | `/v13/toolbox/mcp-service/list` | `/v1/mcp-services/list` | MCP 服务列表 | — | `Response<List<McpServiceVO>>` | — |
-| 2 | `POST` | `/v13/toolbox/mcp-service/detail` | `/v1/mcp-services/detail` | MCP 服务详情 | McpServiceIdReqVO | `Response<McpServiceVO>` | `20070` |
-| 3 | `POST` | `/v13/toolbox/mcp-service/create` | `/v1/mcp-services/create` | 新建 MCP 服务 | McpServiceSaveReqVO | `Response<McpServiceVO>` | `20071`、`20072` |
-| 4 | `POST` | `/v13/toolbox/mcp-service/update` | `/v1/mcp-services/update` | 修改 MCP 服务 | McpServiceSaveReqVO | `Response<McpServiceVO>` | `20070`、`20072` |
-| 5 | `POST` | `/v13/toolbox/mcp-service/delete` | `/v1/mcp-services/delete` | 删除 MCP 服务 | McpServiceIdReqVO | `Response<Boolean>` | `20070`、`20077` |
-| 6 | `POST` | `/v13/toolbox/mcp-service/test` | `/v1/mcp-services/test` | MCP 服务连通性测试 | McpServiceTestReqVO | `Response<McpTestResultVO>` | `20073`、`20074`、`20076` |
-| 7 | `POST` | `/v13/toolbox/mcp-service/tool/list` | `/v1/mcp-services/tool/list` | MCP 服务工具清单 | McpServiceIdReqVO | `Response<List<McpToolVO>>` | `20070` |
-| 8 | `POST` | `/v13/toolbox/mcp-service/credential/update` | `/v1/mcp-services/credential/update` | 配置 MCP 服务凭据 | McpCredentialUpdateReqVO | `Response<Map<String, CredentialFieldVO>>` | `20070`、`20074` |
-| 9 | `POST` | `/v13/toolbox/mcp-service/credential/delete` | `/v1/mcp-services/credential/delete` | 删除 MCP 服务凭据 | McpCredentialDeleteReqVO | `Response<Boolean>` | `20070` |
+| 1 | `POST` | `/v1/mcp-services/list` | `/v1/mcp-services/list` | MCP 服务列表 | — | `Response<List<McpServiceVO>>` | — |
+| 2 | `POST` | `/v1/mcp-services/detail` | `/v1/mcp-services/detail` | MCP 服务详情 | McpServiceIdReqVO | `Response<McpServiceVO>` | — |
+| 3 | `POST` | `/v1/mcp-services/create` | `/v1/mcp-services/create` | 新建 MCP 服务 | McpServiceSaveReqVO | `Response<McpServiceVO>` | — |
+| 4 | `POST` | `/v1/mcp-services/update` | `/v1/mcp-services/update` | 修改 MCP 服务 | McpServiceSaveReqVO | `Response<McpServiceVO>` | — |
+| 5 | `POST` | `/v1/mcp-services/delete` | `/v1/mcp-services/delete` | 删除 MCP 服务 | McpServiceIdReqVO | `Response<Boolean>` | — |
+| 6 | `POST` | `/v1/mcp-services/test` | `/v1/mcp-services/test` | MCP 服务连通性测试 | McpServiceTestReqVO | `Response<McpTestResultVO>` | — |
+| 7 | `POST` | `/v1/mcp-services/tool/list` | `/v1/mcp-services/tool/list` | MCP 服务工具清单 | McpServiceIdReqVO | `Response<List<McpToolVO>>` | — |
+| 8 | `POST` | `/v1/mcp-services/credential/update` | `/v1/mcp-services/credential/update` | 配置 MCP 服务凭据 | McpCredentialUpdateReqVO | `Response<Map<String, CredentialFieldVO>>` | — |
+| 9 | `POST` | `/v1/mcp-services/credential/delete` | `/v1/mcp-services/credential/delete` | 删除 MCP 服务凭据 | McpCredentialDeleteReqVO | `Response<Boolean>` | — |
 
 ### VO 字典
 
@@ -1064,23 +1064,121 @@
 
 ---
 
+## `ToolboxModelController` —— 工具箱 · 模型清单
+
+- **模块**：`smartqa-catalog` · **文件**：`smartqa-catalog/src/main/java/com/smartqa/catalog/toolbox/controller/ToolboxModelController.java`
+- **旧 base**：`/v1/models` · **新 base**：见下表「新路径」列
+- **端点数**：6
+
+### 接口表
+
+| # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
+|---|---|---|---|---|---|---|---|
+| 1 | `GET` | `/v1/models` | `/v1/models` | 新建模型 | — | `Response<List<ModelInfo>>` | — |
+| 2 | `POST` | `/v1/models/create` | `/v1/models/create` | 新建模型 | ModelSaveReqVO | `Response<ModelInfoVO>` | — |
+| 3 | `POST` | `/v1/models/update` | `/v1/models/update` | 修改模型 | ModelSaveReqVO | `Response<ModelInfoVO>` | — |
+| 4 | `POST` | `/v1/models/delete` | `/v1/models/delete` | 删除模型 | ModelCodeReqVO | `Response<Boolean>` | — |
+| 5 | `POST` | `/v1/models/credential/update` | `/v1/models/credential/update` | 配置模型凭据 | ModelCredentialUpdateReqVO | `Response<Map<String, CredentialFieldVO>>` | — |
+| 6 | `POST` | `/v1/models/credential/status` | `/v1/models/credential/status` | 查询模型凭据状态 | ModelCodeReqVO | `Response<Map<String, CredentialFieldVO>>` | — |
+
+### VO 字典
+
+**`CredentialFieldVO`**
+
+| 字段 | 类型 | 来源 | 序列化 / 备注 |
+|---|---|---|---|
+| `configured` | `Boolean` | 本类 | — |
+| `masked` | `String` | 本类 | — |
+
+**`ModelCodeReqVO`**
+
+| 字段 | 类型 | 来源 | 序列化 / 备注 |
+|---|---|---|---|
+| `code` | `String` | 本类 | — |
+
+**`ModelCredentialUpdateReqVO`**
+
+| 字段 | 类型 | 来源 | 序列化 / 备注 |
+|---|---|---|---|
+| `code` | `String` | 本类 | — |
+| `body` | `Map<String, String>` | 本类 | — |
+
+**`ModelInfoVO`**
+
+| 字段 | 类型 | 来源 | 序列化 / 备注 |
+|---|---|---|---|
+| `code` | `String` | 本类 | — |
+| `name` | `String` | 本类 | — |
+| `provider` | `String` | 本类 | — |
+| `description` | `String` | 本类 | — |
+| `webSearch` | `Boolean` | 本类 | — |
+
+**`ModelSaveReqVO`**
+
+| 字段 | 类型 | 来源 | 序列化 / 备注 |
+|---|---|---|---|
+| `code` | `String` | 本类 | — |
+| `name` | `String` | 本类 | — |
+| `provider` | `String` | 本类 | — |
+| `apiKey` | `String` | 本类 | — |
+| `baseUrl` | `String` | 本类 | — |
+| `description` | `String` | 本类 | — |
+| `webSearch` | `Boolean` | 本类 | — |
+| `enabled` | `Boolean` | 本类 | — |
+
+---
+
+## `PromptTemplateController` —— 对话 · 提示词模板
+
+- **模块**：`smartqa-catalog` · **文件**：`smartqa-catalog/src/main/java/com/smartqa/catalog/controller/PromptTemplateController.java`
+- **旧 base**：`/v1/prompt-templates` · **新 base**：见下表「新路径」列
+- **端点数**：4
+
+### 接口表
+
+| # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
+|---|---|---|---|---|---|---|---|
+| 1 | `GET` | `/v1/prompt-templates/generateStream` | `/v1/prompt-templates/generateStream` | — | query：`template`、`model`、`system` | `SseEmitter` | — |
+| 2 | `POST` | `/v1/prompt-templates/generate` | `/v1/prompt-templates/generate` | — | Map | `String` | — |
+| 3 | `GET` | `/v1/prompt-templates/template` | `/v1/prompt-templates/template` | — | query：`template`、`system` | `Map<String, Object>` | — |
+| 4 | `GET` | `/v1/prompt-templates/templates` | `/v1/prompt-templates/templates` | — | — | `List<Map<String, Object>>` | — |
+
+---
+
+## `PromptController` —— 对话 · Prompt 与消息角色
+
+- **模块**：`smartqa-catalog` · **文件**：`smartqa-catalog/src/main/java/com/smartqa/catalog/controller/PromptController.java`
+- **旧 base**：`/v1/prompts` · **新 base**：见下表「新路径」列
+- **端点数**：4
+
+### 接口表
+
+| # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
+|---|---|---|---|---|---|---|---|
+| 1 | `GET` | `/v1/prompts` | `/v1/prompts` | — | query：`message`、`system`、`model`、`temperature`、`maxTokens` | `Map<String, Object>` | — |
+| 2 | `GET` | `/v1/prompts/roles` | `/v1/prompts/roles` | — | — | `List<PromptSupport.RoleDoc>` | — |
+| 3 | `GET` | `/v1/prompts/generate` | `/v1/prompts/generate` | — | query：`message`、`system`、`model`、`temperature`、`maxTokens` | `String` | — |
+| 4 | `GET` | `/v1/prompts/generateStream` | `/v1/prompts/generateStream` | — | query：`message`、`system`、`model`、`temperature`、`maxTokens` | `SseEmitter` | — |
+
+---
+
 ## `ToolboxSkillController` —— 工具箱 · 技能
 
 - **模块**：`smartqa-catalog` · **文件**：`smartqa-catalog/src/main/java/com/smartqa/catalog/toolbox/controller/ToolboxSkillController.java`
-- **旧 base**：`/v13/toolbox/skill` · **新 base**：见下表「新路径」列
+- **旧 base**：`/v1/skills` · **新 base**：见下表「新路径」列
 - **端点数**：7
 
 ### 接口表
 
 | # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
 |---|---|---|---|---|---|---|---|
-| 1 | `POST` | `/v13/toolbox/skill/list` | `/v1/skills/list` | 技能清单 | SkillListReqVO | `Response<SkillListVO>` | — |
-| 2 | `POST` | `/v13/toolbox/skill/catalog/list` | `/v1/skills/catalog/list` | 技能目录清单 | — | `Response<List<SkillCatalogItemVO>>` | — |
-| 3 | `POST` | `/v13/toolbox/skill/catalog/register` | `/v1/skills/catalog/register` | 注册技能包 | SkillRegisterReqVO | `Response<SkillRegisterResultVO>` | `20070`、`20073` |
-| 4 | `POST` | `/v13/toolbox/skill/catalog/install` | `/v1/skills/catalog/install` | 安装技能 | SkillInstallReqVO | `Response<Map<String, Object>>` | `20070` |
-| 5 | `POST` | `/v13/toolbox/skill/catalog/delete` | `/v1/skills/catalog/delete` | 删除技能 | SkillCatalogIdReqVO | `Response<Boolean>` | `20070` |
-| 6 | `POST` | `/v13/toolbox/skill/file/list` | `/v1/skills/file/list` | 技能包文件清单 | SkillCatalogIdReqVO | `Response<List<SkillFileVO>>` | `20070` |
-| 7 | `GET` | `/v13/toolbox/skill/file/content` | `/v1/skills/file/content` | 技能包文件内容 | query：`catalogId`、`path` | `Response<SkillFileContentVO>` | `20070` |
+| 1 | `POST` | `/v1/skills/list` | `/v1/skills/list` | 技能清单 | SkillListReqVO | `Response<SkillListVO>` | — |
+| 2 | `POST` | `/v1/skills/catalog/list` | `/v1/skills/catalog/list` | 技能目录清单 | — | `Response<List<SkillCatalogItemVO>>` | — |
+| 3 | `POST` | `/v1/skills/catalog/register` | `/v1/skills/catalog/register` | 注册技能包 | SkillRegisterReqVO | `Response<SkillRegisterResultVO>` | — |
+| 4 | `POST` | `/v1/skills/catalog/install` | `/v1/skills/catalog/install` | 安装技能 | SkillInstallReqVO | `Response<Map<String, Object>>` | — |
+| 5 | `POST` | `/v1/skills/catalog/delete` | `/v1/skills/catalog/delete` | 删除技能 | SkillCatalogIdReqVO | `Response<Boolean>` | — |
+| 6 | `POST` | `/v1/skills/file/list` | `/v1/skills/file/list` | 技能包文件清单 | SkillCatalogIdReqVO | `Response<List<SkillFileVO>>` | — |
+| 7 | `GET` | `/v1/skills/file/content` | `/v1/skills/file/content` | 技能包文件内容 | query：`catalogId`、`path` | `Response<SkillFileContentVO>` | — |
 
 ### VO 字典
 
@@ -1186,16 +1284,16 @@
 ## `ToolboxToolsController` —— 工具箱 · 工具目录
 
 - **模块**：`smartqa-catalog` · **文件**：`smartqa-catalog/src/main/java/com/smartqa/catalog/toolbox/controller/ToolboxToolsController.java`
-- **旧 base**：`/v13/toolbox/tools` · **新 base**：见下表「新路径」列
+- **旧 base**：`/v1/tools` · **新 base**：见下表「新路径」列
 - **端点数**：3
 
 ### 接口表
 
 | # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
 |---|---|---|---|---|---|---|---|
-| 1 | `GET` | `/v13/toolbox/tools/catalog` | `/v1/tools/catalog` | 工具目录 | — | `Response<ToolCatalogVO>` | — |
-| 2 | `GET` | `/v13/toolbox/tools/selection` | `/v1/tools/selection` | 查询工具选择 | — | `Response<String>` | — |
-| 3 | `POST` | `/v13/toolbox/tools/selection` | `/v1/tools/selection` | 保存工具选择 | ToolSelectionReqVO | `Response<String>` | — |
+| 1 | `GET` | `/v1/tools/catalog` | `/v1/tools/catalog` | 工具目录 | — | `Response<ToolCatalogVO>` | — |
+| 2 | `GET` | `/v1/tools/selection` | `/v1/tools/selection` | 查询工具选择 | — | `Response<String>` | — |
+| 3 | `POST` | `/v1/tools/selection` | `/v1/tools/selection` | 保存工具选择 | ToolSelectionReqVO | `Response<String>` | — |
 
 ### VO 字典
 
@@ -1237,140 +1335,21 @@
 
 ---
 
-## `PromptController` —— 对话 · Prompt 与消息角色
-
-- **模块**：`smartqa-catalog` · **文件**：`smartqa-catalog/src/main/java/com/smartqa/catalog/controller/PromptController.java`
-- **旧 base**：`/v3/ai` · **新 base**：见下表「新路径」列
-- **端点数**：4
-
-### 接口表
-
-| # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
-|---|---|---|---|---|---|---|---|
-| 1 | `GET` | `/v3/ai/prompt` | `/v1/prompts` | — | query：`message`、`system`、`model`、`temperature`、`maxTokens` | `Map<String, Object>` | — |
-| 2 | `GET` | `/v3/ai/roles` | `/v1/prompts/roles` | — | — | `List<PromptSupport.RoleDoc>` | — |
-| 3 | `GET` | `/v3/ai/generate` | `/v1/prompts/generate` | — | query：`message`、`system`、`model`、`temperature`、`maxTokens` | `String` | — |
-| 4 | `GET` | `/v3/ai/generateStream` | `/v1/prompts/generateStream` | — | query：`message`、`system`、`model`、`temperature`、`maxTokens` | `SseEmitter` | — |
-
----
-
-## `PromptTemplateController` —— 对话 · 提示词模板
-
-- **模块**：`smartqa-catalog` · **文件**：`smartqa-catalog/src/main/java/com/smartqa/catalog/controller/PromptTemplateController.java`
-- **旧 base**：`/v7/ai` · **新 base**：见下表「新路径」列
-- **端点数**：4
-
-### 接口表
-
-| # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
-|---|---|---|---|---|---|---|---|
-| 1 | `GET` | `/v7/ai/generateStream` | `/v1/prompt-templates/generateStream` | — | query：`template`、`model`、`system` | `SseEmitter` | — |
-| 2 | `POST` | `/v7/ai/generate` | `/v1/prompt-templates/generate` | — | Map | `String` | — |
-| 3 | `GET` | `/v7/ai/template` | `/v1/prompt-templates/template` | — | query：`template`、`system` | `Map<String, Object>` | — |
-| 4 | `GET` | `/v7/ai/templates` | `/v1/prompt-templates/templates` | — | — | `List<Map<String, Object>>` | — |
-
----
-
-## `ChatController` —— 对话 · ChatModel 直连
-
-- **模块**：`smartqa-chat` · **文件**：`smartqa-chat/src/main/java/com/smartqa/chat/controller/ChatController.java`
-- **旧 base**：`/ai` · **新 base**：见下表「新路径」列
-- **端点数**：2
-
-### 接口表
-
-| # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
-|---|---|---|---|---|---|---|---|
-| 1 | `GET` | `/ai/generate` | `/v1/chat-models/generate` | — | query：`message`、`model` | `String` | — |
-| 2 | `GET` | `/ai/generateStream` | `/v1/chat-models/generateStream` | — | query：`message`、`model` | `SseEmitter` | — |
-
----
-
-## `ChatCompletionController` —— 对话 · 流式对话
-
-- **模块**：`smartqa-chat` · **文件**：`smartqa-chat/src/main/java/com/smartqa/chat/controller/ChatCompletionController.java`
-- **旧 base**：`/chat` · **新 base**：见下表「新路径」列
-- **端点数**：1
-
-### 接口表
-
-| # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
-|---|---|---|---|---|---|---|---|
-| 1 | `POST` | `/chat/completion` | `/v1/chat/completions` | — | AiChatReqVO | `SseEmitter` | — |
-
-### VO 字典
-
-**`AiChatReqVO`**
-
-| 字段 | 类型 | 来源 | 序列化 / 备注 |
-|---|---|---|---|
-| `message` | `String` | 本类 | — |
-| `chatId` | `String` | 本类 | — |
-| `modelName` | `String` | 本类 | — |
-| `networkSearch` | `Boolean` | 本类 | — |
-| `temperature` | `Double` | 本类 | — |
-| `tools` | `String` | 本类 | — |
-
----
-
-## `CustomerChatController` —— AI 客服 · 问答
-
-- **模块**：`smartqa-chat` · **文件**：`smartqa-chat/src/main/java/com/smartqa/chat/controller/CustomerChatController.java`
-- **旧 base**：`/customer-service` · **新 base**：见下表「新路径」列
-- **端点数**：2
-
-### 接口表
-
-| # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
-|---|---|---|---|---|---|---|---|
-| 1 | `POST` | `/customer-service/md/search` | `/v1/customer-services/md/search` | 检索知识库 | CustomerChatReqVO | `Response<List<RagHitVO>>` | — |
-| 2 | `POST` | `/customer-service/chat` | `/v1/customer-services/chat` | AI 客服问答 | CustomerChatReqVO | `SseEmitter` | — |
-
-### VO 字典
-
-**`CustomerChatReqVO`**
-
-| 字段 | 类型 | 来源 | 序列化 / 备注 |
-|---|---|---|---|
-| `question` | `String` | 本类 | — |
-| `chatId` | `String` | 本类 | — |
-| `kbId` | `Long` | 本类 | — |
-| `model` | `String` | 本类 | — |
-| `topK` | `Integer` | 本类 | — |
-| `temperature` | `Double` | 本类 | — |
-
----
-
-## `McpChatClientController` —— 对话 · MCP 工具
-
-- **模块**：`smartqa-chat` · **文件**：`smartqa-chat/src/main/java/com/smartqa/chat/controller/McpChatClientController.java`
-- **旧 base**：`/mcp/ai` · **新 base**：见下表「新路径」列
-- **端点数**：2
-
-### 接口表
-
-| # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
-|---|---|---|---|---|---|---|---|
-| 1 | `GET` | `/mcp/ai/generateStream` | `/v1/mcp-chats/generateStream` | — | query：`message`、`chatId`、`system`、`tools` | `SseEmitter` | — |
-| 2 | `GET` | `/mcp/ai/generate` | `/v1/mcp-chats/generate` | — | query：`message`、`chatId`、`system`、`tools` | `String` | — |
-
----
-
 ## `ArtifactController` —— 产物库
 
 - **模块**：`smartqa-chat` · **文件**：`smartqa-chat/src/main/java/com/smartqa/chat/artifact/controller/ArtifactController.java`
-- **旧 base**：`/v13/artifact` · **新 base**：见下表「新路径」列
+- **旧 base**：`/v1/artifacts` · **新 base**：见下表「新路径」列
 - **端点数**：5
 
 ### 接口表
 
 | # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
 |---|---|---|---|---|---|---|---|
-| 1 | `POST` | `/v13/artifact/list` | `/v1/artifacts/list` | 产物列表 | ArtifactListReqVO | `PageResponse<ArtifactVO>` | — |
-| 2 | `POST` | `/v13/artifact/delete` | `/v1/artifacts/delete` | 删除产物 | ArtifactDeleteReqVO | `Response<ArtifactDeleteResultVO>` | `20040`、`20043`、`20044` |
-| 3 | `GET` | `/v13/artifact/download` | `/v1/artifacts/download` | 下载产物 | query：`id`、`sessionId`、`messageId`、`index` | `ResponseEntity<byte[]>` | `20040`、`20041`、`20042` |
-| 4 | `GET` | `/v13/artifact/content` | `/v1/artifacts/content` | 产物内容预览 | query：`id`、`sessionId`、`messageId`、`index` | `Response<ArtifactContentVO>` | `20040`、`20046`、`20047` |
-| 5 | `GET` | `/v13/artifact/categories` | `/v1/artifacts/categories` | 产物分类扩展名 | — | `Response<List<String>>` | — |
+| 1 | `POST` | `/v1/artifacts/list` | `/v1/artifacts/list` | 产物列表 | ArtifactListReqVO | `PageResponse<ArtifactVO>` | — |
+| 2 | `POST` | `/v1/artifacts/delete` | `/v1/artifacts/delete` | 删除产物 | ArtifactDeleteReqVO | `Response<ArtifactDeleteResultVO>` | — |
+| 3 | `GET` | `/v1/artifacts/download` | `/v1/artifacts/download` | 下载产物 | query：`id`、`sessionId`、`messageId`、`index` | `ResponseEntity<byte[]>` | — |
+| 4 | `GET` | `/v1/artifacts/content` | `/v1/artifacts/content` | 产物内容预览 | query：`id`、`sessionId`、`messageId`、`index` | `Response<ArtifactContentVO>` | — |
+| 5 | `GET` | `/v1/artifacts/categories` | `/v1/artifacts/categories` | 产物分类扩展名 | — | `Response<List<String>>` | — |
 
 ### VO 字典
 
@@ -1429,28 +1408,28 @@
 ## `AutomationController` —— 自动化 · 定时任务
 
 - **模块**：`smartqa-chat` · **文件**：`smartqa-chat/src/main/java/com/smartqa/chat/automation/controller/AutomationController.java`
-- **旧 base**：`/v13/automation` · **新 base**：见下表「新路径」列
+- **旧 base**：`/v1/automations` · **新 base**：见下表「新路径」列
 - **端点数**：15
 
 ### 接口表
 
 | # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
 |---|---|---|---|---|---|---|---|
-| 1 | `GET` | `/v13/automation/options` | `/v1/automations/options` | 枚举取值域 | — | `Response<Map<String, Object>>` | — |
-| 2 | `POST` | `/v13/automation/list` | `/v1/automations/list` | 自动化任务列表 | AutomationListReqVO | `PageResponse<AutomationVO>` | — |
-| 3 | `POST` | `/v13/automation/detail` | `/v1/automations/detail` | 自动化任务详情 | AutomationIdReqVO | `Response<AutomationVO>` | `20050` |
-| 4 | `POST` | `/v13/automation/create` | `/v1/automations/create` | 新建自动化任务 | AutomationCreateReqVO | `Response<AutomationVO>` | `20051`、`20052`、`20053`、`20054` |
-| 5 | `POST` | `/v13/automation/update` | `/v1/automations/update` | 编辑自动化任务 | AutomationUpdateReqVO | `Response<AutomationVO>` | `20050`、`20052`、`20054` |
-| 6 | `POST` | `/v13/automation/delete` | `/v1/automations/delete` | 删除自动化任务 | AutomationIdReqVO | `Response<Boolean>` | `20050`、`20057` |
-| 7 | `POST` | `/v13/automation/pause` | `/v1/automations/pause` | 暂停自动化任务 | AutomationIdReqVO | `Response<AutomationVO>` | `20050` |
-| 8 | `POST` | `/v13/automation/resume` | `/v1/automations/resume` | 恢复自动化任务 | AutomationIdReqVO | `Response<AutomationVO>` | `20050` |
-| 9 | `POST` | `/v13/automation/run` | `/v1/automations/run` | 立即运行自动化任务 | AutomationIdReqVO | `Response<AutomationRunVO>` | `20050`、`20056` |
-| 10 | `POST` | `/v13/automation/validate-trigger` | `/v1/automations/validate-trigger` | 校验触发条件 | AutomationValidateTriggerReqVO | `Response<ValidateTriggerResultVO>` | `20054` |
-| 11 | `POST` | `/v13/automation/runs/list` | `/v1/automations/runs/list` | 自动化运行历史 | AutomationRunsListReqVO | `PageResponse<AutomationRunVO>` | `20050` |
-| 12 | `POST` | `/v13/automation/run/cancel` | `/v1/automations/run/cancel` | 取消一次运行 | AutomationRunCancelReqVO | `Response<AutomationRunVO>` | `20055` |
-| 13 | `POST` | `/v13/automation/grant/list` | `/v1/automations/grant/list` | 自动化授权列表 | AutomationIdReqVO | `Response<List<AutomationGrantVO>>` | `20050` |
-| 14 | `POST` | `/v13/automation/grant/create` | `/v1/automations/grant/create` | 新增自动化授权 | AutomationGrantCreateReqVO | `Response<AutomationGrantVO>` | `20050` |
-| 15 | `POST` | `/v13/automation/grant/delete` | `/v1/automations/grant/delete` | 撤销自动化授权 | AutomationGrantDeleteReqVO | `Response<Boolean>` | `20059` |
+| 1 | `GET` | `/v1/automations/options` | `/v1/automations/options` | 枚举取值域 | — | `Response<Map<String, Object>>` | — |
+| 2 | `POST` | `/v1/automations/list` | `/v1/automations/list` | 自动化任务列表 | AutomationListReqVO | `PageResponse<AutomationVO>` | — |
+| 3 | `POST` | `/v1/automations/detail` | `/v1/automations/detail` | 自动化任务详情 | AutomationIdReqVO | `Response<AutomationVO>` | — |
+| 4 | `POST` | `/v1/automations/create` | `/v1/automations/create` | 新建自动化任务 | AutomationCreateReqVO | `Response<AutomationVO>` | — |
+| 5 | `POST` | `/v1/automations/update` | `/v1/automations/update` | 编辑自动化任务 | AutomationUpdateReqVO | `Response<AutomationVO>` | — |
+| 6 | `POST` | `/v1/automations/delete` | `/v1/automations/delete` | 删除自动化任务 | AutomationIdReqVO | `Response<Boolean>` | — |
+| 7 | `POST` | `/v1/automations/pause` | `/v1/automations/pause` | 暂停自动化任务 | AutomationIdReqVO | `Response<AutomationVO>` | — |
+| 8 | `POST` | `/v1/automations/resume` | `/v1/automations/resume` | 恢复自动化任务 | AutomationIdReqVO | `Response<AutomationVO>` | — |
+| 9 | `POST` | `/v1/automations/run` | `/v1/automations/run` | 立即运行自动化任务 | AutomationIdReqVO | `Response<AutomationRunVO>` | — |
+| 10 | `POST` | `/v1/automations/validate-trigger` | `/v1/automations/validate-trigger` | 校验触发条件 | AutomationValidateTriggerReqVO | `Response<ValidateTriggerResultVO>` | — |
+| 11 | `POST` | `/v1/automations/runs/list` | `/v1/automations/runs/list` | 自动化运行历史 | AutomationRunsListReqVO | `PageResponse<AutomationRunVO>` | — |
+| 12 | `POST` | `/v1/automations/run/cancel` | `/v1/automations/run/cancel` | 取消一次运行 | AutomationRunCancelReqVO | `Response<AutomationRunVO>` | — |
+| 13 | `POST` | `/v1/automations/grant/list` | `/v1/automations/grant/list` | 自动化授权列表 | AutomationIdReqVO | `Response<List<AutomationGrantVO>>` | — |
+| 14 | `POST` | `/v1/automations/grant/create` | `/v1/automations/grant/create` | 新增自动化授权 | AutomationGrantCreateReqVO | `Response<AutomationGrantVO>` | — |
+| 15 | `POST` | `/v1/automations/grant/delete` | `/v1/automations/grant/delete` | 撤销自动化授权 | AutomationGrantDeleteReqVO | `Response<Boolean>` | — |
 
 ### VO 字典
 
@@ -1625,20 +1604,149 @@
 
 ---
 
-## `NotificationController` —— 站内通知
+## `ChatClientController` —— 对话 · ChatClient + 会话记忆
 
-- **模块**：`smartqa-chat` · **文件**：`smartqa-chat/src/main/java/com/smartqa/chat/automation/controller/NotificationController.java`
-- **旧 base**：`/v13/notification` · **新 base**：见下表「新路径」列
+- **模块**：`smartqa-chat` · **文件**：`smartqa-chat/src/main/java/com/smartqa/chat/controller/ChatClientController.java`
+- **旧 base**：`/v1/chat` · **新 base**：见下表「新路径」列
+- **端点数**：5
+
+### 接口表
+
+| # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
+|---|---|---|---|---|---|---|---|
+| 1 | `GET` | `/v1/chat/generate` | `/v1/chat/generate` | — | query：`message`、`chatId`、`system`、`tools` | `String` | — |
+| 2 | `GET` | `/v1/chat/generateStream` | `/v1/chat/generateStream` | — | query：`message`、`chatId`、`system`、`tools` | `SseEmitter` | — |
+| 3 | `GET` | `/v1/chat/tools` | `/v1/chat/tools` | — | — | `List<ToolRegistry.ToolInfo>` | — |
+| 4 | `GET` | `/v1/chat/chats/{chatId}` | `/v1/chat/chats/{chatId}` | — | — | `List<Map<String, Object>>` | — |
+| 5 | `POST` | `/v1/chat/feedback` | `/v1/chat/feedback` | — | Map | `Map<String, Object>` | — |
+
+---
+
+## `ChatCompletionController` —— 对话 · 流式对话
+
+- **模块**：`smartqa-chat` · **文件**：`smartqa-chat/src/main/java/com/smartqa/chat/controller/ChatCompletionController.java`
+- **旧 base**：`/v1/chat` · **新 base**：见下表「新路径」列
+- **端点数**：1
+
+### 接口表
+
+| # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
+|---|---|---|---|---|---|---|---|
+| 1 | `POST` | `/v1/chat/completions` | `/v1/chat/completions` | — | AiChatReqVO | `SseEmitter` | — |
+
+### VO 字典
+
+**`AiChatReqVO`**
+
+| 字段 | 类型 | 来源 | 序列化 / 备注 |
+|---|---|---|---|
+| `message` | `String` | 本类 | — |
+| `chatId` | `String` | 本类 | — |
+| `modelName` | `String` | 本类 | — |
+| `networkSearch` | `Boolean` | 本类 | — |
+| `temperature` | `Double` | 本类 | — |
+| `tools` | `String` | 本类 | — |
+| `agentId` | `Long` | 本类 | — |
+
+---
+
+## `ChatController` —— 对话 · ChatModel 直连
+
+- **模块**：`smartqa-chat` · **文件**：`smartqa-chat/src/main/java/com/smartqa/chat/controller/ChatController.java`
+- **旧 base**：`/v1/chat-models` · **新 base**：见下表「新路径」列
 - **端点数**：2
 
 ### 接口表
 
 | # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
 |---|---|---|---|---|---|---|---|
-| 1 | `GET` | `/v13/notification/list` | `/v1/notifications/list` | 站内通知列表 | — | `Response<NotificationListVO>` | — |
-| 2 | `POST` | `/v13/notification/read` | `/v1/notifications/read` | 通知全部已读 | — | `Response<Integer>` | — |
+| 1 | `GET` | `/v1/chat-models/generate` | `/v1/chat-models/generate` | — | query：`message`、`model` | `String` | — |
+| 2 | `GET` | `/v1/chat-models/generateStream` | `/v1/chat-models/generateStream` | — | query：`message`、`model` | `SseEmitter` | — |
+
+---
+
+## `CustomerChatController` —— AI 客服 · 问答
+
+- **模块**：`smartqa-chat` · **文件**：`smartqa-chat/src/main/java/com/smartqa/chat/controller/CustomerChatController.java`
+- **旧 base**：`/v1/customer-services` · **新 base**：见下表「新路径」列
+- **端点数**：2
+
+### 接口表
+
+| # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
+|---|---|---|---|---|---|---|---|
+| 1 | `POST` | `/v1/customer-services/md/search` | `/v1/customer-services/md/search` | 检索知识库 | CustomerChatReqVO | `Response<List<RagHitVO>>` | — |
+| 2 | `POST` | `/v1/customer-services/chat` | `/v1/customer-services/chat` | AI 客服问答 | CustomerChatReqVO | `SseEmitter` | — |
 
 ### VO 字典
+
+**`CustomerChatReqVO`**
+
+| 字段 | 类型 | 来源 | 序列化 / 备注 |
+|---|---|---|---|
+| `question` | `String` | 本类 | — |
+| `chatId` | `String` | 本类 | — |
+| `kbId` | `Long` | 本类 | — |
+| `model` | `String` | 本类 | — |
+| `topK` | `Integer` | 本类 | — |
+| `temperature` | `Double` | 本类 | — |
+
+---
+
+## `ManualMemoryController` —— 对话 · 手写聊天记忆
+
+- **模块**：`smartqa-chat` · **文件**：`smartqa-chat/src/main/java/com/smartqa/chat/controller/ManualMemoryController.java`
+- **旧 base**：`/v1/manual-memories` · **新 base**：见下表「新路径」列
+- **端点数**：5
+
+### 接口表
+
+| # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
+|---|---|---|---|---|---|---|---|
+| 1 | `GET` | `/v1/manual-memories/generate` | `/v1/manual-memories/generate` | — | query：`message`、`chatId`、`system`、`model` | `String` | — |
+| 2 | `GET` | `/v1/manual-memories/generateStream` | `/v1/manual-memories/generateStream` | — | query：`message`、`chatId`、`system`、`model` | `SseEmitter` | — |
+| 3 | `GET` | `/v1/manual-memories/chats` | `/v1/manual-memories/chats` | — | — | `List<Map<String, Object>>` | — |
+| 4 | `GET` | `/v1/manual-memories/chats/{chatId}` | `/v1/manual-memories/chats/{chatId}` | — | — | `List<Map<String, Object>>` | — |
+| 5 | `DELETE` | `/v1/manual-memories/chats/{chatId}` | `/v1/manual-memories/chats/{chatId}` | — | — | `Map<String, Object>` | — |
+
+---
+
+## `McpChatClientController` —— 对话 · MCP 工具
+
+- **模块**：`smartqa-chat` · **文件**：`smartqa-chat/src/main/java/com/smartqa/chat/controller/McpChatClientController.java`
+- **旧 base**：`/v1/mcp-chats` · **新 base**：见下表「新路径」列
+- **端点数**：2
+
+### 接口表
+
+| # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
+|---|---|---|---|---|---|---|---|
+| 1 | `GET` | `/v1/mcp-chats/generateStream` | `/v1/mcp-chats/generateStream` | — | query：`message`、`chatId`、`system`、`tools` | `SseEmitter` | — |
+| 2 | `GET` | `/v1/mcp-chats/generate` | `/v1/mcp-chats/generate` | — | query：`message`、`chatId`、`system`、`tools` | `String` | — |
+
+---
+
+## `NotificationController` —— 站内通知
+
+- **模块**：`smartqa-chat` · **文件**：`smartqa-chat/src/main/java/com/smartqa/chat/automation/controller/NotificationController.java`
+- **旧 base**：`/v1/notifications` · **新 base**：见下表「新路径」列
+- **端点数**：3
+
+### 接口表
+
+| # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
+|---|---|---|---|---|---|---|---|
+| 1 | `GET` | `/v1/notifications/list` | `/v1/notifications/list` | 站内通知列表 | — | `Response<NotificationListVO>` | — |
+| 2 | `POST` | `/v1/notifications/read` | `/v1/notifications/read` | 通知全部已读 | — | `Response<Integer>` | — |
+| 3 | `POST` | `/v1/notifications/delete` | `/v1/notifications/delete` | 删除通知 | NotificationDeleteReqVO | `Response<Integer>` | — |
+
+### VO 字典
+
+**`NotificationDeleteReqVO`**
+
+| 字段 | 类型 | 来源 | 序列化 / 备注 |
+|---|---|---|---|
+| `ids` | `List<Long>` | 本类 | — |
 
 **`NotificationListVO`**
 
@@ -1674,86 +1782,44 @@
 
 ---
 
-## `ChatClientController` —— 对话 · ChatClient + 会话记忆
-
-- **模块**：`smartqa-chat` · **文件**：`smartqa-chat/src/main/java/com/smartqa/chat/controller/ChatClientController.java`
-- **旧 base**：`/v2/ai` · **新 base**：见下表「新路径」列
-- **端点数**：5
-
-### 接口表
-
-| # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
-|---|---|---|---|---|---|---|---|
-| 1 | `GET` | `/v2/ai/generate` | `/v1/chat/generate` | — | query：`message`、`chatId`、`system`、`tools` | `String` | — |
-| 2 | `GET` | `/v2/ai/generateStream` | `/v1/chat/generateStream` | — | query：`message`、`chatId`、`system`、`tools` | `SseEmitter` | — |
-| 3 | `GET` | `/v2/ai/tools` | `/v1/chat/tools` | — | — | `List<ToolRegistry.ToolInfo>` | — |
-| 4 | `GET` | `/v2/ai/chats/{chatId}` | `/v1/chat/chats/{chatId}` | — | — | `List<Map<String, Object>>` | — |
-| 5 | `POST` | `/v2/ai/feedback` | `/v1/chat/feedback` | — | Map | `Map<String, Object>` | — |
-
----
-
-## `ManualMemoryController` —— 对话 · 手写聊天记忆
-
-- **模块**：`smartqa-chat` · **文件**：`smartqa-chat/src/main/java/com/smartqa/chat/controller/ManualMemoryController.java`
-- **旧 base**：`/v4/ai` · **新 base**：见下表「新路径」列
-- **端点数**：5
-
-### 接口表
-
-| # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
-|---|---|---|---|---|---|---|---|
-| 1 | `GET` | `/v4/ai/generate` | `/v1/manual-memories/generate` | — | query：`message`、`chatId`、`system`、`model` | `String` | — |
-| 2 | `GET` | `/v4/ai/generateStream` | `/v1/manual-memories/generateStream` | — | query：`message`、`chatId`、`system`、`model` | `SseEmitter` | — |
-| 3 | `GET` | `/v4/ai/chats` | `/v1/manual-memories/chats` | — | — | `List<Map<String, Object>>` | — |
-| 4 | `GET` | `/v4/ai/chats/{chatId}` | `/v1/manual-memories/chats/{chatId}` | — | — | `List<Map<String, Object>>` | — |
-| 5 | `DELETE` | `/v4/ai/chats/{chatId}` | `/v1/manual-memories/chats/{chatId}` | — | — | `Map<String, Object>` | — |
-
----
-
 ## `StructuredOutputController` —— 对话 · 结构化输出
 
 - **模块**：`smartqa-chat` · **文件**：`smartqa-chat/src/main/java/com/smartqa/chat/controller/StructuredOutputController.java`
-- **旧 base**：`/v8/ai` · **新 base**：见下表「新路径」列
+- **旧 base**：`/v1/structured-outputs` · **新 base**：见下表「新路径」列
 - **端点数**：4
 
 ### 接口表
 
 | # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
 |---|---|---|---|---|---|---|---|
-| 1 | `GET` | `/v8/ai/actor/films` | `/v1/structured-outputs/actor/films` | — | query：`name`、`model` | `ActorFilmography` | — |
-| 2 | `GET` | `/v8/ai/language-info` | `/v1/structured-outputs/language-info` | — | query：`lang`、`model` | `Map<String, Object>` | — |
-| 3 | `GET` | `/v8/ai/city-list` | `/v1/structured-outputs/city-list` | — | query：`country`、`model` | `List<String>` | — |
-| 4 | `GET` | `/v8/ai/book-info` | `/v1/structured-outputs/book-info` | — | query：`name`、`model` | `Book` | — |
+| 1 | `GET` | `/v1/structured-outputs/actor/films` | `/v1/structured-outputs/actor/films` | — | query：`name`、`model` | `ActorFilmography` | — |
+| 2 | `GET` | `/v1/structured-outputs/language-info` | `/v1/structured-outputs/language-info` | — | query：`lang`、`model` | `Map<String, Object>` | — |
+| 3 | `GET` | `/v1/structured-outputs/city-list` | `/v1/structured-outputs/city-list` | — | query：`country`、`model` | `List<String>` | — |
+| 4 | `GET` | `/v1/structured-outputs/book-info` | `/v1/structured-outputs/book-info` | — | query：`name`、`model` | `Book` | — |
 
 ---
 
-## `AiCustomerServiceController` —— AI 智能客服
+## `KnowledgeFileController` —— 知识库文件
 
-- **模块**：`smartqa-knowledge` · **文件**：`smartqa-knowledge/src/main/java/com/smartqa/knowledge/controller/AiCustomerServiceController.java`
-- **旧 base**：`/customer-service` · **新 base**：见下表「新路径」列
-- **端点数**：17
+- **模块**：`smartqa-knowledge` · **文件**：`smartqa-knowledge/src/main/java/com/smartqa/knowledge/controller/KnowledgeFileController.java`
+- **旧 base**：`/v1/files` · **新 base**：见下表「新路径」列
+- **端点数**：11
 
 ### 接口表
 
 | # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
 |---|---|---|---|---|---|---|---|
-| 1 | `GET` | `/customer-service/knowledge-base/list` | `/v1/knowledge-bases/list` | 知识库清单 | — | `Response<List<KnowledgeBaseVO>>` | — |
-| 2 | `POST` | `/customer-service/knowledge-base/list-all` | `/v1/knowledge-bases/list-all` | 知识库管理列表 | — | `Response<List<KnowledgeBaseDetailVO>>` | — |
-| 3 | `POST` | `/customer-service/knowledge-base/create` | `/v1/knowledge-bases/create` | 新建知识库 | KnowledgeBaseCreateReqVO | `Response<KnowledgeBaseDetailVO>` | — |
-| 4 | `POST` | `/customer-service/knowledge-base/update` | `/v1/knowledge-bases/update` | 更新知识库 | KnowledgeBaseUpdateReqVO | `Response<Boolean>` | — |
-| 5 | `POST` | `/customer-service/knowledge-base/delete` | `/v1/knowledge-bases/delete` | 删除知识库 | KnowledgeBaseDeleteReqVO | `Response<Boolean>` | — |
-| 6 | `POST` | `/customer-service/knowledge-base/detail` | `/v1/knowledge-bases/detail` | 知识库详情 | KnowledgeBaseDetailReqVO | `Response<KnowledgeBaseDetailVO>` | — |
-| 7 | `POST` | `/customer-service/md/upload` | `/v1/files/md/upload` | 上传问答文件 | query：`kbId` | `Response<MdUploadRspVO>` | — |
-| 8 | `POST` | `/customer-service/file/check` | `/v1/files/check` | 文件检查（秒传/断点续传） | CheckFileReqVO | `Response<CheckFileRspVO>` | — |
-| 9 | `POST` | `/customer-service/file/upload-chunk` | `/v1/files/upload-chunk` | 分片上传 | query：`fileMd5`、`chunkNumber`、`totalChunks`、`fileSize`、`chunkSize`、`fileName`、`kbId` | `Response<ChunkUploadRspVO>` | — |
-| 10 | `POST` | `/customer-service/file/merge-chunk` | `/v1/files/merge-chunk` | 分片合并 | MergeFileReqVO | `Response<MergeFileRspVO>` | — |
-| 11 | `POST` | `/customer-service/file/list` | `/v1/files/list` | 查询问答文件列表 | — | `PageResponse<MdFileVO>` | — |
-| 12 | `POST` | `/customer-service/file/remark` | `/v1/files/remark` | 修改问答文件备注 | MdRemarkReqVO | `Response<Boolean>` | — |
-| 13 | `POST` | `/customer-service/file/re-vectorize` | `/v1/files/re-vectorize` | 重新切分并向量化 | MdReVectorizeReqVO | `Response<Boolean>` | — |
-| 14 | `POST` | `/customer-service/file/delete` | `/v1/files/delete` | 删除问答文件 | MdDeleteReqVO | `Response<Boolean>` | — |
-| 15 | `POST` | `/customer-service/file/delete-upload` | `/v1/files/delete-upload` | 删除上传会话 | UploadDeleteReqVO | `Response<Boolean>` | — |
-| 16 | `GET` | `/customer-service/file/{id}/content` | `/v1/files/{id}/content` | 文件内容预览 | query：`{id}` | `Response<FileContentVO>` | — |
-| 17 | `GET` | `/customer-service/file/{id}/status` | `/v1/files/{id}/status` | 文件处理状态 | query：`{id}` | `Response<FileStatusVO>` | — |
+| 1 | `POST` | `/v1/files/md/upload` | `/v1/files/md/upload` | 上传问答文件 | query：`kbId` | `Response<MdUploadRspVO>` | — |
+| 2 | `POST` | `/v1/files/check` | `/v1/files/check` | 文件检查（秒传/断点续传） | CheckFileReqVO | `Response<CheckFileRspVO>` | — |
+| 3 | `POST` | `/v1/files/upload-chunk` | `/v1/files/upload-chunk` | 分片上传 | query：`fileMd5`、`chunkNumber`、`totalChunks`、`fileSize`、`chunkSize`、`fileName`、`kbId` | `Response<ChunkUploadRspVO>` | — |
+| 4 | `POST` | `/v1/files/merge-chunk` | `/v1/files/merge-chunk` | 分片合并 | MergeFileReqVO | `Response<MergeFileRspVO>` | — |
+| 5 | `POST` | `/v1/files/list` | `/v1/files/list` | 查询问答文件列表 | — | `PageResponse<MdFileVO>` | — |
+| 6 | `POST` | `/v1/files/remark` | `/v1/files/remark` | 修改问答文件备注 | MdRemarkReqVO | `Response<Boolean>` | — |
+| 7 | `POST` | `/v1/files/re-vectorize` | `/v1/files/re-vectorize` | 重新切分并向量化 | MdReVectorizeReqVO | `Response<Boolean>` | — |
+| 8 | `POST` | `/v1/files/delete` | `/v1/files/delete` | 删除问答文件 | MdDeleteReqVO | `Response<Boolean>` | — |
+| 9 | `POST` | `/v1/files/delete-upload` | `/v1/files/delete-upload` | 删除上传会话 | UploadDeleteReqVO | `Response<Boolean>` | — |
+| 10 | `GET` | `/v1/files/{id}/content` | `/v1/files/{id}/content` | 文件内容预览 | query：`{id}` | `Response<FileContentVO>` | — |
+| 11 | `GET` | `/v1/files/{id}/status` | `/v1/files/{id}/status` | 文件处理状态 | query：`{id}` | `Response<FileStatusVO>` | — |
 
 ### VO 字典
 
@@ -1803,64 +1869,6 @@
 | `chunkCount` | `Integer` | 本类 | — |
 | `vectorCount` | `Integer` | 本类 | — |
 | `errorMsg` | `String` | 本类 | — |
-
-**`KnowledgeBaseCreateReqVO`**
-
-| 字段 | 类型 | 来源 | 序列化 / 备注 |
-|---|---|---|---|
-| `name` | `String` | 本类 | — |
-| `code` | `String` | 本类 | — |
-| `description` | `String` | 本类 | — |
-| `embeddingModel` | `String` | 本类 | — |
-
-**`KnowledgeBaseDeleteReqVO`**
-
-| 字段 | 类型 | 来源 | 序列化 / 备注 |
-|---|---|---|---|
-| `id` | `Long` | 本类 | — |
-
-**`KnowledgeBaseDetailReqVO`**
-
-| 字段 | 类型 | 来源 | 序列化 / 备注 |
-|---|---|---|---|
-| `id` | `Long` | 本类 | — |
-
-**`KnowledgeBaseDetailVO`**
-
-| 字段 | 类型 | 来源 | 序列化 / 备注 |
-|---|---|---|---|
-| `id` | `Long` | 本类 | — |
-| `code` | `String` | 本类 | — |
-| `name` | `String` | 本类 | — |
-| `description` | `String` | 本类 | — |
-| `defaultKb` | `Boolean` | 本类 | — |
-| `embeddingModel` | `String` | 本类 | — |
-| `enabled` | `Boolean` | 本类 | — |
-| `fileCount` | `Long` | 本类 | — |
-| `chunkCount` | `Long` | 本类 | — |
-| `vectorCount` | `Long` | 本类 | — |
-| `createTime` | `Instant` | 本类 | ⏱ ISO-8601 **带 Z**（例 `2026-12-06T02:29:11Z`） |
-| `updateTime` | `Instant` | 本类 | ⏱ ISO-8601 **带 Z**（例 `2026-12-06T02:29:11Z`） |
-
-**`KnowledgeBaseUpdateReqVO`**
-
-| 字段 | 类型 | 来源 | 序列化 / 备注 |
-|---|---|---|---|
-| `id` | `Long` | 本类 | — |
-| `name` | `String` | 本类 | — |
-| `description` | `String` | 本类 | — |
-| `embeddingModel` | `String` | 本类 | — |
-| `enabled` | `Boolean` | 本类 | — |
-
-**`KnowledgeBaseVO`**
-
-| 字段 | 类型 | 来源 | 序列化 / 备注 |
-|---|---|---|---|
-| `id` | `Long` | 本类 | — |
-| `code` | `String` | 本类 | — |
-| `name` | `String` | 本类 | — |
-| `description` | `String` | 本类 | — |
-| `defaultKb` | `Boolean` | 本类 | — |
 
 **`MdDeleteReqVO`**
 
@@ -1950,15 +1958,15 @@
 ## `PreviewController` —— 文件预览
 
 - **模块**：`smartqa-knowledge` · **文件**：`smartqa-knowledge/src/main/java/com/smartqa/knowledge/preview/controller/PreviewController.java`
-- **旧 base**：`/customer-service/file` · **新 base**：见下表「新路径」列
+- **旧 base**：`/v1/files` · **新 base**：见下表「新路径」列
 - **端点数**：2
 
 ### 接口表
 
 | # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
 |---|---|---|---|---|---|---|---|
-| 1 | `GET` | `/customer-service/file/{id}/pdf` | `/v1/files/{id}/pdf` | PDF 预览字节流 | query：`{id}` | `ResponseEntity<byte[]>` | `20048`、`20049` |
-| 2 | `GET` | `/customer-service/file/{id}/preview` | `/v1/files/{id}/preview` | 文件预览信息 | query：`{id}` | `Response<FileContentVO>` | `20046`、`20048` |
+| 1 | `GET` | `/v1/files/{id}/pdf` | `/v1/files/{id}/pdf` | PDF 预览字节流 | query：`{id}` | `ResponseEntity<byte[]>` | — |
+| 2 | `GET` | `/v1/files/{id}/preview` | `/v1/files/{id}/preview` | 文件预览信息 | query：`{id}` | `Response<FileContentVO>` | — |
 
 ### VO 字典
 
@@ -1976,18 +1984,18 @@
 ## `FolderController` —— 知识库文件夹
 
 - **模块**：`smartqa-knowledge` · **文件**：`smartqa-knowledge/src/main/java/com/smartqa/knowledge/folder/controller/FolderController.java`
-- **旧 base**：`/customer-service/folder` · **新 base**：见下表「新路径」列
+- **旧 base**：`/v1/folders` · **新 base**：见下表「新路径」列
 - **端点数**：5
 
 ### 接口表
 
 | # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
 |---|---|---|---|---|---|---|---|
-| 1 | `GET` | `/customer-service/folder/tree` | `/v1/folders/tree` | 知识库文件夹树 | query：`kbId` | `Response<FolderTreeVO>` | `20022` |
-| 2 | `POST` | `/customer-service/folder/move` | `/v1/folders/move` | 移动文件到文件夹 | FolderMoveReqVO | `Response<FolderMoveResultVO>` | `20022`、`20085`、`20086` |
-| 3 | `POST` | `/customer-service/folder/rename` | `/v1/folders/rename` | 重命名文件夹 | FolderRenameReqVO | `Response<FolderRenameResultVO>` | `20022`、`20080`、`20081`、`20082`、`20085` |
-| 4 | `POST` | `/customer-service/folder/file/list` | `/v1/folders/file/list` | 文件夹里的文件列表 | FolderFileListReqVO | `PageResponse<FileItemVO>` | `20022` |
-| 5 | `POST` | `/customer-service/folder/delete` | `/v1/folders/delete` | 删除文件夹 | FolderDeleteReqVO | `Response<FolderDeleteResultVO>` | `20080`、`20084` |
+| 1 | `GET` | `/v1/folders/tree` | `/v1/folders/tree` | 知识库文件夹树 | query：`kbId` | `Response<FolderTreeVO>` | — |
+| 2 | `POST` | `/v1/folders/move` | `/v1/folders/move` | 移动文件到文件夹 | FolderMoveReqVO | `Response<FolderMoveResultVO>` | — |
+| 3 | `POST` | `/v1/folders/rename` | `/v1/folders/rename` | 重命名文件夹 | FolderRenameReqVO | `Response<FolderRenameResultVO>` | — |
+| 4 | `POST` | `/v1/folders/file/list` | `/v1/folders/file/list` | 文件夹里的文件列表 | FolderFileListReqVO | `PageResponse<FileItemVO>` | — |
+| 5 | `POST` | `/v1/folders/delete` | `/v1/folders/delete` | 删除文件夹 | FolderDeleteReqVO | `Response<FolderDeleteResultVO>` | — |
 
 ### VO 字典
 
@@ -2079,20 +2087,99 @@
 
 ---
 
+## `KnowledgeBaseController` —— 知识库
+
+- **模块**：`smartqa-knowledge` · **文件**：`smartqa-knowledge/src/main/java/com/smartqa/knowledge/controller/KnowledgeBaseController.java`
+- **旧 base**：`/v1/knowledge-bases` · **新 base**：见下表「新路径」列
+- **端点数**：6
+
+### 接口表
+
+| # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
+|---|---|---|---|---|---|---|---|
+| 1 | `GET` | `/v1/knowledge-bases/list` | `/v1/knowledge-bases/list` | 知识库清单 | — | `Response<List<KnowledgeBaseVO>>` | — |
+| 2 | `POST` | `/v1/knowledge-bases/list-all` | `/v1/knowledge-bases/list-all` | 知识库管理列表 | — | `Response<List<KnowledgeBaseDetailVO>>` | — |
+| 3 | `POST` | `/v1/knowledge-bases/create` | `/v1/knowledge-bases/create` | 新建知识库 | KnowledgeBaseCreateReqVO | `Response<KnowledgeBaseDetailVO>` | — |
+| 4 | `POST` | `/v1/knowledge-bases/update` | `/v1/knowledge-bases/update` | 更新知识库 | KnowledgeBaseUpdateReqVO | `Response<Boolean>` | — |
+| 5 | `POST` | `/v1/knowledge-bases/delete` | `/v1/knowledge-bases/delete` | 删除知识库 | KnowledgeBaseDeleteReqVO | `Response<Boolean>` | — |
+| 6 | `POST` | `/v1/knowledge-bases/detail` | `/v1/knowledge-bases/detail` | 知识库详情 | KnowledgeBaseDetailReqVO | `Response<KnowledgeBaseDetailVO>` | — |
+
+### VO 字典
+
+**`KnowledgeBaseCreateReqVO`**
+
+| 字段 | 类型 | 来源 | 序列化 / 备注 |
+|---|---|---|---|
+| `name` | `String` | 本类 | — |
+| `code` | `String` | 本类 | — |
+| `description` | `String` | 本类 | — |
+| `embeddingModel` | `String` | 本类 | — |
+
+**`KnowledgeBaseDeleteReqVO`**
+
+| 字段 | 类型 | 来源 | 序列化 / 备注 |
+|---|---|---|---|
+| `id` | `Long` | 本类 | — |
+
+**`KnowledgeBaseDetailReqVO`**
+
+| 字段 | 类型 | 来源 | 序列化 / 备注 |
+|---|---|---|---|
+| `id` | `Long` | 本类 | — |
+
+**`KnowledgeBaseDetailVO`**
+
+| 字段 | 类型 | 来源 | 序列化 / 备注 |
+|---|---|---|---|
+| `id` | `Long` | 本类 | — |
+| `code` | `String` | 本类 | — |
+| `name` | `String` | 本类 | — |
+| `description` | `String` | 本类 | — |
+| `defaultKb` | `Boolean` | 本类 | — |
+| `embeddingModel` | `String` | 本类 | — |
+| `enabled` | `Boolean` | 本类 | — |
+| `fileCount` | `Long` | 本类 | — |
+| `chunkCount` | `Long` | 本类 | — |
+| `vectorCount` | `Long` | 本类 | — |
+| `createTime` | `Instant` | 本类 | ⏱ ISO-8601 **带 Z**（例 `2026-12-06T02:29:11Z`） |
+| `updateTime` | `Instant` | 本类 | ⏱ ISO-8601 **带 Z**（例 `2026-12-06T02:29:11Z`） |
+
+**`KnowledgeBaseUpdateReqVO`**
+
+| 字段 | 类型 | 来源 | 序列化 / 备注 |
+|---|---|---|---|
+| `id` | `Long` | 本类 | — |
+| `name` | `String` | 本类 | — |
+| `description` | `String` | 本类 | — |
+| `embeddingModel` | `String` | 本类 | — |
+| `enabled` | `Boolean` | 本类 | — |
+
+**`KnowledgeBaseVO`**
+
+| 字段 | 类型 | 来源 | 序列化 / 备注 |
+|---|---|---|---|
+| `id` | `Long` | 本类 | — |
+| `code` | `String` | 本类 | — |
+| `name` | `String` | 本类 | — |
+| `description` | `String` | 本类 | — |
+| `defaultKb` | `Boolean` | 本类 | — |
+
+---
+
 ## `RuntimeController` —— 任务队列
 
 - **模块**：`smartqa-knowledge` · **文件**：`smartqa-knowledge/src/main/java/com/smartqa/knowledge/runtime/controller/RuntimeController.java`
-- **旧 base**：`/customer-service/runtime` · **新 base**：见下表「新路径」列
+- **旧 base**：`/v1/queues` · **新 base**：见下表「新路径」列
 - **端点数**：4
 
 ### 接口表
 
 | # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
 |---|---|---|---|---|---|---|---|
-| 1 | `GET` | `/customer-service/runtime/queue/list` | `/v1/queues/list` | 任务队列总览 | — | `Response<RuntimeQueuesVO>` | `20087` |
-| 2 | `POST` | `/customer-service/runtime/task/list` | `/v1/queues/task/list` | 列队列里的任务 | RuntimeTaskListReqVO | `Response<RuntimeTaskListVO>` | `20087`、`20088` |
-| 3 | `POST` | `/customer-service/runtime/task/action` | `/v1/queues/task/action` | 任务动作 | RuntimeTaskActionReqVO | `Response<Boolean>` | `20088`、`20089` |
-| 4 | `POST` | `/customer-service/runtime/task/purge-archived` | `/v1/queues/task/purge-archived` | 清理归档队列 | RuntimePurgeReqVO | `Response<RuntimePurgeResultVO>` | `20087`、`20089` |
+| 1 | `GET` | `/v1/queues/list` | `/v1/queues/list` | 任务队列总览 | — | `Response<RuntimeQueuesVO>` | — |
+| 2 | `POST` | `/v1/queues/task/list` | `/v1/queues/task/list` | 列队列里的任务 | RuntimeTaskListReqVO | `Response<RuntimeTaskListVO>` | — |
+| 3 | `POST` | `/v1/queues/task/action` | `/v1/queues/task/action` | 任务动作 | RuntimeTaskActionReqVO | `Response<Boolean>` | — |
+| 4 | `POST` | `/v1/queues/task/purge-archived` | `/v1/queues/task/purge-archived` | 清理归档队列 | RuntimePurgeReqVO | `Response<RuntimePurgeResultVO>` | — |
 
 ### VO 字典
 
@@ -2216,283 +2303,84 @@
 
 ---
 
-## `Text2ImgController` —— 对话 · 文生图
-
-- **模块**：`smartqa-media` · **文件**：`smartqa-media/src/main/java/com/smartqa/media/controller/Text2ImgController.java`
-- **旧 base**：`/v10/ai` · **新 base**：见下表「新路径」列
-- **端点数**：3
-
-### 接口表
-
-| # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
-|---|---|---|---|---|---|---|---|
-| 1 | `GET` | `/v10/ai/text2img` | `/v1/images/text2img` | — | query：`prompt`、`provider`、`model`、`size`、`n`、`persist` | `Map<String, Object>` | — |
-| 2 | `POST` | `/v10/ai/text2img` | `/v1/images/text2img` | — | Text2ImgRequest | `Map<String, Object>` | — |
-| 3 | `GET` | `/v10/ai/image/{name}` | `/v1/images/{name}` | — | — | `ResponseEntity<org.springframework.core.io.Resource>` | — |
-
----
-
 ## `Text2AudioController` —— 语音 · 文生音频
 
 - **模块**：`smartqa-media` · **文件**：`smartqa-media/src/main/java/com/smartqa/media/controller/Text2AudioController.java`
-- **旧 base**：`/v11/ai` · **新 base**：见下表「新路径」列
+- **旧 base**：`/v1/audios` · **新 base**：见下表「新路径」列
 - **端点数**：4
 
 ### 接口表
 
 | # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
 |---|---|---|---|---|---|---|---|
-| 1 | `GET` | `/v11/ai/text2audio` | `/v1/audios/text2audio` | — | query：`prompt`、`voice`、`speed`、`vol`、`pitch`、`emotion` | `Map<String, Object>` | — |
-| 2 | `POST` | `/v11/ai/text2audio` | `/v1/audios/text2audio` | — | Text2AudioRequest | `Map<String, Object>` | — |
-| 3 | `GET` | `/v11/ai/audio/{name}` | `/v1/audios/{name}` | — | — | `ResponseEntity<org.springframework.core.io.Resource>` | — |
-| 4 | `GET` | `/v11/ai/voices` | `/v1/audios/voices` | — | — | `List<TtsProperties.Voice>` | — |
+| 1 | `GET` | `/v1/audios/text2audio` | `/v1/audios/text2audio` | — | query：`prompt`、`voice`、`speed`、`vol`、`pitch`、`emotion` | `Map<String, Object>` | — |
+| 2 | `POST` | `/v1/audios/text2audio` | `/v1/audios/text2audio` | — | Text2AudioRequest | `Map<String, Object>` | — |
+| 3 | `GET` | `/v1/audios/{name}` | `/v1/audios/{name}` | — | — | `ResponseEntity<org.springframework.core.io.Resource>` | — |
+| 4 | `GET` | `/v1/audios/voices` | `/v1/audios/voices` | — | — | `List<TtsProperties.Voice>` | — |
 
 ---
 
-## `Text2VideoController` —— 视频 · 图生视频
+## `Text2ImgController` —— 对话 · 文生图
 
-- **模块**：`smartqa-media` · **文件**：`smartqa-media/src/main/java/com/smartqa/media/controller/Text2VideoController.java`
-- **旧 base**：`/v12/ai` · **新 base**：见下表「新路径」列
-- **端点数**：5
-
-### 接口表
-
-| # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
-|---|---|---|---|---|---|---|---|
-| 1 | `GET` | `/v12/ai/text2video` | `/v1/videos/text2video` | — | query：`prompt`、`image`、`provider`、`duration`、`resolution` | `Map<String, Object>` | — |
-| 2 | `POST` | `/v12/ai/text2video` | `/v1/videos/text2video` | — | Text2VideoRequest | `Map<String, Object>` | — |
-| 3 | `GET` | `/v12/ai/text2video/stream` | `/v1/videos/text2video/stream` | — | query：`prompt`、`image`、`provider`、`duration`、`resolution` | `SseEmitter` | — |
-| 4 | `GET` | `/v12/ai/task/{taskId}` | `/v1/videos/task/{taskId}` | — | query：`provider` | `Map<String, Object>` | — |
-| 5 | `GET` | `/v12/ai/file/{name}` | `/v1/videos/file/{name}` | — | — | `ResponseEntity<org.springframework.core.io.Resource>` | — |
-
----
-
-## `SpeechController` —— 语音 · TTS
-
-- **模块**：`smartqa-media` · **文件**：`smartqa-media/src/main/java/com/smartqa/media/controller/SpeechController.java`
-- **旧 base**：`/v2/ai` · **新 base**：见下表「新路径」列
-- **端点数**：1
-
-### 接口表
-
-| # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
-|---|---|---|---|---|---|---|---|
-| 1 | `POST` | `/v2/ai/speech` | `/v1/speeches` | — | Map | `ResponseEntity<byte[]>` | — |
-
----
-
-## `MultimodalController` —— 对话 · 多模态(看图说话)
-
-- **模块**：`smartqa-media` · **文件**：`smartqa-media/src/main/java/com/smartqa/media/controller/MultimodalController.java`
-- **旧 base**：`/v9/ai` · **新 base**：见下表「新路径」列
+- **模块**：`smartqa-media` · **文件**：`smartqa-media/src/main/java/com/smartqa/media/controller/Text2ImgController.java`
+- **旧 base**：`/v1/images` · **新 base**：见下表「新路径」列
 - **端点数**：3
 
 ### 接口表
 
 | # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
 |---|---|---|---|---|---|---|---|
-| 1 | `GET` | `/v9/ai/generateStream` | `/v1/multimodal-chats/generateStream` | — | query：`message`、`image`、`model`、`system`、`temperature`、`maxTokens` | `SseEmitter` | — |
-| 2 | `POST` | `/v9/ai/generateStream` | `/v1/multimodal-chats/generateStream` | — | query：`file`、`message`、`model`、`system`、`temperature`、`maxTokens` | `SseEmitter` | — |
-| 3 | `GET` | `/v9/ai/generate` | `/v1/multimodal-chats/generate` | — | query：`message`、`image`、`model`、`system`、`temperature`、`maxTokens` | `String` | — |
+| 1 | `GET` | `/v1/images/text2img` | `/v1/images/text2img` | — | query：`prompt`、`provider`、`model`、`size`、`n`、`persist` | `Map<String, Object>` | — |
+| 2 | `POST` | `/v1/images/text2img` | `/v1/images/text2img` | — | Text2ImgRequest | `Map<String, Object>` | — |
+| 3 | `GET` | `/v1/images/{name}` | `/v1/images/{name}` | — | — | `ResponseEntity<org.springframework.core.io.Resource>` | — |
 
 ---
 
-## `AdminController` —— 管理 · 内部运维
+## `MultimodalController` —— 对话 · 多模态(看图说话)
 
-- **模块**：`smartqa-memory` · **文件**：`smartqa-memory/src/main/java/com/smartqa/memory/controller/AdminController.java`
-- **旧 base**：`/admin` · **新 base**：见下表「新路径」列
+- **模块**：`smartqa-media` · **文件**：`smartqa-media/src/main/java/com/smartqa/media/controller/MultimodalController.java`
+- **旧 base**：`/v1/multimodal-chats` · **新 base**：见下表「新路径」列
+- **端点数**：3
+
+### 接口表
+
+| # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
+|---|---|---|---|---|---|---|---|
+| 1 | `GET` | `/v1/multimodal-chats/generateStream` | `/v1/multimodal-chats/generateStream` | — | query：`message`、`image`、`model`、`system`、`temperature`、`maxTokens` | `SseEmitter` | — |
+| 2 | `POST` | `/v1/multimodal-chats/generateStream` | `/v1/multimodal-chats/generateStream` | — | query：`file`、`message`、`model`、`system`、`temperature`、`maxTokens` | `SseEmitter` | — |
+| 3 | `GET` | `/v1/multimodal-chats/generate` | `/v1/multimodal-chats/generate` | — | query：`message`、`image`、`model`、`system`、`temperature`、`maxTokens` | `String` | — |
+
+---
+
+## `SpeechController` —— 语音 · TTS
+
+- **模块**：`smartqa-media` · **文件**：`smartqa-media/src/main/java/com/smartqa/media/controller/SpeechController.java`
+- **旧 base**：`/v1/speeches` · **新 base**：见下表「新路径」列
+- **端点数**：1
+
+### 接口表
+
+| # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
+|---|---|---|---|---|---|---|---|
+| 1 | `POST` | `/v1/speeches` | `/v1/speeches` | — | Map | `ResponseEntity<byte[]>` | — |
+
+---
+
+## `Text2VideoController` —— 视频 · 图生视频
+
+- **模块**：`smartqa-media` · **文件**：`smartqa-media/src/main/java/com/smartqa/media/controller/Text2VideoController.java`
+- **旧 base**：`/v1/videos` · **新 base**：见下表「新路径」列
 - **端点数**：5
 
 ### 接口表
 
 | # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
 |---|---|---|---|---|---|---|---|
-| 1 | `GET` | `/admin/chats` | `/v1/admins/chats` | — | — | `List<String>` | — |
-| 2 | `DELETE` | `/admin/chats/{chatId}` | `/v1/admins/chats/{chatId}` | — | — | `Map<String, Object>` | — |
-| 3 | `GET` | `/admin/chats/{chatId}/memory` | `/v1/admins/chats/{chatId}/memory` | — | — | `Map<String, Object>` | — |
-| 4 | `DELETE` | `/admin/chats` | `/v1/admins/chats` | — | — | `Map<String, Object>` | — |
-| 5 | `POST` | `/admin/chats/migrate-from-files` | `/v1/admins/chats/migrate-from-files` | — | — | `Map<String, Object>` | — |
-
----
-
-## `ChatDeleteController` —— 对话 · 删除
-
-- **模块**：`smartqa-memory` · **文件**：`smartqa-memory/src/main/java/com/smartqa/memory/controller/ChatDeleteController.java`
-- **旧 base**：`/chat` · **新 base**：见下表「新路径」列
-- **端点数**：1
-
-### 接口表
-
-| # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
-|---|---|---|---|---|---|---|---|
-| 1 | `POST` | `/chat/delete` | `/v1/chats/delete` | — | DeleteChatReqVO | `Response<DeleteChatRspVO>` | — |
-
-### VO 字典
-
-**`DeleteChatReqVO`**
-
-| 字段 | 类型 | 来源 | 序列化 / 备注 |
-|---|---|---|---|
-| `uuid` | `String` | 本类 | — |
-
-**`DeleteChatRspVO`**
-
-| 字段 | 类型 | 来源 | 序列化 / 备注 |
-|---|---|---|---|
-| `uuid` | `String` | 本类 | — |
-| `deleted` | `Boolean` | 本类 | — |
-
----
-
-## `ChatListController` —— 对话 · 历史对话列表
-
-- **模块**：`smartqa-memory` · **文件**：`smartqa-memory/src/main/java/com/smartqa/memory/controller/ChatListController.java`
-- **旧 base**：`/chat` · **新 base**：见下表「新路径」列
-- **端点数**：1
-
-### 接口表
-
-| # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
-|---|---|---|---|---|---|---|---|
-| 1 | `POST` | `/chat/list` | `/v1/chats/list` | — | — | `CursorResponse<FindChatListRspVO>` | — |
-
-### VO 字典
-
-**`FindChatListRspVO`**
-
-| 字段 | 类型 | 来源 | 序列化 / 备注 |
-|---|---|---|---|
-| `id` | `Long` | 本类 | — |
-| `uuid` | `String` | 本类 | — |
-| `summary` | `String` | 本类 | — |
-| `model` | `String` | 本类 | — |
-| `webSearch` | `Boolean` | 本类 | — |
-| `messageCount` | `Integer` | 本类 | — |
-| `createTime` | `LocalDateTime` | 本类 | ⏱ `yyyy-MM-dd HH:mm:ss`（例 `2026-12-06 02:29:11`） |
-| `updateTime` | `LocalDateTime` | 本类 | ⏱ `yyyy-MM-dd HH:mm:ss`（例 `2026-12-06 02:29:11`） |
-
----
-
-## `ChatMessageController` —— 对话 · 历史消息
-
-- **模块**：`smartqa-memory` · **文件**：`smartqa-memory/src/main/java/com/smartqa/memory/controller/ChatMessageController.java`
-- **旧 base**：`/chat` · **新 base**：见下表「新路径」列
-- **端点数**：1
-
-### 接口表
-
-| # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
-|---|---|---|---|---|---|---|---|
-| 1 | `POST` | `/chat/message/list` | `/v1/chats/message/list` | — | FindChatHistoryMessageReqVO | `ChatMessagePageRspVO` | — |
-
-### VO 字典
-
-**`ChatMessagePageRspVO`** —— 继承 `extends FindChatHistoryMessageRspVO`
-
-| 字段 | 类型 | 来源 | 序列化 / 备注 |
-|---|---|---|---|
-| `totalTurns` | `long` | 本类 | — |
-| `id` | `Long` | 继承自 `FindChatHistoryMessageRspVO` | — |
-| `chatId` | `String` | 继承自 `FindChatHistoryMessageRspVO` | — |
-| `content` | `String` | 继承自 `FindChatHistoryMessageRspVO` | — |
-| `role` | `String` | 继承自 `FindChatHistoryMessageRspVO` | — |
-| `model` | `String` | 继承自 `FindChatHistoryMessageRspVO` | — |
-| `webSearch` | `Boolean` | 继承自 `FindChatHistoryMessageRspVO` | — |
-| `reasoning` | `String` | 继承自 `FindChatHistoryMessageRspVO` | — |
-| `status` | `String` | 继承自 `FindChatHistoryMessageRspVO` | — |
-| `tokenCount` | `Integer` | 继承自 `FindChatHistoryMessageRspVO` | — |
-| `createTime` | `LocalDateTime` | 继承自 `FindChatHistoryMessageRspVO` | ⏱ `yyyy-MM-dd HH:mm:ss`（例 `2026-12-06 02:29:11`） |
-
-**`FindChatHistoryMessageReqVO`** —— 继承 `extends BaseCursorQuery`
-
-| 字段 | 类型 | 来源 | 序列化 / 备注 |
-|---|---|---|---|
-| `chatId` | `String` | 本类 | — |
-| `size` | `Integer` | 继承自 `BaseCursorQuery` | — |
-| `cursor` | `String` | 继承自 `BaseCursorQuery` | — |
-
----
-
-## `ChatTurnController` —— 对话 · 回滚最后一轮
-
-- **模块**：`smartqa-memory` · **文件**：`smartqa-memory/src/main/java/com/smartqa/memory/controller/ChatTurnController.java`
-- **旧 base**：`/chat` · **新 base**：见下表「新路径」列
-- **端点数**：1
-
-### 接口表
-
-| # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
-|---|---|---|---|---|---|---|---|
-| 1 | `DELETE` | `/chat/{uuid}/last-turn` | `/v1/chats/{uuid}/last-turn` | — | — | `Response<RollbackTurnRspVO>` | — |
-
-### VO 字典
-
-**`RollbackTurnRspVO`**
-
-| 字段 | 类型 | 来源 | 序列化 / 备注 |
-|---|---|---|---|
-| `uuid` | `String` | 本类 | — |
-| `memoryMessages` | `Integer` | 本类 | — |
-| `archivedMessages` | `Integer` | 本类 | — |
-
----
-
-## `NewChatController` —— 对话 · 新建会话
-
-- **模块**：`smartqa-memory` · **文件**：`smartqa-memory/src/main/java/com/smartqa/memory/controller/NewChatController.java`
-- **旧 base**：`/chat` · **新 base**：见下表「新路径」列
-- **端点数**：1
-
-### 接口表
-
-| # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
-|---|---|---|---|---|---|---|---|
-| 1 | `POST` | `/chat/new` | `/v1/chats/new` | — | NewChatReqVO | `Response<NewChatRspVO>` | — |
-
-### VO 字典
-
-**`NewChatReqVO`**
-
-| 字段 | 类型 | 来源 | 序列化 / 备注 |
-|---|---|---|---|
-| `message` | `String` | 本类 | — |
-
-**`NewChatRspVO`**
-
-| 字段 | 类型 | 来源 | 序列化 / 备注 |
-|---|---|---|---|
-| `summary` | `String` | 本类 | — |
-| `uuid` | `String` | 本类 | — |
-
----
-
-## `ChatSummaryController` —— 对话 · 摘要
-
-- **模块**：`smartqa-memory` · **文件**：`smartqa-memory/src/main/java/com/smartqa/memory/controller/ChatSummaryController.java`
-- **旧 base**：`/chat/summary` · **新 base**：见下表「新路径」列
-- **端点数**：1
-
-### 接口表
-
-| # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
-|---|---|---|---|---|---|---|---|
-| 1 | `POST` | `/chat/summary/rename` | `/v1/chats/summary/rename` | — | RenameChatReqVO | `Response<RenameChatRspVO>` | — |
-
-### VO 字典
-
-**`RenameChatReqVO`**
-
-| 字段 | 类型 | 来源 | 序列化 / 备注 |
-|---|---|---|---|
-| `id` | `Long` | 本类 | — |
-| `summary` | `String` | 本类 | — |
-
-**`RenameChatRspVO`**
-
-| 字段 | 类型 | 来源 | 序列化 / 备注 |
-|---|---|---|---|
-| `id` | `Long` | 本类 | — |
-| `summary` | `String` | 本类 | — |
+| 1 | `GET` | `/v1/videos/text2video` | `/v1/videos/text2video` | — | query：`prompt`、`image`、`provider`、`duration`、`resolution` | `Map<String, Object>` | — |
+| 2 | `POST` | `/v1/videos/text2video` | `/v1/videos/text2video` | — | Text2VideoRequest | `Map<String, Object>` | — |
+| 3 | `GET` | `/v1/videos/text2video/stream` | `/v1/videos/text2video/stream` | — | query：`prompt`、`image`、`provider`、`duration`、`resolution` | `SseEmitter` | — |
+| 4 | `GET` | `/v1/videos/task/{taskId}` | `/v1/videos/task/{taskId}` | — | query：`provider` | `Map<String, Object>` | — |
+| 5 | `GET` | `/v1/videos/file/{name}` | `/v1/videos/file/{name}` | — | — | `ResponseEntity<org.springframework.core.io.Resource>` | — |
 
 ---
 
@@ -2511,52 +2399,38 @@
 
 ---
 
-## `ChatSessionController` —— 会话历史 · PostgreSQL
+## `AdminController` —— 管理 · 内部运维
 
-- **模块**：`smartqa-memory` · **文件**：`smartqa-memory/src/main/java/com/smartqa/memory/controller/ChatSessionController.java`
-- **旧 base**：`/v13` · **新 base**：见下表「新路径」列
-- **端点数**：2
+- **模块**：`smartqa-memory` · **文件**：`smartqa-memory/src/main/java/com/smartqa/memory/controller/AdminController.java`
+- **旧 base**：`/v1/admins` · **新 base**：见下表「新路径」列
+- **端点数**：5
 
 ### 接口表
 
 | # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
 |---|---|---|---|---|---|---|---|
-| 1 | `GET` | `/v13/chats/{uuid}` | `/v1/chats/{uuid}` | — | — | `Response<List<FindChatHistoryMessageRspVO>>` | — |
-| 2 | `DELETE` | `/v13/chats/{uuid}` | `/v1/chats/{uuid}` | — | — | `Response<Map<String, Object>>` | — |
-
-### VO 字典
-
-**`FindChatHistoryMessageRspVO`**
-
-| 字段 | 类型 | 来源 | 序列化 / 备注 |
-|---|---|---|---|
-| `id` | `Long` | 本类 | — |
-| `chatId` | `String` | 本类 | — |
-| `content` | `String` | 本类 | — |
-| `role` | `String` | 本类 | — |
-| `model` | `String` | 本类 | — |
-| `webSearch` | `Boolean` | 本类 | — |
-| `reasoning` | `String` | 本类 | — |
-| `status` | `String` | 本类 | — |
-| `tokenCount` | `Integer` | 本类 | — |
-| `createTime` | `LocalDateTime` | 本类 | ⏱ `yyyy-MM-dd HH:mm:ss`（例 `2026-12-06 02:29:11`） |
+| 1 | `GET` | `/v1/admins/chats` | `/v1/admins/chats` | — | — | `List<String>` | — |
+| 2 | `DELETE` | `/v1/admins/chats/{chatId}` | `/v1/admins/chats/{chatId}` | — | — | `Map<String, Object>` | — |
+| 3 | `GET` | `/v1/admins/chats/{chatId}/memory` | `/v1/admins/chats/{chatId}/memory` | — | — | `Map<String, Object>` | — |
+| 4 | `DELETE` | `/v1/admins/chats` | `/v1/admins/chats` | — | — | `Map<String, Object>` | — |
+| 5 | `POST` | `/v1/admins/chats/migrate-from-files` | `/v1/admins/chats/migrate-from-files` | — | — | `Map<String, Object>` | — |
 
 ---
 
 ## `ApiKeyController` —— API 密钥
 
 - **模块**：`smartqa-memory` · **文件**：`smartqa-memory/src/main/java/com/smartqa/memory/org/controller/ApiKeyController.java`
-- **旧 base**：`/v13/apikey` · **新 base**：见下表「新路径」列
+- **旧 base**：`/v1/api-keys` · **新 base**：见下表「新路径」列
 - **端点数**：4
 
 ### 接口表
 
 | # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
 |---|---|---|---|---|---|---|---|
-| 1 | `POST` | `/v13/apikey/list` | `/v1/api-keys/list` | API 密钥列表 | ApiKeyListReqVO | `Response<List<ApiKeyVO>>` | — |
-| 2 | `POST` | `/v13/apikey/create` | `/v1/api-keys/create` | 签发 API 密钥 | ApiKeyCreateReqVO | `Response<ApiKeyCreatedVO>` | `20069` |
-| 3 | `POST` | `/v13/apikey/update` | `/v1/api-keys/update` | 更新 API 密钥 | ApiKeyUpdateReqVO | `Response<ApiKeyVO>` | `20060` |
-| 4 | `POST` | `/v13/apikey/delete` | `/v1/api-keys/delete` | 吊销 API 密钥 | ApiKeyIdReqVO | `Response<Boolean>` | `20060` |
+| 1 | `POST` | `/v1/api-keys/list` | `/v1/api-keys/list` | API 密钥列表 | ApiKeyListReqVO | `Response<List<ApiKeyVO>>` | — |
+| 2 | `POST` | `/v1/api-keys/create` | `/v1/api-keys/create` | 签发 API 密钥 | ApiKeyCreateReqVO | `Response<ApiKeyCreatedVO>` | — |
+| 3 | `POST` | `/v1/api-keys/update` | `/v1/api-keys/update` | 更新 API 密钥 | ApiKeyUpdateReqVO | `Response<ApiKeyVO>` | — |
+| 4 | `POST` | `/v1/api-keys/delete` | `/v1/api-keys/delete` | 吊销 API 密钥 | ApiKeyIdReqVO | `Response<Boolean>` | — |
 
 ### VO 字典
 
@@ -2633,14 +2507,14 @@
 ## `AuditLogController` —— 审计日志
 
 - **模块**：`smartqa-memory` · **文件**：`smartqa-memory/src/main/java/com/smartqa/memory/org/controller/AuditLogController.java`
-- **旧 base**：`/v13/audit` · **新 base**：见下表「新路径」列
+- **旧 base**：`/v1/audit-logs` · **新 base**：见下表「新路径」列
 - **端点数**：1
 
 ### 接口表
 
 | # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
 |---|---|---|---|---|---|---|---|
-| 1 | `POST` | `/v13/audit/list` | `/v1/audit-logs/list` | 审计日志列表 | AuditListReqVO | `CursorResponse<AuditLogVO>` | — |
+| 1 | `POST` | `/v1/audit-logs/list` | `/v1/audit-logs/list` | 审计日志列表 | AuditListReqVO | `CursorResponse<AuditLogVO>` | — |
 
 ### VO 字典
 
@@ -2678,21 +2552,144 @@
 
 ---
 
+## `ChatSessionController` —— 对话 · 会话
+
+- **模块**：`smartqa-memory` · **文件**：`smartqa-memory/src/main/java/com/smartqa/memory/controller/ChatSessionController.java`
+- **旧 base**：`/v1/chats` · **新 base**：见下表「新路径」列
+- **端点数**：8
+
+### 接口表
+
+| # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
+|---|---|---|---|---|---|---|---|
+| 1 | `POST` | `/v1/chats/new` | `/v1/chats/new` | — | NewChatReqVO | `Response<NewChatRspVO>` | — |
+| 2 | `POST` | `/v1/chats/list` | `/v1/chats/list` | — | — | `CursorResponse<FindChatListRspVO>` | — |
+| 3 | `POST` | `/v1/chats/delete` | `/v1/chats/delete` | — | DeleteChatReqVO | `Response<DeleteChatRspVO>` | — |
+| 4 | `POST` | `/v1/chats/message/list` | `/v1/chats/message/list` | — | FindChatHistoryMessageReqVO | `ChatMessagePageRspVO` | — |
+| 5 | `POST` | `/v1/chats/summary/rename` | `/v1/chats/summary/rename` | — | RenameChatReqVO | `Response<RenameChatRspVO>` | — |
+| 6 | `DELETE` | `/v1/chats/{uuid}/last-turn` | `/v1/chats/{uuid}/last-turn` | — | — | `Response<RollbackTurnRspVO>` | — |
+| 7 | `GET` | `/v1/chats/{uuid:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}}` | `/v1/chats/{uuid:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}}` | — | — | `Response<List<FindChatHistoryMessageRspVO>>` | — |
+| 8 | `DELETE` | `/v1/chats/{uuid:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}}` | `/v1/chats/{uuid:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}}` | — | — | `Response<Map<String, Object>>` | — |
+
+### VO 字典
+
+**`ChatMessagePageRspVO`** —— 继承 `extends FindChatHistoryMessageRspVO`
+
+| 字段 | 类型 | 来源 | 序列化 / 备注 |
+|---|---|---|---|
+| `totalTurns` | `long` | 本类 | — |
+| `id` | `Long` | 继承自 `FindChatHistoryMessageRspVO` | — |
+| `chatId` | `String` | 继承自 `FindChatHistoryMessageRspVO` | — |
+| `content` | `String` | 继承自 `FindChatHistoryMessageRspVO` | — |
+| `role` | `String` | 继承自 `FindChatHistoryMessageRspVO` | — |
+| `model` | `String` | 继承自 `FindChatHistoryMessageRspVO` | — |
+| `webSearch` | `Boolean` | 继承自 `FindChatHistoryMessageRspVO` | — |
+| `reasoning` | `String` | 继承自 `FindChatHistoryMessageRspVO` | — |
+| `status` | `String` | 继承自 `FindChatHistoryMessageRspVO` | — |
+| `tokenCount` | `Integer` | 继承自 `FindChatHistoryMessageRspVO` | — |
+| `createTime` | `LocalDateTime` | 继承自 `FindChatHistoryMessageRspVO` | ⏱ `yyyy-MM-dd HH:mm:ss`（例 `2026-12-06 02:29:11`） |
+
+**`DeleteChatReqVO`**
+
+| 字段 | 类型 | 来源 | 序列化 / 备注 |
+|---|---|---|---|
+| `uuid` | `String` | 本类 | — |
+
+**`DeleteChatRspVO`**
+
+| 字段 | 类型 | 来源 | 序列化 / 备注 |
+|---|---|---|---|
+| `uuid` | `String` | 本类 | — |
+| `deleted` | `Boolean` | 本类 | — |
+
+**`FindChatHistoryMessageReqVO`** —— 继承 `extends BaseCursorQuery`
+
+| 字段 | 类型 | 来源 | 序列化 / 备注 |
+|---|---|---|---|
+| `chatId` | `String` | 本类 | — |
+| `size` | `Integer` | 继承自 `BaseCursorQuery` | — |
+| `cursor` | `String` | 继承自 `BaseCursorQuery` | — |
+
+**`FindChatHistoryMessageRspVO`**
+
+| 字段 | 类型 | 来源 | 序列化 / 备注 |
+|---|---|---|---|
+| `id` | `Long` | 本类 | — |
+| `chatId` | `String` | 本类 | — |
+| `content` | `String` | 本类 | — |
+| `role` | `String` | 本类 | — |
+| `model` | `String` | 本类 | — |
+| `webSearch` | `Boolean` | 本类 | — |
+| `reasoning` | `String` | 本类 | — |
+| `status` | `String` | 本类 | — |
+| `tokenCount` | `Integer` | 本类 | — |
+| `createTime` | `LocalDateTime` | 本类 | ⏱ `yyyy-MM-dd HH:mm:ss`（例 `2026-12-06 02:29:11`） |
+
+**`FindChatListRspVO`**
+
+| 字段 | 类型 | 来源 | 序列化 / 备注 |
+|---|---|---|---|
+| `id` | `Long` | 本类 | — |
+| `uuid` | `String` | 本类 | — |
+| `summary` | `String` | 本类 | — |
+| `model` | `String` | 本类 | — |
+| `webSearch` | `Boolean` | 本类 | — |
+| `messageCount` | `Integer` | 本类 | — |
+| `createTime` | `LocalDateTime` | 本类 | ⏱ `yyyy-MM-dd HH:mm:ss`（例 `2026-12-06 02:29:11`） |
+| `updateTime` | `LocalDateTime` | 本类 | ⏱ `yyyy-MM-dd HH:mm:ss`（例 `2026-12-06 02:29:11`） |
+
+**`NewChatReqVO`**
+
+| 字段 | 类型 | 来源 | 序列化 / 备注 |
+|---|---|---|---|
+| `message` | `String` | 本类 | — |
+
+**`NewChatRspVO`**
+
+| 字段 | 类型 | 来源 | 序列化 / 备注 |
+|---|---|---|---|
+| `summary` | `String` | 本类 | — |
+| `uuid` | `String` | 本类 | — |
+
+**`RenameChatReqVO`**
+
+| 字段 | 类型 | 来源 | 序列化 / 备注 |
+|---|---|---|---|
+| `id` | `Long` | 本类 | — |
+| `summary` | `String` | 本类 | — |
+
+**`RenameChatRspVO`**
+
+| 字段 | 类型 | 来源 | 序列化 / 备注 |
+|---|---|---|---|
+| `id` | `Long` | 本类 | — |
+| `summary` | `String` | 本类 | — |
+
+**`RollbackTurnRspVO`**
+
+| 字段 | 类型 | 来源 | 序列化 / 备注 |
+|---|---|---|---|
+| `uuid` | `String` | 本类 | — |
+| `memoryMessages` | `Integer` | 本类 | — |
+| `archivedMessages` | `Integer` | 本类 | — |
+
+---
+
 ## `MemberController` —— 成员
 
 - **模块**：`smartqa-memory` · **文件**：`smartqa-memory/src/main/java/com/smartqa/memory/org/controller/MemberController.java`
-- **旧 base**：`/v13/member` · **新 base**：见下表「新路径」列
+- **旧 base**：`/v1/members` · **新 base**：见下表「新路径」列
 - **端点数**：5
 
 ### 接口表
 
 | # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
 |---|---|---|---|---|---|---|---|
-| 1 | `POST` | `/v13/member/list` | `/v1/members/list` | 空间成员列表 | MemberListReqVO | `PageResponse<TenantMemberVO>` | — |
-| 2 | `POST` | `/v13/member/invite` | `/v1/members/invite` | 邀请空间成员 | MemberInviteReqVO | `Response<TenantMemberVO>` | `20068` |
-| 3 | `POST` | `/v13/member/update-role` | `/v1/members/update-role` | 改空间成员角色 | MemberRoleReqVO | `Response<Boolean>` | `20065`、`20067` |
-| 4 | `POST` | `/v13/member/delete` | `/v1/members/delete` | 移除空间成员 | MemberIdReqVO | `Response<Boolean>` | `20065`、`20067` |
-| 5 | `POST` | `/v13/member/leave` | `/v1/members/leave` | 退出空间 | MemberIdReqVO | `Response<Boolean>` | `20065`、`20067` |
+| 1 | `POST` | `/v1/members/list` | `/v1/members/list` | 空间成员列表 | MemberListReqVO | `PageResponse<TenantMemberVO>` | — |
+| 2 | `POST` | `/v1/members/invite` | `/v1/members/invite` | 邀请空间成员 | MemberInviteReqVO | `Response<TenantMemberVO>` | — |
+| 3 | `POST` | `/v1/members/update-role` | `/v1/members/update-role` | 改空间成员角色 | MemberRoleReqVO | `Response<Boolean>` | — |
+| 4 | `POST` | `/v1/members/delete` | `/v1/members/delete` | 移除空间成员 | MemberIdReqVO | `Response<Boolean>` | — |
+| 5 | `POST` | `/v1/members/leave` | `/v1/members/leave` | 退出空间 | MemberIdReqVO | `Response<Boolean>` | — |
 
 ### VO 字典
 
@@ -2750,35 +2747,35 @@
 ## `OrganizationController` —— 组织
 
 - **模块**：`smartqa-memory` · **文件**：`smartqa-memory/src/main/java/com/smartqa/memory/org/controller/OrganizationController.java`
-- **旧 base**：`/v13/org` · **新 base**：见下表「新路径」列
+- **旧 base**：`/v1/organizations` · **新 base**：见下表「新路径」列
 - **端点数**：22
 
 ### 接口表
 
 | # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
 |---|---|---|---|---|---|---|---|
-| 1 | `POST` | `/v13/org/list` | `/v1/organizations/list` | 组织列表 | OrgListReqVO | `OrganizationPageResponse` | — |
-| 2 | `POST` | `/v13/org/detail` | `/v1/organizations/detail` | 组织详情 | OrgDetailReqVO | `Response<OrganizationVO>` | `20060` |
-| 3 | `POST` | `/v13/org/create` | `/v1/organizations/create` | 新建组织 | OrgCreateReqVO | `Response<OrganizationVO>` | `20061`、`20062` |
-| 4 | `POST` | `/v13/org/update` | `/v1/organizations/update` | 更新组织 | OrgUpdateReqVO | `Response<OrganizationVO>` | `20060`、`20062` |
-| 5 | `POST` | `/v13/org/delete` | `/v1/organizations/delete` | 删除组织 | OrgIdReqVO | `Response<Boolean>` | `20060`、`20063` |
-| 6 | `POST` | `/v13/org/invite-code` | `/v1/organizations/invite-code` | 生成邀请码 | OrgIdReqVO | `Response<InviteCodeVO>` | `20060` |
-| 7 | `GET` | `/v13/org/preview` | `/v1/organizations/preview` | 预览邀请码对应的组织 | query：`inviteCode`、`operatorUserId` | `Response<OrganizationPreviewVO>` | `20064` |
-| 8 | `POST` | `/v13/org/search` | `/v1/organizations/search` | 搜索组织 | OrgSearchReqVO | `PageResponse<SearchableOrganizationVO>` | — |
-| 9 | `POST` | `/v13/org/member/list` | `/v1/organizations/member/list` | 组织成员列表 | OrgMemberListReqVO | `PageResponse<OrganizationMemberVO>` | `20060` |
-| 10 | `POST` | `/v13/org/member/invite` | `/v1/organizations/member/invite` | 邀请组织成员 | OrgMemberInviteReqVO | `Response<Boolean>` | `20060`、`20068` |
-| 11 | `POST` | `/v13/org/member/update-role` | `/v1/organizations/member/update-role` | 改组织成员角色 | OrgMemberRoleReqVO | `Response<Boolean>` | `20065`、`20067`、`20068` |
-| 12 | `POST` | `/v13/org/member/delete` | `/v1/organizations/member/delete` | 移除组织成员 | OrgMemberDeleteReqVO | `Response<Boolean>` | `20065`、`20067` |
-| 13 | `POST` | `/v13/org/join` | `/v1/organizations/join` | 用邀请码加入组织 | OrgJoinReqVO | `Response<OrganizationVO>` | `20064`、`20066` |
-| 14 | `POST` | `/v13/org/join-by-id` | `/v1/organizations/join-by-id` | 按 ID 申请加入组织 | OrgJoinByIdReqVO | `Response<OrganizationVO>` | `20060`、`20066` |
-| 15 | `POST` | `/v13/org/leave` | `/v1/organizations/leave` | 退出组织 | OrgIdReqVO | `Response<Boolean>` | `20060`、`20067` |
-| 16 | `POST` | `/v13/org/join-request/list` | `/v1/organizations/join-request/list` | 加入申请列表 | OrgJoinRequestListReqVO | `PageResponse<JoinRequestVO>` | `20060` |
-| 17 | `POST` | `/v13/org/join-request/review` | `/v1/organizations/join-request/review` | 审批加入申请 | OrgJoinRequestReviewReqVO | `Response<Boolean>` | `20060`、`20068` |
-| 18 | `POST` | `/v13/org/request-upgrade` | `/v1/organizations/request-upgrade` | 申请升级角色 | OrgRequestUpgradeReqVO | `Response<Boolean>` | `20060`、`20068` |
-| 19 | `POST` | `/v13/org/agent-share/list` | `/v1/organizations/agent-share/list` | 组织共享的智能体列表 | AgentShareListReqVO | `PageResponse<AgentShareVO>` | `20060` |
-| 20 | `POST` | `/v13/org/agent-share/create` | `/v1/organizations/agent-share/create` | 共享智能体到组织 | AgentShareCreateReqVO | `Response<AgentShareVO>` | `20037`、`20038`、`20060` |
-| 21 | `POST` | `/v13/org/agent-share/delete` | `/v1/organizations/agent-share/delete` | 取消智能体共享 | AgentShareDeleteReqVO | `Response<Boolean>` | `20037` |
-| 22 | `POST` | `/v13/org/tenant-search` | `/v1/organizations/tenant-search` | 搜索可邀请的空间 | OrgTenantSearchReqVO | `Response<List<TenantInviteCandidateVO>>` | — |
+| 1 | `POST` | `/v1/organizations/list` | `/v1/organizations/list` | 组织列表 | OrgListReqVO | `OrganizationPageResponse` | — |
+| 2 | `POST` | `/v1/organizations/detail` | `/v1/organizations/detail` | 组织详情 | OrgDetailReqVO | `Response<OrganizationVO>` | — |
+| 3 | `POST` | `/v1/organizations/create` | `/v1/organizations/create` | 新建组织 | OrgCreateReqVO | `Response<OrganizationVO>` | — |
+| 4 | `POST` | `/v1/organizations/update` | `/v1/organizations/update` | 更新组织 | OrgUpdateReqVO | `Response<OrganizationVO>` | — |
+| 5 | `POST` | `/v1/organizations/delete` | `/v1/organizations/delete` | 删除组织 | OrgIdReqVO | `Response<Boolean>` | — |
+| 6 | `POST` | `/v1/organizations/invite-code` | `/v1/organizations/invite-code` | 生成邀请码 | OrgIdReqVO | `Response<InviteCodeVO>` | — |
+| 7 | `GET` | `/v1/organizations/preview` | `/v1/organizations/preview` | 预览邀请码对应的组织 | query：`inviteCode`、`operatorUserId` | `Response<OrganizationPreviewVO>` | — |
+| 8 | `POST` | `/v1/organizations/search` | `/v1/organizations/search` | 搜索组织 | OrgSearchReqVO | `PageResponse<SearchableOrganizationVO>` | — |
+| 9 | `POST` | `/v1/organizations/member/list` | `/v1/organizations/member/list` | 组织成员列表 | OrgMemberListReqVO | `PageResponse<OrganizationMemberVO>` | — |
+| 10 | `POST` | `/v1/organizations/member/invite` | `/v1/organizations/member/invite` | 邀请组织成员 | OrgMemberInviteReqVO | `Response<Boolean>` | — |
+| 11 | `POST` | `/v1/organizations/member/update-role` | `/v1/organizations/member/update-role` | 改组织成员角色 | OrgMemberRoleReqVO | `Response<Boolean>` | — |
+| 12 | `POST` | `/v1/organizations/member/delete` | `/v1/organizations/member/delete` | 移除组织成员 | OrgMemberDeleteReqVO | `Response<Boolean>` | — |
+| 13 | `POST` | `/v1/organizations/join` | `/v1/organizations/join` | 用邀请码加入组织 | OrgJoinReqVO | `Response<OrganizationVO>` | — |
+| 14 | `POST` | `/v1/organizations/join-by-id` | `/v1/organizations/join-by-id` | 按 ID 申请加入组织 | OrgJoinByIdReqVO | `Response<OrganizationVO>` | — |
+| 15 | `POST` | `/v1/organizations/leave` | `/v1/organizations/leave` | 退出组织 | OrgIdReqVO | `Response<Boolean>` | — |
+| 16 | `POST` | `/v1/organizations/join-request/list` | `/v1/organizations/join-request/list` | 加入申请列表 | OrgJoinRequestListReqVO | `PageResponse<JoinRequestVO>` | — |
+| 17 | `POST` | `/v1/organizations/join-request/review` | `/v1/organizations/join-request/review` | 审批加入申请 | OrgJoinRequestReviewReqVO | `Response<Boolean>` | — |
+| 18 | `POST` | `/v1/organizations/request-upgrade` | `/v1/organizations/request-upgrade` | 申请升级角色 | OrgRequestUpgradeReqVO | `Response<Boolean>` | — |
+| 19 | `POST` | `/v1/organizations/agent-share/list` | `/v1/organizations/agent-share/list` | 组织共享的智能体列表 | AgentShareListReqVO | `PageResponse<AgentShareVO>` | — |
+| 20 | `POST` | `/v1/organizations/agent-share/create` | `/v1/organizations/agent-share/create` | 共享智能体到组织 | AgentShareCreateReqVO | `Response<AgentShareVO>` | — |
+| 21 | `POST` | `/v1/organizations/agent-share/delete` | `/v1/organizations/agent-share/delete` | 取消智能体共享 | AgentShareDeleteReqVO | `Response<Boolean>` | — |
+| 22 | `POST` | `/v1/organizations/tenant-search` | `/v1/organizations/tenant-search` | 搜索可邀请的空间 | OrgTenantSearchReqVO | `Response<List<TenantInviteCandidateVO>>` | — |
 
 ### VO 字典
 
@@ -3124,20 +3121,20 @@
 ## `SettingsController` —— 设置
 
 - **模块**：`smartqa-memory` · **文件**：`smartqa-memory/src/main/java/com/smartqa/memory/org/controller/SettingsController.java`
-- **旧 base**：`/v13/settings` · **新 base**：见下表「新路径」列
+- **旧 base**：`/v1/settings` · **新 base**：见下表「新路径」列
 - **端点数**：7
 
 ### 接口表
 
 | # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
 |---|---|---|---|---|---|---|---|
-| 1 | `GET` | `/v13/settings` | `/v1/settings` | 系统设置 | query：`scopeType`、`scopeId` | `Response<Map<String, Object>>` | — |
-| 2 | `POST` | `/v13/settings/update` | `/v1/settings/update` | 保存系统设置 | SettingsUpdateReqVO | `Response<Boolean>` | — |
-| 3 | `GET` | `/v13/settings/assistant` | `/v1/settings/assistant` | 助手偏好 | query：`operatorUserId` | `Response<AssistantSettingsVO>` | — |
-| 4 | `POST` | `/v13/settings/assistant/update` | `/v1/settings/assistant/update` | 保存助手偏好 | AssistantSettingsReqVO | `Response<AssistantSettingsVO>` | — |
-| 5 | `GET` | `/v13/settings/memory` | `/v1/settings/memory` | 记忆设置 | query：`operatorUserId` | `Response<MemorySettingsVO>` | — |
-| 6 | `POST` | `/v13/settings/memory/update` | `/v1/settings/memory/update` | 保存记忆配置 | MemorySettingsUpdateReqVO | `Response<MemorySettingsVO>` | — |
-| 7 | `POST` | `/v13/settings/memory/enabled` | `/v1/settings/memory/enabled` | 记忆开关 | MemoryEnabledReqVO | `Response<MemorySettingsVO>` | — |
+| 1 | `GET` | `/v1/settings` | `/v1/settings` | 系统设置 | query：`scopeType`、`scopeId` | `Response<Map<String, Object>>` | — |
+| 2 | `POST` | `/v1/settings/update` | `/v1/settings/update` | 保存系统设置 | SettingsUpdateReqVO | `Response<Boolean>` | — |
+| 3 | `GET` | `/v1/settings/assistant` | `/v1/settings/assistant` | 助手偏好 | query：`operatorUserId` | `Response<AssistantSettingsVO>` | — |
+| 4 | `POST` | `/v1/settings/assistant/update` | `/v1/settings/assistant/update` | 保存助手偏好 | AssistantSettingsReqVO | `Response<AssistantSettingsVO>` | — |
+| 5 | `GET` | `/v1/settings/memory` | `/v1/settings/memory` | 记忆设置 | query：`operatorUserId` | `Response<MemorySettingsVO>` | — |
+| 6 | `POST` | `/v1/settings/memory/update` | `/v1/settings/memory/update` | 保存记忆配置 | MemorySettingsUpdateReqVO | `Response<MemorySettingsVO>` | — |
+| 7 | `POST` | `/v1/settings/memory/enabled` | `/v1/settings/memory/enabled` | 记忆开关 | MemoryEnabledReqVO | `Response<MemorySettingsVO>` | — |
 
 ### VO 字典
 
@@ -3206,15 +3203,15 @@
 ## `TenantController` —— 空间
 
 - **模块**：`smartqa-memory` · **文件**：`smartqa-memory/src/main/java/com/smartqa/memory/org/controller/TenantController.java`
-- **旧 base**：`/v13/tenant` · **新 base**：见下表「新路径」列
+- **旧 base**：`/v1/tenants` · **新 base**：见下表「新路径」列
 - **端点数**：2
 
 ### 接口表
 
 | # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
 |---|---|---|---|---|---|---|---|
-| 1 | `GET` | `/v13/tenant/info` | `/v1/tenants/info` | 空间信息 | query：`tenantId`、`operatorUserId` | `Response<TenantInfoVO>` | `20060` |
-| 2 | `POST` | `/v13/tenant/update` | `/v1/tenants/update` | 更新空间信息 | TenantUpdateReqVO | `Response<TenantInfoVO>` | `20060` |
+| 1 | `GET` | `/v1/tenants/info` | `/v1/tenants/info` | 空间信息 | query：`tenantId`、`operatorUserId` | `Response<TenantInfoVO>` | — |
+| 2 | `POST` | `/v1/tenants/update` | `/v1/tenants/update` | 更新空间信息 | TenantUpdateReqVO | `Response<TenantInfoVO>` | — |
 
 ### VO 字典
 
@@ -3261,6 +3258,11 @@
 
 ## 已知偏差（脚本实测，勿手改）
 
+> ⚠️ **本节的口径已经变了**：T04~T10 落地后，源码里的 Controller 全部迁到了 `/v1/**`，
+> 所以「上一版文档的旧路径 vs 当前源码」这个 diff **不再可算**（旧路径在源码里已经不存在了）。
+> 旧路径是否仍可达，现在由**网关别名**保证，校验见 `docs/_verify_gateway_routes.py`。
+> 历史对照请查 git：`git show efe2e8b:docs/BACKFILL-API.md`（T01 定稿时的版本）。
+
 > 本节由脚本对比「上一版 `BACKFILL-API.md` 的端点表」与「当前源码」得出，
 > 每一行都可以用 `grep` 复核。**能修的已经在上面修掉了**（时间格式、分页基类、嵌套 VO、
 > 返回类型泛型解析），**剩下的是脚本修不了、必须人工确认的**。
@@ -3269,105 +3271,256 @@
 
 （无）
 
-### 源码里有、文档里没记（漏记端点 87 条）
+### 源码里有、文档里没记（漏记端点 238 条）
 
 > 源码里存在但上一版文档**完全没提**的端点 —— 前端按旧文档写就会漏掉这些能力。
 
 | 方法 | 路径 |
 |---|---|
-| `DELETE` | `/admin/chats` |
-| `DELETE` | `/admin/chats/{chatId}` |
-| `DELETE` | `/chat/{uuid}/last-turn` |
 | `DELETE` | `/internal/retrieval/projection/{mdStorageId}` |
-| `DELETE` | `/v13/chats/{uuid}` |
-| `DELETE` | `/v4/ai/chats/{chatId}` |
-| `GET` | `/admin/chats` |
-| `GET` | `/admin/chats/{chatId}/memory` |
-| `GET` | `/ai/generate` |
-| `GET` | `/ai/generateStream` |
-| `GET` | `/customer-service/file/{id}/content` |
-| `GET` | `/customer-service/file/{id}/status` |
-| `GET` | `/customer-service/knowledge-base/list` |
+| `DELETE` | `/v1/admins/chats` |
+| `DELETE` | `/v1/admins/chats/{chatId}` |
+| `DELETE` | `/v1/chats/{uuid:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}}` |
+| `DELETE` | `/v1/chats/{uuid}/last-turn` |
+| `DELETE` | `/v1/manual-memories/chats/{chatId}` |
+| `GET` | `/internal/catalog/agents/{id}` |
 | `GET` | `/internal/catalog/models` |
 | `GET` | `/internal/memory/{chatId}/history` |
-| `GET` | `/mcp/ai/generate` |
-| `GET` | `/mcp/ai/generateStream` |
+| `GET` | `/v1/admins/chats` |
+| `GET` | `/v1/admins/chats/{chatId}/memory` |
+| `GET` | `/v1/agents/placeholders` |
+| `GET` | `/v1/agents/tools` |
+| `GET` | `/v1/agents/type-presets` |
+| `GET` | `/v1/artifacts/categories` |
+| `GET` | `/v1/artifacts/content` |
+| `GET` | `/v1/artifacts/download` |
+| `GET` | `/v1/audios/text2audio` |
+| `GET` | `/v1/audios/voices` |
+| `GET` | `/v1/audios/{name}` |
 | `GET` | `/v1/auth/me` |
-| `GET` | `/v10/ai/image/{name}` |
-| `GET` | `/v10/ai/text2img` |
-| `GET` | `/v11/ai/audio/{name}` |
-| `GET` | `/v11/ai/text2audio` |
-| `GET` | `/v11/ai/voices` |
-| `GET` | `/v12/ai/file/{name}` |
-| `GET` | `/v12/ai/task/{taskId}` |
-| `GET` | `/v12/ai/text2video` |
-| `GET` | `/v12/ai/text2video/stream` |
-| `GET` | `/v13/automation/options` |
-| `GET` | `/v13/chats/{uuid}` |
-| `GET` | `/v13/models` |
-| `GET` | `/v2/ai/chats/{chatId}` |
-| `GET` | `/v2/ai/generate` |
-| `GET` | `/v2/ai/generateStream` |
-| `GET` | `/v2/ai/tools` |
-| `GET` | `/v3/ai/generate` |
-| `GET` | `/v3/ai/generateStream` |
-| `GET` | `/v3/ai/prompt` |
-| `GET` | `/v3/ai/roles` |
-| `GET` | `/v4/ai/chats` |
-| `GET` | `/v4/ai/chats/{chatId}` |
-| `GET` | `/v4/ai/generate` |
-| `GET` | `/v4/ai/generateStream` |
-| `GET` | `/v7/ai/generateStream` |
-| `GET` | `/v7/ai/template` |
-| `GET` | `/v7/ai/templates` |
-| `GET` | `/v8/ai/actor/films` |
-| `GET` | `/v8/ai/book-info` |
-| `GET` | `/v8/ai/city-list` |
-| `GET` | `/v8/ai/language-info` |
-| `GET` | `/v9/ai/generate` |
-| `GET` | `/v9/ai/generateStream` |
-| `POST` | `/admin/chats/migrate-from-files` |
-| `POST` | `/chat/completion` |
-| `POST` | `/chat/delete` |
-| `POST` | `/chat/list` |
-| `POST` | `/chat/message/list` |
-| `POST` | `/chat/new` |
-| `POST` | `/chat/summary/rename` |
-| `POST` | `/customer-service/chat` |
-| `POST` | `/customer-service/file/check` |
-| `POST` | `/customer-service/file/delete` |
-| `POST` | `/customer-service/file/delete-upload` |
-| `POST` | `/customer-service/file/list` |
-| `POST` | `/customer-service/file/merge-chunk` |
-| `POST` | `/customer-service/file/re-vectorize` |
-| `POST` | `/customer-service/file/remark` |
-| `POST` | `/customer-service/file/upload-chunk` |
-| `POST` | `/customer-service/knowledge-base/create` |
-| `POST` | `/customer-service/knowledge-base/delete` |
-| `POST` | `/customer-service/knowledge-base/detail` |
-| `POST` | `/customer-service/knowledge-base/list-all` |
-| `POST` | `/customer-service/knowledge-base/update` |
-| `POST` | `/customer-service/md/search` |
-| `POST` | `/customer-service/md/upload` |
+| `GET` | `/v1/automations/options` |
+| `GET` | `/v1/browsers/status` |
+| `GET` | `/v1/chat-models/generate` |
+| `GET` | `/v1/chat-models/generateStream` |
+| `GET` | `/v1/chat/chats/{chatId}` |
+| `GET` | `/v1/chat/generate` |
+| `GET` | `/v1/chat/generateStream` |
+| `GET` | `/v1/chat/tools` |
+| `GET` | `/v1/chats/{uuid:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}}` |
+| `GET` | `/v1/engines/ollama/download/progress` |
+| `GET` | `/v1/engines/ollama/status` |
+| `GET` | `/v1/engines/parser/config` |
+| `GET` | `/v1/engines/parser/list` |
+| `GET` | `/v1/engines/sandbox/config/inventory` |
+| `GET` | `/v1/engines/storage/types` |
+| `GET` | `/v1/engines/vector-store/types` |
+| `GET` | `/v1/engines/web-search/types` |
+| `GET` | `/v1/files/{id}/content` |
+| `GET` | `/v1/files/{id}/pdf` |
+| `GET` | `/v1/files/{id}/preview` |
+| `GET` | `/v1/files/{id}/status` |
+| `GET` | `/v1/folders/tree` |
+| `GET` | `/v1/images/text2img` |
+| `GET` | `/v1/images/{name}` |
+| `GET` | `/v1/knowledge-bases/list` |
+| `GET` | `/v1/manual-memories/chats` |
+| `GET` | `/v1/manual-memories/chats/{chatId}` |
+| `GET` | `/v1/manual-memories/generate` |
+| `GET` | `/v1/manual-memories/generateStream` |
+| `GET` | `/v1/mcp-chats/generate` |
+| `GET` | `/v1/mcp-chats/generateStream` |
+| `GET` | `/v1/models` |
+| `GET` | `/v1/multimodal-chats/generate` |
+| `GET` | `/v1/multimodal-chats/generateStream` |
+| `GET` | `/v1/notifications/list` |
+| `GET` | `/v1/organizations/preview` |
+| `GET` | `/v1/prompt-templates/generateStream` |
+| `GET` | `/v1/prompt-templates/template` |
+| `GET` | `/v1/prompt-templates/templates` |
+| `GET` | `/v1/prompts` |
+| `GET` | `/v1/prompts/generate` |
+| `GET` | `/v1/prompts/generateStream` |
+| `GET` | `/v1/prompts/roles` |
+| `GET` | `/v1/queues/list` |
+| `GET` | `/v1/settings` |
+| `GET` | `/v1/settings/assistant` |
+| `GET` | `/v1/settings/memory` |
+| `GET` | `/v1/skills/file/content` |
+| `GET` | `/v1/structured-outputs/actor/films` |
+| `GET` | `/v1/structured-outputs/book-info` |
+| `GET` | `/v1/structured-outputs/city-list` |
+| `GET` | `/v1/structured-outputs/language-info` |
+| `GET` | `/v1/tenants/info` |
+| `GET` | `/v1/tools/catalog` |
+| `GET` | `/v1/tools/selection` |
+| `GET` | `/v1/videos/file/{name}` |
+| `GET` | `/v1/videos/task/{taskId}` |
+| `GET` | `/v1/videos/text2video` |
+| `GET` | `/v1/videos/text2video/stream` |
 | `POST` | `/internal/memory/turn` |
 | `POST` | `/internal/retrieval/projection` |
 | `POST` | `/internal/retrieval/search` |
+| `POST` | `/v1/admins/chats/migrate-from-files` |
+| `POST` | `/v1/agents/copy` |
+| `POST` | `/v1/agents/create` |
+| `POST` | `/v1/agents/delete` |
+| `POST` | `/v1/agents/detail` |
+| `POST` | `/v1/agents/favorite/list` |
+| `POST` | `/v1/agents/favorite/toggle` |
+| `POST` | `/v1/agents/list` |
+| `POST` | `/v1/agents/suggested-questions` |
+| `POST` | `/v1/agents/toggle` |
+| `POST` | `/v1/agents/update` |
+| `POST` | `/v1/api-keys/create` |
+| `POST` | `/v1/api-keys/delete` |
+| `POST` | `/v1/api-keys/list` |
+| `POST` | `/v1/api-keys/update` |
+| `POST` | `/v1/artifacts/delete` |
+| `POST` | `/v1/artifacts/list` |
+| `POST` | `/v1/audios/text2audio` |
+| `POST` | `/v1/audit-logs/list` |
 | `POST` | `/v1/auth/login` |
 | `POST` | `/v1/auth/logout` |
 | `POST` | `/v1/auth/password` |
-| `POST` | `/v10/ai/text2img` |
-| `POST` | `/v11/ai/text2audio` |
-| `POST` | `/v12/ai/text2video` |
-| `POST` | `/v2/ai/feedback` |
-| `POST` | `/v2/ai/speech` |
-| `POST` | `/v7/ai/generate` |
-| `POST` | `/v9/ai/generateStream` |
+| `POST` | `/v1/automations/create` |
+| `POST` | `/v1/automations/delete` |
+| `POST` | `/v1/automations/detail` |
+| `POST` | `/v1/automations/grant/create` |
+| `POST` | `/v1/automations/grant/delete` |
+| `POST` | `/v1/automations/grant/list` |
+| `POST` | `/v1/automations/list` |
+| `POST` | `/v1/automations/pause` |
+| `POST` | `/v1/automations/resume` |
+| `POST` | `/v1/automations/run` |
+| `POST` | `/v1/automations/run/cancel` |
+| `POST` | `/v1/automations/runs/list` |
+| `POST` | `/v1/automations/update` |
+| `POST` | `/v1/automations/validate-trigger` |
+| `POST` | `/v1/chat/completions` |
+| `POST` | `/v1/chat/feedback` |
+| `POST` | `/v1/chats/delete` |
+| `POST` | `/v1/chats/list` |
+| `POST` | `/v1/chats/message/list` |
+| `POST` | `/v1/chats/new` |
+| `POST` | `/v1/chats/summary/rename` |
+| `POST` | `/v1/customer-services/chat` |
+| `POST` | `/v1/customer-services/md/search` |
+| `POST` | `/v1/engines/ollama/download/task/list` |
+| `POST` | `/v1/engines/ollama/model/check` |
+| `POST` | `/v1/engines/ollama/model/download` |
+| `POST` | `/v1/engines/ollama/model/list` |
+| `POST` | `/v1/engines/parser/check` |
+| `POST` | `/v1/engines/parser/config/update` |
+| `POST` | `/v1/engines/parser/reconnect` |
+| `POST` | `/v1/engines/sandbox/check` |
+| `POST` | `/v1/engines/sandbox/config/create` |
+| `POST` | `/v1/engines/sandbox/config/delete` |
+| `POST` | `/v1/engines/sandbox/config/list` |
+| `POST` | `/v1/engines/sandbox/config/update` |
+| `POST` | `/v1/engines/sandbox/template/query` |
+| `POST` | `/v1/engines/storage/create` |
+| `POST` | `/v1/engines/storage/delete` |
+| `POST` | `/v1/engines/storage/list` |
+| `POST` | `/v1/engines/storage/set-default` |
+| `POST` | `/v1/engines/storage/test` |
+| `POST` | `/v1/engines/storage/update` |
+| `POST` | `/v1/engines/vector-store/create` |
+| `POST` | `/v1/engines/vector-store/delete` |
+| `POST` | `/v1/engines/vector-store/list` |
+| `POST` | `/v1/engines/vector-store/test` |
+| `POST` | `/v1/engines/vector-store/update` |
+| `POST` | `/v1/engines/web-search/create` |
+| `POST` | `/v1/engines/web-search/delete` |
+| `POST` | `/v1/engines/web-search/list` |
+| `POST` | `/v1/engines/web-search/patch` |
+| `POST` | `/v1/engines/web-search/test` |
+| `POST` | `/v1/engines/web-search/update` |
+| `POST` | `/v1/files/check` |
+| `POST` | `/v1/files/delete` |
+| `POST` | `/v1/files/delete-upload` |
+| `POST` | `/v1/files/list` |
+| `POST` | `/v1/files/md/upload` |
+| `POST` | `/v1/files/merge-chunk` |
+| `POST` | `/v1/files/re-vectorize` |
+| `POST` | `/v1/files/remark` |
+| `POST` | `/v1/files/upload-chunk` |
+| `POST` | `/v1/folders/delete` |
+| `POST` | `/v1/folders/file/list` |
+| `POST` | `/v1/folders/move` |
+| `POST` | `/v1/folders/rename` |
+| `POST` | `/v1/images/text2img` |
+| `POST` | `/v1/knowledge-bases/create` |
+| `POST` | `/v1/knowledge-bases/delete` |
+| `POST` | `/v1/knowledge-bases/detail` |
+| `POST` | `/v1/knowledge-bases/list-all` |
+| `POST` | `/v1/knowledge-bases/update` |
+| `POST` | `/v1/mcp-services/create` |
+| `POST` | `/v1/mcp-services/credential/delete` |
+| `POST` | `/v1/mcp-services/credential/update` |
+| `POST` | `/v1/mcp-services/delete` |
+| `POST` | `/v1/mcp-services/detail` |
+| `POST` | `/v1/mcp-services/list` |
+| `POST` | `/v1/mcp-services/test` |
+| `POST` | `/v1/mcp-services/tool/list` |
+| `POST` | `/v1/mcp-services/update` |
+| `POST` | `/v1/members/delete` |
+| `POST` | `/v1/members/invite` |
+| `POST` | `/v1/members/leave` |
+| `POST` | `/v1/members/list` |
+| `POST` | `/v1/members/update-role` |
+| `POST` | `/v1/models/create` |
+| `POST` | `/v1/models/credential/status` |
+| `POST` | `/v1/models/credential/update` |
+| `POST` | `/v1/models/delete` |
+| `POST` | `/v1/models/update` |
+| `POST` | `/v1/multimodal-chats/generateStream` |
+| `POST` | `/v1/notifications/delete` |
+| `POST` | `/v1/notifications/read` |
+| `POST` | `/v1/organizations/agent-share/create` |
+| `POST` | `/v1/organizations/agent-share/delete` |
+| `POST` | `/v1/organizations/agent-share/list` |
+| `POST` | `/v1/organizations/create` |
+| `POST` | `/v1/organizations/delete` |
+| `POST` | `/v1/organizations/detail` |
+| `POST` | `/v1/organizations/invite-code` |
+| `POST` | `/v1/organizations/join` |
+| `POST` | `/v1/organizations/join-by-id` |
+| `POST` | `/v1/organizations/join-request/list` |
+| `POST` | `/v1/organizations/join-request/review` |
+| `POST` | `/v1/organizations/leave` |
+| `POST` | `/v1/organizations/list` |
+| `POST` | `/v1/organizations/member/delete` |
+| `POST` | `/v1/organizations/member/invite` |
+| `POST` | `/v1/organizations/member/list` |
+| `POST` | `/v1/organizations/member/update-role` |
+| `POST` | `/v1/organizations/request-upgrade` |
+| `POST` | `/v1/organizations/search` |
+| `POST` | `/v1/organizations/tenant-search` |
+| `POST` | `/v1/organizations/update` |
+| `POST` | `/v1/prompt-templates/generate` |
+| `POST` | `/v1/queues/task/action` |
+| `POST` | `/v1/queues/task/list` |
+| `POST` | `/v1/queues/task/purge-archived` |
+| `POST` | `/v1/settings/assistant/update` |
+| `POST` | `/v1/settings/memory/enabled` |
+| `POST` | `/v1/settings/memory/update` |
+| `POST` | `/v1/settings/update` |
+| `POST` | `/v1/skills/catalog/delete` |
+| `POST` | `/v1/skills/catalog/install` |
+| `POST` | `/v1/skills/catalog/list` |
+| `POST` | `/v1/skills/catalog/register` |
+| `POST` | `/v1/skills/file/list` |
+| `POST` | `/v1/skills/list` |
+| `POST` | `/v1/speeches` |
+| `POST` | `/v1/tenants/update` |
+| `POST` | `/v1/tools/selection` |
+| `POST` | `/v1/videos/text2video` |
 
 ### 脚本修不了、必须人工确认的偏差
 
 | # | 偏差 | 为什么脚本修不了 | 谁来确认 |
 |---|---|---|---|
-| 1 | 上一版文档「验证：149 个端点全部实测 LIVE」—— **现在源码扫出 236 个端点** | 「实测 LIVE」是运行时结论，脚本只能看源码 | qa（任务 #13 / #25 重跑快照） |
+| 1 | 上一版文档「验证：149 个端点全部实测 LIVE」—— **现在源码扫出 238 个端点** | 「实测 LIVE」是运行时结论，脚本只能看源码 | qa（任务 #13 / #25 重跑快照） |
 | 2 | 上一版文档「接入要点 · 鉴权」写的是**两套口径**（catalog 走 `X-User-Id` 缺省 `0`、memory 走 body `operatorUserId` 缺省 `default-user`） | 已按 `docs/API-UNIFICATION.md` §5 改写成「身份只从 `AuthContext` 取」，但**改造尚未落地**，文档现在描述的是**目标态** | be-auth（#2）+ 各模块身份接线任务 |
 | 3 | 上一版文档「§0.2 统一 `POST /v13/<资源>/<动作>`」 | 路径统一后全部变成 `/v1/**`，已改写 | — |
 | 4 | `AiCustomerServiceController` 的 18 个端点**分属两个新 domain**（`knowledge-bases` / `files`），类级 `@RequestMapping` 必须拆 | 脚本只能给出目标路径，**怎么拆（方法级注解 vs 拆两个类）由实现者决定** | be-knowledge（#10） |

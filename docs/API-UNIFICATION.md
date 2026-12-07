@@ -108,9 +108,9 @@ cd smartqa-service && python docs/_scan_ctrl.py
 
 | 口径 | 数量 | 含义 |
 |---|---|---|
-| **源码端点总数** | **236** | 全仓 47 个 Controller 的全部方法级映射 |
-| ├ **对外端点** | **230** | **本轮要统一路径的就是这批** |
-| └ **内部端点** | **6** | `/internal/catalog`(1) + `/internal/memory`(2) + `/internal/retrieval`(3) —— **本轮不动**，网关继续 403 |
+| **源码端点总数** | **238** | 全仓 **41** 个 Controller 的全部方法级映射（T04~T10 落地后 consolidations 少了 6 个类） |
+| ├ **对外端点** | **231** | **本轮要统一路径的就是这批** |
+| └ **内部端点** | **7** | `/internal/catalog`(1) + `/internal/catalog/agents`(1，be-chat-core T15 新增) + `/internal/memory`(2) + `/internal/retrieval`(3) —— **本轮不动**，网关继续 403 |
 | **回填端点** | **149** | 旧 `BACKFILL-API.md` 覆盖的那批 —— **是 230 的子集，不是全集** |
 
 ⚠️ **旧文档说「149 个端点全部实测 LIVE」是对的，但只覆盖了回填能力**。
@@ -122,7 +122,7 @@ cd smartqa-service && python docs/_scan_ctrl.py
 ⚠️ **数法会随代码变**：be-auth 落地前是 232（= 236 − auth 的 4 个）。
 qa 的 `tools/qa/extract-endpoints.ps1` 是独立实现，可以交叉验证 —— 两边数不一致就说明有一方漏扫。
 
-按模块分布（实测）：catalog 86 · memory 56 · chat 43 · knowledge 28 · media 16 · retrieval 3 · auth 4。
+按模块分布（实测，T04~T10 落地后）：catalog 87 · memory 56 · chat 44 · knowledge 28 · media 16 · retrieval 3 · auth 4 = **238**。
 
 ### 3.1 smartqa-catalog（11 个）
 
@@ -130,7 +130,7 @@ qa 的 `tools/qa/extract-endpoints.ps1` 是独立实现，可以交叉验证 —
 |---|---|---|---|---|
 | 1 | `InternalCatalogController` | `/internal/catalog` | **不变** | — |
 | 2 | `ModelCatalogController` | `/v13` | **`/v1/models`** | 唯一方法 `GET /models` 的段与 domain 同词（R6）→ **删掉**，变成 `GET /v1/models` |
-| 3 | `AgentController` | `/v13/agent` | **`/v1/agents`** | 原样（14 条） |
+| 3 | `AgentController` | `/v13/agent` | **`/v1/agents`** | 原样（**13 条**） |
 | 4 | `ToolboxEngineController` | `/v13/engine` | **`/v1/engines`** | 原样（38 条） |
 | 5 | `ToolboxModelController` | `/v13/models` | **`/v1/models`** | 原样（5 条） |
 | 6 | `ToolboxBrowserController` | `/v13/toolbox/browser` | **`/v1/browsers`** | 原样（`GET /status`） |
@@ -226,7 +226,7 @@ qa 的 `tools/qa/extract-endpoints.ps1` 是独立实现，可以交叉验证 —
 | 39 | `FolderController` | `/customer-service/folder` | **`/v1/folders`** | 原样（`GET /tree`、`POST /move`、`POST /rename`、`POST /file/list`、`POST /delete`） |
 | 40 | `RuntimeController` | `/customer-service/runtime` | **`/v1/queues`** | `GET /queue/list` 的 `queue` 段与 domain 同词（R6）→ 删 → `GET /v1/queues/list`；其余原样（`POST /task/list`、`POST /task/action`、`POST /task/purge-archived`） |
 
-**#37 `AiCustomerServiceController` 是全表唯一需要拆 base 的 Controller**（18 条方法分属两个资源集合）：
+**#37 `AiCustomerServiceController` 是全表唯一需要拆 base 的 Controller**（**17** 条方法分属两个资源集合）：
 
 | 旧路径 | 新路径 | 说明 |
 |---|---|---|
@@ -453,7 +453,7 @@ X-Role
 
 | # | 变更 | 影响面 | 谁负责 |
 |---|---|---|---|
-| **I1** | catalog 的 `AgentCurrentUser` 从「读 `X-User-Id` 头」改成「读 `AuthContext`」 | 网关剥离后，**没带 JWT 的请求会从「以 user 0 身份成功」变成 401** | be-catalog-agent（任务 #17） |
+| **I1** | catalog 的 `AgentCurrentUser` 从「读 `X-User-Id` 头」改成「读 `AuthContext`」 | 网关剥离后，**没带 JWT 的请求会从「以 user 0 身份成功」变成 401 + `20090`**。⚠️ **shadow 模式下无 token 同样是 401** —— `AuthContext.requireUserId()` 不看模式（口径见 `docs/AUTH-WIRING-GUIDE.md` §0.1） | be-catalog-agent（任务 #17） |
 | **I2** | memory 组织域忽略请求体 `operatorUserId` | 以前 `operatorUserId: "别人的id"` 能冒充别人操作；现在一律按 JWT 里的身份 | be-memory-org（任务 #19） |
 | **I3** | chat 产物 / 自动化 / 通知、knowledge 文件夹 / 队列 / 预览**从「无身份」变成「必须有身份 + 按归属过滤」** | 以前能看全部数据，现在只能看自己的。**前端要处理 401** | be-chat-auto（#21）、be-knowledge（#23） |
 | **I4** | ~~`/admin/**` 变成「需要运维身份」~~ → **改为网关直接 403**（见 I5） | — | — |
@@ -622,7 +622,6 @@ private static final String BASE_PACKAGE = "com.smartqa.service";
 | `/v4/ai/**`（`ManualMemoryController` 全部 5 条） | 「手写聊天记忆」，与 `/v2/ai/**` 的会话记忆功能重叠 | 前端是否在用 |
 | `/ai/**`（`ChatController` 2 条） | 「ChatModel 直连」，可能是早期调试端点 | 前端是否在用 |
 | `/mcp/ai/**`（`McpChatClientController` 2 条） | 「MCP 工具」，功能已由 `/v13/toolbox/mcp-service` 覆盖？ | 需 be-chat-core 确认 |
-| `/v11/ai/voices`（`Text2AudioController`） | 裸数组响应，前端注释里提到过 | 确认是否被设置页用 |
 | `/v13/toolbox/browser/status` | 只有 1 个 GET，前端注释说「角标计数接浏览器状态」 | 确认前端接没接 |
 
 **盘点方法**（qa 可执行）：网关开 `org.springframework.cloud.gateway: DEBUG` 观察一个周期，
@@ -705,7 +704,7 @@ private static final String BASE_PACKAGE = "com.smartqa.service";
 | be-memory-org | #6 + #19 | `OrganizationController` → `/v1/organizations`；`MemberController` → `/v1/members`；`TenantController` → `/v1/tenants`；`AuditLogController` → `/v1/audit-logs`；`ApiKeyController` → `/v1/api-keys`；`SettingsController` → `/v1/settings`（**保留根路径**）；忽略 `operatorUserId`（**行为变更 I2**） |
 | be-memory-chat | #7 + #20 | `NewChatController` / `ChatListController` / `ChatDeleteController` / `ChatMessageController` / `ChatTurnController` / `ChatSummaryController` / `ChatSessionController` / `AdminController` → `/v1/chats*` / `/v1/admins`；**必须把 `{uuid}` 约束成 UUID 正则**（§7.2） |
 | be-chat-auto | #8 + #21 | `AutomationController` → `/v1/automations`；`NotificationController` → `/v1/notifications`；`ArtifactController` → `/v1/artifacts`；接身份 + 产物归属过滤（**行为变更 I3**） |
-| be-chat-core | #9 + #22 | `ChatController` → `/v1/chat-models`；`ChatCompletionController` → `/v1/chats`（只 `/completion`）；`ChatClientController` → `/v1/chat`；`ManualMemoryController` → `/v1/manual-memories`；`McpChatClientController` → `/v1/mcp-chats`；`StructuredOutputController` → `/v1/structured-outputs`；`CustomerChatController` → `/v1/customer-services` |
+| be-chat-core | #9 + #22 | `ChatController` → `/v1/chat-models`；**`ChatCompletionController` → `/v1/chat`（`POST /completion` → `POST /v1/chat/completions`，见 §3.2 #13 裁决）**；`ChatClientController` → `/v1/chat`；`ManualMemoryController` → `/v1/manual-memories`；`McpChatClientController` → `/v1/mcp-chats`；`StructuredOutputController` → `/v1/structured-outputs`；`CustomerChatController` → `/v1/customer-services`；修 `ControllerPathTests` 假绿测试（§7.4） |
 | be-knowledge | #10 + #23 | `AiCustomerServiceController` **拆 base**（§3.4，17 条逐条对照）；`PreviewController` → `/v1/files`；`FolderController` → `/v1/folders`；`RuntimeController` → `/v1/queues`（`/queue/list` → `/v1/queues/list`）；接身份（**行为变更 I3**） |
 | be-memory-org / be-knowledge / be-chat-core / be-catalog-* | #10（媒体部分归 be-knowledge? 需 team-lead 确认） | `Text2ImgController` → `/v1/images`；`Text2AudioController` → `/v1/audios`；`Text2VideoController` → `/v1/videos`；`SpeechController` → `/v1/speeches`；`MultimodalController` → `/v1/multimodal-chats` |
 | fe-api | #12 | `src/api/**` 全部按 §3 切新路径；**旧路径保留一个周期由网关别名兜底**，前端可以分批切 |

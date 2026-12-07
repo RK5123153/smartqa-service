@@ -1,58 +1,67 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""扫出全部 Controller 的类级 @RequestMapping 与方法级映射，用于生成 API-UNIFICATION 映射表。
+"""扫出全部 Controller 的类级 @RequestMapping 与方法级映射，生成 docs/_controller-inventory.md。
 
-一次性脚手架：生成 docs/_controller-inventory.md 后即可删除（或保留作为映射表的来源）。
 用法：python docs/_scan_ctrl.py
+
+⚠️ 本脚本依赖 docs/_javaparse.py —— 注释剥离和注解解析的坑都收在那个模块里，
+   这里不再自己写正则（历史上两个 bug 都出在「自己写正则」上）：
+     1. 朴素 `re.sub(r'/\\*.*?\\*/', ...)` 会把**字符串字面量里的 `/*`** 当注释开头
+        （`@Tag(description = "/v1/auth/** —— …")` 直接吃掉 `public class` 和第一个方法）；
+     2. 把**类级** `@RequestMapping` 也当成端点记进清单（`ANY /customer-service`），
+        导致每个 Controller 的端点数都 +1。
 """
+
 import os
 import re
 import sys
+import pathlib
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SEP = os.sep
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import _javaparse as jp
 
-SKIP_DIRS = {'.git', 'target', 'node_modules', '.idea'}
+try:
+    sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+except Exception:
+    pass
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+SKIP_DIRS = {'.git', 'target', 'node_modules', '.idea', 'docs'}
 
 out = []
 for dirpath, dirnames, filenames in os.walk(ROOT):
     dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
     for fn in filenames:
-        if not fn.endswith('.java'):
+        if not fn.endswith('Controller.java'):
             continue
-        p = os.path.join(dirpath, fn)
-        rel = os.path.relpath(p, ROOT).replace(SEP, '/')
+        p = pathlib.Path(dirpath) / fn
+        rel = p.relative_to(ROOT).as_posix()
         if '/src/test/' in rel:
             continue
-        src = open(p, encoding='utf-8', errors='replace').read()
-        if '@RestController' not in src and '@Controller' not in src:
+        raw = p.read_text(encoding='utf-8', errors='replace')
+        if '@RestController' not in raw and '@Controller' not in raw:
             continue
-        if '@RestControllerAdvice' in src or '@ControllerAdvice' in src:
-            continue
-        if fn == 'OpenApiConfig.java':
+        if '@RestControllerAdvice' in raw or '@ControllerAdvice' in raw:
             continue
 
-        # ⚠️ 必须先剥注释再扫注解：javadoc 里也会写 @RequestMapping("/v13/settings") 这类例子
-        #    （SettingsController 的类注释就写了），不剥的话会被当成真端点记进清单。
-        src = re.sub(r'/\*.*?\*/', '', src, flags=re.S)
-        src = re.sub(r'//[^\n]*', '', src)
+        src = jp.strip_comments(raw)
+        cls = jp.class_name(src, fn[:-5])
+        base = jp.class_base(src, fn[:-5])
+        tag_m = re.search(r'@Tag\s*\(\s*name\s*=\s*"([^"]*)"', raw)
+        tag = tag_m.group(1) if tag_m else ''
 
-        m = re.search(r'@RequestMapping\s*\(\s*(?:value\s*=\s*)?(?:\{)?\s*"([^"]*)"', src)
-        base = m.group(1) if m else None
-        tm = re.search(r'@Tag\s*\(\s*name\s*=\s*"([^"]*)"', src)
-        tag = tm.group(1) if tm else None
-
+        # ⚠️ after=类声明位置 —— 类级 @RequestMapping 不是端点，不能记进清单
         methods = []
-        for mm in re.finditer(
-                r'@(Get|Post|Put|Delete|Patch|Request)Mapping\s*\(\s*(?:value\s*=\s*)?(?:\{)?\s*"([^"]*)"'
-                r'\s*(?:,\s*method\s*=\s*(?:RequestMethod\.)?(\w+))?', src):
-            verb, path, meth = mm.group(1), mm.group(2), mm.group(3)
-            if verb == 'Request':
-                verb = meth or 'ANY'
-            methods.append((verb.upper(), path))
+        seen = set()
+        for verb, path, _args, _e in jp.mapping_annotations(src, after=jp.class_decl_pos(src, fn[:-5])):
+            key = (verb, path)
+            if key in seen:
+                continue
+            seen.add(key)
+            methods.append(key)
 
-        module = rel.split('/')[0]
-        out.append(dict(file=rel, module=module, cls=fn[:-5], base=base, tag=tag, methods=methods))
+        out.append(dict(file=rel, module=rel.split('/')[0], cls=cls,
+                        base=base, tag=tag, methods=methods))
 
 out.sort(key=lambda x: (x['module'], x['base'] or '', x['cls']))
 
@@ -60,33 +69,37 @@ lines = []
 lines.append('# Controller 全量清单（扫描生成）')
 lines.append('')
 lines.append('> 由 `docs/_scan_ctrl.py` 扫描源码生成，勿手改。')
-lines.append('> 共 %d 个 Controller。' % len(out))
+lines.append('> 共 **%d** 个 Controller · **%d** 个方法级端点（**不含**类级 `@RequestMapping`）。'
+             % (len(out), sum(len(c['methods']) for c in out)))
+lines.append('>')
+lines.append('> ⚠️ **端点数口径**：只数方法级映射（`@GetMapping` / `@PostMapping` / …）。')
+lines.append('> 类级 `@RequestMapping` 是前缀、**不是端点**，早先被误记成 `ANY /<base>` 条目，')
+lines.append('> 导致每个 Controller 的端点数都 +1 —— 已修。')
+lines.append('>')
+lines.append('> ⚠️ 注释剥离与注解解析见 `docs/_javaparse.py`（字符串字面量里的 `/*` 不算注释；')
+lines.append('> 注解参数带 `produces` / `consumes` 也能正确解析）。')
 lines.append('')
-lines.append('| # | 模块 | 类 | 类级 @RequestMapping | 方法数 | @Tag |')
+lines.append('| # | 模块 | 类 | 类级 @RequestMapping | 端点数 | @Tag |')
 lines.append('|---|---|---|---|---|---|')
 for i, c in enumerate(out, 1):
     lines.append('| %d | %s | %s | `%s` | %d | %s |' % (
-        i, c['module'], c['cls'], c['base'] if c['base'] is not None else '(无)', len(c['methods']),
-        c['tag'] or ''))
+        i, c['module'], c['cls'], c['base'] or '(无)', len(c['methods']), c['tag'] or ''))
 lines.append('')
 lines.append('## 明细')
 lines.append('')
 for i, c in enumerate(out, 1):
-    lines.append('### %d. %s — `%s`' % (i, c['cls'], c['base'] if c['base'] is not None else '(无)'))
+    lines.append('### %d. %s — `%s`' % (i, c['cls'], c['base'] or '(无)'))
     lines.append('')
     lines.append('- 文件：`%s`' % c['file'])
     if c['tag']:
         lines.append('- @Tag：%s' % c['tag'])
-    seen = []
+    lines.append('- 端点数：**%d**' % len(c['methods']))
     for verb, path in c['methods']:
-        if (verb, path) in seen:
-            continue
-        seen.append((verb, path))
-    for verb, path in seen:
         lines.append('  - `%s %s`' % (verb, path))
     lines.append('')
 
-dest = os.path.join(ROOT, 'docs', '_controller-inventory.md')
-open(dest, 'w', encoding='utf-8', newline='\n').write('\n'.join(lines))
+dest = ROOT / 'docs' / '_controller-inventory.md'
+dest.write_text('\n'.join(lines) + '\n', encoding='utf-8')
 print('TOTAL CONTROLLERS: %d' % len(out))
+print('TOTAL ENDPOINTS  : %d' % sum(len(c['methods']) for c in out))
 print('WROTE: %s' % dest)
