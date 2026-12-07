@@ -309,12 +309,24 @@ qa 查库（只读）确认：`t_member` **活成员行 0**（全表 1 行且已
 | 现象 | 先看什么 | 根因 |
 |---|---|---|
 | **归档没写 / 历史读不到，但对话正常** | `[memory-client] … <状态码>` | **401** → 各服务的 `SMARTQA_AUTH_JWT_SECRET` 不一致 / token 过期（**不是**记忆服务抖动）；其它 4xx/5xx 才是记忆服务本身的问题 |
-| 上游返回 401，接口却回 200 / 空结果 | 调用方的 catch 分支 | 有人把异常降级了。common 的 `HttpRetrievalClient` **不吞**（401 直接抛）；**media 的 `TtsClient` / `VideoClient` / `ImageModelRegistry` 尚未核** |
+| 上游返回 401，接口却回 200 / 空结果 | 调用方的 catch 分支 | 有人把异常降级了。**已核：common 的 `HttpRetrievalClient` 不吞**（401 直接抛到接口层）；**media 也不吞** —— 9 个 catch 全部重抛 → 5xx，不会静默变 200（`ImageModelRegistry` 根本不发 HTTP）。⇒ **本轮不存在「上游 401 却假成功」的地方**；真出现了再按调用方 catch 查 |
 | 8087 上无 token 拿到 200 | §7.3 | 旁路（worker 与 api 同一 jar、同一闸门，应同为 401/20090） |
 | 同一账号不同模块拿到不同码 | 按端点区分 | 非数字 id 账号：会话端点 **400/10001**、自动化那半 **403/20097** —— 方案 A 落地前是预期行为，不是回归 |
 
 > `HttpMemoryClient` 的失败日志**只打状态码 + 异常 message**，**不含 token**（`RestClientResponseException` 的 message 不带请求体）；
 > 兜底还有 `LogRedactor` 的 `authorization` 键名 + JWT 三段式值替换。
+
+> 🔴 **看到 401 绝不要去查「是不是没带 token」**（be-memory-chat 确认的精确语义）：
+> memory 侧**只在「带了 `Authorization` 但解析不出 principal」时才回 401/20091**；**完全没带 → 200（记无主）**。
+> 所以 401 只有一个含义：**chat 侧转发了 token，但 memory 侧验不过** → 查各服务的 `SMARTQA_AUTH_JWT_SECRET` 是否一致、
+> token 是否过期 / 已被登出或改密吊销。
+>
+> 归档路径的失败会被 `ChatTurnRecorder` 吞掉、只记 WARN、**对话照常** —— 这正是「状态码必须出现在日志里」的原因。
+
+> ⚠️ **502 ≠ 调用方参数写错**（be-knowledge 的精度点）：media 调厂商时，上游 **HTTP 级 401**（如厂商 api-key 无效）
+> 会落成 **502**（`TtsException.upstreamStatus` 装的是**响应体里的业务码**，HTTP 401 时它是 null）——
+> 这是有意的分类（调用方请求没问题、是上游挂了 → Bad Gateway 比 Bad Request 贴切）。
+> **看到 502 别去查前端参数**，先看是不是上游密钥/额度问题。
 
 ---
 
