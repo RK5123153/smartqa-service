@@ -1,9 +1,14 @@
 package com.smartqa.memory.org.service;
 
 import com.smartqa.common.MybatisTestSupport;
+import com.smartqa.common.auth.AuthContext;
+import com.smartqa.common.auth.AuthContextInitializer;
+import com.smartqa.common.auth.AuthPrincipal;
+import com.smartqa.common.auth.OrgRoleResolver;
 import com.smartqa.common.exception.BizException;
 import com.smartqa.common.utils.PageResponse;
 import com.smartqa.memory.domain.dos.AuditLogDO;
+import com.smartqa.memory.domain.dos.OrganizationMemberDO;
 import com.smartqa.memory.domain.mapper.*;
 import com.smartqa.memory.model.vo.org.*;
 import org.apache.ibatis.session.SqlSession;
@@ -12,10 +17,13 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.ObjectProvider;
 
 import java.sql.Statement;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -28,6 +36,9 @@ import static org.junit.jupiter.api.Assertions.*;
  * (非 admin 改组织报 20069)。
  *
  * <p>⚠️ 测试数据用 {@code it-test-} 前缀,每个用例结束都硬删掉,不污染库里的存量数据。
+ *
+ * <p>⚠️ 身份现在<b>只从 {@link AuthContext} 取</b>,所以每个用例要用 {@link #loginAs} 切换身份;
+ * 请求体里的 {@code operatorUserId} 保留字段但不再作数。
  */
 class OrganizationServiceTests {
 
@@ -47,10 +58,47 @@ class OrganizationServiceTests {
                 OrgAgentShareMapper.class,
                 TenantMapper.class,
                 AuditLogMapper.class);
+        installOrgRoleResolver();
+    }
+
+    /**
+     * {@code requireOrgAdmin} 对非 owner 走 {@code AuthContext.requireOrgRole},而 common 是
+     * <b>fail-closed</b> 的 —— 不装解析器的话任何角色校验都直接 20069,那样这条测试就成了
+     * 「永远通过的空测试」。这里用真成员表装一个。
+     */
+    private static void installOrgRoleResolver() {
+        OrgRoleResolver resolver = (userId, organizationId) -> {
+            try (SqlSession session = factory.openSession()) {
+                OrganizationMemberDO member = session.getMapper(OrganizationMemberMapper.class)
+                        .selectByOrgAndUser(organizationId, userId);
+                if (member == null || !OrgConstants.MEMBER_STATUS_ACTIVE.equals(member.getStatus())) {
+                    return Optional.empty();
+                }
+                return Optional.ofNullable(member.getRole());
+            }
+        };
+        new AuthContextInitializer(new ObjectProvider<OrgRoleResolver>() {
+            @Override
+            public OrgRoleResolver getObject() {
+                return resolver;
+            }
+
+            @Override
+            public OrgRoleResolver getObject(Object... args) {
+                return resolver;
+            }
+        });
+    }
+
+    /** 切换当前请求身份 —— 相当于换了个 token。 */
+    private static void loginAs(String userId) {
+        AuthContext.set(new AuthPrincipal(userId, userId, userId, "jti-" + userId,
+                Instant.now(), Instant.now().plusSeconds(3600), false));
     }
 
     @AfterEach
     void cleanUp() throws Exception {
+        AuthContext.clear();
         try (SqlSession session = factory.openSession()) {
             try (Statement st = session.getConnection().createStatement()) {
                 for (String orgId : createdOrgIds) {
@@ -98,6 +146,7 @@ class OrganizationServiceTests {
         String name = newOrgName();
         try (SqlSession session = factory.openSession()) {
             OrganizationService service = service(session);
+            loginAs("it-test-owner");
 
             OrganizationVO created = service.create(createReq(name));
             session.commit();
@@ -111,7 +160,6 @@ class OrganizationServiceTests {
 
             OrgDetailReqVO detailReq = new OrgDetailReqVO();
             detailReq.setId(created.getId());
-            detailReq.setOperatorUserId("it-test-owner");
             OrganizationVO detail = service.detail(detailReq);
             assertEquals(created.getId(), detail.getId());
         }
@@ -123,6 +171,7 @@ class OrganizationServiceTests {
         String name = newOrgName();
         try (SqlSession session = factory.openSession()) {
             OrganizationService service = service(session);
+            loginAs("it-test-owner");
             OrganizationVO created = service.create(createReq(name));
             session.commit();
             createdOrgIds.add(created.getId());
@@ -137,6 +186,7 @@ class OrganizationServiceTests {
     void unknownOrganizationIs20060() {
         try (SqlSession session = factory.openSession()) {
             OrganizationService service = service(session);
+            loginAs("it-test-owner");
             OrgDetailReqVO req = new OrgDetailReqVO();
             req.setId(UUID.randomUUID().toString());
 
@@ -150,14 +200,17 @@ class OrganizationServiceTests {
     void nonAdminCannotUpdate() {
         try (SqlSession session = factory.openSession()) {
             OrganizationService service = service(session);
+            loginAs("it-test-owner");
             OrganizationVO created = service.create(createReq(newOrgName()));
             session.commit();
             createdOrgIds.add(created.getId());
 
+            // 换成组织外的陌生人 —— 走 requireOrgRole,不是 owner 兜底
+            loginAs("it-test-stranger");
             OrgUpdateReqVO req = new OrgUpdateReqVO();
             req.setId(created.getId());
             req.setName("it-test-renamed");
-            req.setOperatorUserId("it-test-stranger");
+            req.setOperatorUserId("it-test-owner"); // 冒充 owner,不该生效
 
             BizException ex = assertThrows(BizException.class, () -> service.update(req));
             assertEquals("20069", ex.getErrorCode());
@@ -169,6 +222,7 @@ class OrganizationServiceTests {
     void inviteMemberAndValidateRole() {
         try (SqlSession session = factory.openSession()) {
             OrganizationService service = service(session);
+            loginAs("it-test-owner");
             OrganizationVO created = service.create(createReq(newOrgName()));
             session.commit();
             createdOrgIds.add(created.getId());
@@ -177,13 +231,11 @@ class OrganizationServiceTests {
             invite.setId(created.getId());
             invite.setUserId("it-test-editor");
             invite.setRole(OrgConstants.ROLE_EDITOR);
-            invite.setOperatorUserId("it-test-owner");
             assertTrue(service.inviteMember(invite));
             session.commit();
 
             OrgMemberListReqVO listReq = new OrgMemberListReqVO();
             listReq.setId(created.getId());
-            listReq.setOperatorUserId("it-test-owner");
             PageResponse<OrganizationMemberVO> members = service.listMembers(listReq);
             assertEquals(2, members.getTotal(), "创建者 + 新成员");
             assertTrue(members.getData().stream()
@@ -195,7 +247,6 @@ class OrganizationServiceTests {
             bad.setId(created.getId());
             bad.setUserId("it-test-bad");
             bad.setRole("superuser");
-            bad.setOperatorUserId("it-test-owner");
             BizException ex = assertThrows(BizException.class, () -> service.inviteMember(bad));
             assertEquals("20068", ex.getErrorCode());
         }
@@ -206,6 +257,7 @@ class OrganizationServiceTests {
     void cannotRemoveLastAdmin() {
         try (SqlSession session = factory.openSession()) {
             OrganizationService service = service(session);
+            loginAs("it-test-owner");
             OrganizationVO created = service.create(createReq(newOrgName()));
             session.commit();
             createdOrgIds.add(created.getId());
@@ -213,7 +265,6 @@ class OrganizationServiceTests {
             OrgMemberDeleteReqVO req = new OrgMemberDeleteReqVO();
             req.setId(created.getId());
             req.setUserId("it-test-owner");
-            req.setOperatorUserId("it-test-owner");
 
             BizException ex = assertThrows(BizException.class, () -> service.deleteMember(req));
             assertEquals("20067", ex.getErrorCode());
@@ -225,6 +276,7 @@ class OrganizationServiceTests {
     void cannotDemoteLastAdmin() {
         try (SqlSession session = factory.openSession()) {
             OrganizationService service = service(session);
+            loginAs("it-test-owner");
             OrganizationVO created = service.create(createReq(newOrgName()));
             session.commit();
             createdOrgIds.add(created.getId());
@@ -234,7 +286,6 @@ class OrganizationServiceTests {
             invite.setId(created.getId());
             invite.setUserId("it-test-admin2");
             invite.setRole(OrgConstants.ROLE_ADMIN);
-            invite.setOperatorUserId("it-test-owner");
             service.inviteMember(invite);
             session.commit();
 
@@ -243,7 +294,6 @@ class OrganizationServiceTests {
             role.setId(created.getId());
             role.setUserId("it-test-admin2");
             role.setRole(OrgConstants.ROLE_VIEWER);
-            role.setOperatorUserId("it-test-owner");
             assertTrue(service.updateMemberRole(role));
             session.commit();
 
@@ -252,7 +302,6 @@ class OrganizationServiceTests {
             lastOne.setId(created.getId());
             lastOne.setUserId("it-test-owner");
             lastOne.setRole(OrgConstants.ROLE_VIEWER);
-            lastOne.setOperatorUserId("it-test-owner");
             BizException ex = assertThrows(BizException.class, () -> service.updateMemberRole(lastOne));
             assertEquals("20067", ex.getErrorCode());
         }
@@ -263,6 +312,7 @@ class OrganizationServiceTests {
     void joinWithApproval() {
         try (SqlSession session = factory.openSession()) {
             OrganizationService service = service(session);
+            loginAs("it-test-owner");
 
             OrgCreateReqVO createReq = createReq(newOrgName());
             createReq.setRequireApproval(Boolean.TRUE);
@@ -273,23 +323,22 @@ class OrganizationServiceTests {
             // 生成邀请码
             OrgIdReqVO codeReq = new OrgIdReqVO();
             codeReq.setId(created.getId());
-            codeReq.setOperatorUserId("it-test-owner");
             String inviteCode = service.generateInviteCode(codeReq).getInviteCode();
             assertNotNull(inviteCode);
             session.commit();
 
             // 用邀请码加入 → 只提交申请
+            loginAs("it-test-joiner");
             OrgJoinReqVO joinReq = new OrgJoinReqVO();
             joinReq.setInviteCode(inviteCode);
-            joinReq.setOperatorUserId("it-test-joiner");
             service.join(joinReq);
             session.commit();
 
             // 申请列表里有一条待审
+            loginAs("it-test-owner");
             OrgJoinRequestListReqVO listReq = new OrgJoinRequestListReqVO();
             listReq.setId(created.getId());
             listReq.setStatus(OrgConstants.REQUEST_STATUS_PENDING);
-            listReq.setOperatorUserId("it-test-owner");
             PageResponse<JoinRequestVO> requests = service.listJoinRequests(listReq);
             assertEquals(1, requests.getTotal(), "应该有一条待审申请");
             JoinRequestVO request = requests.getData().get(0);
@@ -301,13 +350,11 @@ class OrganizationServiceTests {
             review.setRequestId(request.getId());
             review.setApproved(Boolean.TRUE);
             review.setRole(OrgConstants.ROLE_EDITOR);
-            review.setOperatorUserId("it-test-owner");
             assertTrue(service.reviewJoinRequest(review));
             session.commit();
 
             OrgMemberListReqVO memberList = new OrgMemberListReqVO();
             memberList.setId(created.getId());
-            memberList.setOperatorUserId("it-test-owner");
             PageResponse<OrganizationMemberVO> members = service.listMembers(memberList);
             assertTrue(members.getData().stream()
                     .anyMatch(m -> "it-test-joiner".equals(m.getUserId())));
@@ -319,6 +366,7 @@ class OrganizationServiceTests {
     void createWritesAudit() {
         try (SqlSession session = factory.openSession()) {
             OrganizationService service = service(session);
+            loginAs("it-test-owner");
             OrganizationVO created = service.create(createReq(newOrgName()));
             session.commit();
             createdOrgIds.add(created.getId());
@@ -336,19 +384,19 @@ class OrganizationServiceTests {
     void listScopedByMine() {
         try (SqlSession session = factory.openSession()) {
             OrganizationService service = service(session);
+            loginAs("it-test-owner");
             OrganizationVO created = service.create(createReq(newOrgName()));
             session.commit();
             createdOrgIds.add(created.getId());
 
             OrgListReqVO req = new OrgListReqVO();
             req.setScope("mine");
-            req.setOperatorUserId("it-test-owner");
             var page = service.list(req);
             assertTrue(page.getData().stream().anyMatch(o -> created.getId().equals(o.getId())));
 
+            loginAs("it-test-stranger");
             OrgListReqVO otherScope = new OrgListReqVO();
             otherScope.setScope("mine");
-            otherScope.setOperatorUserId("it-test-stranger");
             var otherPage = service.list(otherScope);
             assertFalse(otherPage.getData().stream().anyMatch(o -> created.getId().equals(o.getId())),
                     "不是成员的组织不该出现在「我参与的」里");

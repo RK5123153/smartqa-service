@@ -30,8 +30,8 @@ public class TenantController {
     /**
      * 当前空间信息(E-1)。
      *
-     * <p>⚠️ <b>没有鉴权层,所以「当前空间」是推导出来的</b>:
-     * 请求里给了 {@code tenantId} 就用它,否则按操作者找,再否则退到库里最老的那个空间。
+     * <p>⚠️ 「当前空间」以成员身份为前提:显式给的 {@code tenantId} 要校验操作者是该空间成员,
+     * 不传就按登录用户推导;没有成员身份一律 20069。{@code operatorUserId} 参数已不作为身份依据。
      */
     @GetMapping("/info")
     @Operation(summary = "空间信息", description = "取当前空间信息(名称/描述/存储配额等)")
@@ -39,7 +39,7 @@ public class TenantController {
     public Response<TenantInfoVO> info(
             @RequestParam(value = "tenantId", required = false) Long tenantId,
             @RequestParam(value = "operatorUserId", required = false) String operatorUserId) {
-        return Response.success(tenantService.info(operatorUserId, tenantId));
+        return Response.success(tenantService.info(tenantId));
     }
 
     /**

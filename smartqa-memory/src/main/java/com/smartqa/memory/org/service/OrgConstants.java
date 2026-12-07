@@ -8,9 +8,8 @@ import java.util.Set;
  * <p>角色只有三档({@code admin} / {@code editor} / {@code viewer})—— 照搬 WeKnora
  * ({@code internal/types/organization.go:13-18}),<b>不引入第四档</b>。
  *
- * <p>⚠️ 本项目<b>还没接鉴权</b>(没有 Spring Security、没有全局拦截器),
- * 所以「当前操作者是谁」只能由调用方通过 {@code operatorUserId} 显式传进来。
- * {@link #DEFAULT_OPERATOR} 是兜底值(方便本地联调),接上鉴权后这个字段应该由服务端从会话取。
+ * <p>身份一律从 {@code AuthContext} 取,这里<b>不再有「缺省操作者」兜底</b>
+ * (见 docs/API-UNIFICATION.md §5:不允许再有「缺省用户兜底成功」的路径)。
  */
 public final class OrgConstants {
 
@@ -117,11 +116,6 @@ public final class OrgConstants {
     public static final Set<String> VALID_OUTCOMES = Set.of(
             OUTCOME_ACCEPTED, OUTCOME_SUCCESS, OUTCOME_FAILED,
             OUTCOME_PARTIAL, OUTCOME_CANCELED, OUTCOME_DENIED);
-    /**
-     * 没传操作者时的兜底用户 ID
-     */
-    public static final String DEFAULT_OPERATOR = "default-user";
-
     // ── 其它 ────────────────────────────────────────────────
     /**
      * 组织默认成员上限
@@ -133,15 +127,6 @@ public final class OrgConstants {
     public static final int DEFAULT_INVITE_CODE_VALIDITY_DAYS = 7;
 
     private OrgConstants() {
-    }
-
-    /**
-     * 归一化操作者 ID —— 传了就用,没传(空白)用兜底值。
-     */
-    public static String resolveOperator(String operatorUserId) {
-        return (operatorUserId == null || operatorUserId.isBlank())
-                ? DEFAULT_OPERATOR
-                : operatorUserId.trim();
     }
 
     /**

@@ -127,4 +127,19 @@ public interface OrganizationMemberMapper extends BaseMapper<OrganizationMemberD
                AND deleted = false AND role = 'admin'
             """)
     int countAdmins(@Param("organizationId") String organizationId);
+
+    /**
+     * 锁住某个组织里的全部 admin 行 —— 「不能把最后一个 admin 降级 / 移除」的<b>并发闸门</b>。
+     *
+     * <p>⚠️ 必须在<b>同一个事务</b>里和后续写操作一起调用,否则锁一出这条语句就释放了。
+     * 不能写 {@code count(*) ... FOR UPDATE}(PG 不允许 FOR UPDATE 配聚合),所以把行查出来在 Java 里数。
+     */
+    @Select("""
+            SELECT * FROM t_organization_member
+             WHERE organization_id = CAST(#{organizationId} AS uuid)
+               AND deleted = false AND role = 'admin'
+             ORDER BY id ASC
+             FOR UPDATE
+            """)
+    List<OrganizationMemberDO> lockAdmins(@Param("organizationId") String organizationId);
 }

@@ -123,4 +123,31 @@ public interface MemberMapper extends BaseMapper<MemberDO> {
              WHERE tenant_id = #{tenantId} AND deleted = false AND role = 'admin'
             """)
     int countAdmins(@Param("tenantId") Long tenantId);
+
+    /**
+     * 锁住某个空间里的全部 admin 行 —— 「不能把最后一个 admin 降级 / 移除」的<b>并发闸门</b>。
+     *
+     * <p>⚠️ 必须在<b>同一个事务</b>里和后续写操作一起调用,否则锁一出这条语句就释放了。
+     * 不能写 {@code count(*) ... FOR UPDATE}(PG 不允许 FOR UPDATE 配聚合),所以把行查出来在 Java 里数。
+     */
+    @Select("""
+            SELECT * FROM t_member
+             WHERE tenant_id = #{tenantId} AND deleted = false AND role = 'admin'
+             ORDER BY id ASC
+             FOR UPDATE
+            """)
+    List<MemberDO> lockAdmins(@Param("tenantId") Long tenantId);
+
+    /**
+     * 某用户在<b>任意</b>空间里的已生效 admin 身份数 —— 平台级操作的临时门禁用。
+     *
+     * <p>⚠️ 系统里没有「平台管理员」概念,先拿「至少是某个空间的 admin」近似;
+     * 真正的平台级角色要产品决策。
+     */
+    @Select("""
+            SELECT count(*) FROM t_member
+             WHERE user_id = #{userId} AND deleted = false
+               AND role = 'admin' AND status = 'active'
+            """)
+    int countActiveAdminMemberships(@Param("userId") String userId);
 }

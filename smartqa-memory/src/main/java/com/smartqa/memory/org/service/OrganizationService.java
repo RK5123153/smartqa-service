@@ -1,5 +1,6 @@
 package com.smartqa.memory.org.service;
 
+import com.smartqa.common.auth.AuthContext;
 import com.smartqa.common.enums.ResponseCodeEnum;
 import com.smartqa.common.exception.BizException;
 import com.smartqa.common.utils.JsonUtil;
@@ -9,6 +10,7 @@ import com.smartqa.memory.domain.mapper.*;
 import com.smartqa.memory.model.vo.org.*;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -22,11 +24,9 @@ import java.util.UUID;
  * <p>模型:<b>组织 → 空间 → 成员(用户)</b>。组织成员的角色只有三档
  * ({@code admin} / {@code editor} / {@code viewer})。
  *
- * <p>🔴 <b>本类不做鉴权</b>:整个后端目前<b>没有鉴权层</b>(没有 Spring Security、
- * 没有全局拦截器 —— 加上去会破坏既有所有接口)。这里实现的是「能力与数据模型」:
- * 「你是不是这个组织的 admin」这种判定逻辑<b>是有的</b>,但「你是谁」由调用方通过
- * {@code operatorUserId} 显式传进来(没传就用 {@link OrgConstants#DEFAULT_OPERATOR} 兜底)。
- * 真正的鉴权留待后续 —— 届时这个字段应该改成从会话里取,而不是从请求体里读。
+ * <p>🔴 <b>身份一律从 {@link AuthContext} 取</b>,不再读请求体里的 {@code operatorUserId}
+ * (字段保留只为兼容,读它当身份等于允许自报身份)。角色判定走
+ * {@link AuthContext#requireOrgRole},现查成员表。
  */
 @Slf4j
 @Service
@@ -71,7 +71,7 @@ public class OrganizationService {
         // ⚠️ offset 用 long:(current-1)*size 在 int 里会溢出成负数
         long offset = (long) (current - 1) * size;
 
-        String operator = OrgConstants.resolveOperator(req.getOperatorUserId());
+        String operator = AuthContext.requireUserId();
         String scope = (req.getScope() == null ? "all" : req.getScope().trim().toLowerCase(Locale.ROOT));
         boolean mine = "mine".equals(scope);
         boolean shared = "shared".equals(scope);
@@ -89,7 +89,7 @@ public class OrganizationService {
      */
     public OrganizationVO detail(OrgDetailReqVO req) {
         OrganizationDO org = requireOrganization(req.getId());
-        String operator = OrgConstants.resolveOperator(req.getOperatorUserId());
+        String operator = AuthContext.requireUserId();
         return toVO(org, operator);
     }
 
@@ -106,7 +106,7 @@ public class OrganizationService {
         if (organizationMapper.countByName(name, null) > 0) {
             throw new BizException(ResponseCodeEnum.ORG_NAME_DUPLICATED);
         }
-        String operator = OrgConstants.resolveOperator(req.getOperatorUserId());
+        String operator = AuthContext.requireUserId();
 
         String id = UUID.randomUUID().toString();
         int validityDays = req.getInviteCodeValidityDays() == null
@@ -161,7 +161,7 @@ public class OrganizationService {
      */
     public OrganizationVO update(OrgUpdateReqVO req) {
         OrganizationDO org = requireOrganization(req.getId());
-        String operator = OrgConstants.resolveOperator(req.getOperatorUserId());
+        String operator = AuthContext.requireUserId();
         requireOrgAdmin(org, operator);
 
         if (req.getName() != null && !req.getName().isBlank()) {
@@ -203,7 +203,7 @@ public class OrganizationService {
      */
     public boolean delete(OrgIdReqVO req) {
         OrganizationDO org = requireOrganization(req.getId());
-        String operator = OrgConstants.resolveOperator(req.getOperatorUserId());
+        String operator = AuthContext.requireUserId();
         if (!operator.equals(org.getOwnerUserId())) {
             throw new BizException(ResponseCodeEnum.ORG_PERMISSION_DENIED.getErrorCode(), "只有组织创建者能删除这个组织");
         }
@@ -242,7 +242,7 @@ public class OrganizationService {
      */
     public InviteCodeVO generateInviteCode(OrgIdReqVO req) {
         OrganizationDO org = requireOrganization(req.getId());
-        String operator = OrgConstants.resolveOperator(req.getOperatorUserId());
+        String operator = AuthContext.requireUserId();
         requireOrgAdmin(org, operator);
 
         int validityDays = org.getInviteCodeValidityDays() == null
@@ -284,7 +284,7 @@ public class OrganizationService {
             throw new BizException(ResponseCodeEnum.ORG_INVITE_CODE_INVALID);
         }
         OrganizationDO org = findByInviteCode(req.getInviteCode());
-        String operator = OrgConstants.resolveOperator(req.getOperatorUserId());
+        String operator = AuthContext.requireUserId();
         boolean alreadyMember = isMember(org.getId(), operator);
         return OrganizationPreviewVO.of(org, alreadyMember);
     }
@@ -296,7 +296,7 @@ public class OrganizationService {
         int limit = (req.getLimit() == null || req.getLimit() < 1)
                 ? DEFAULT_SEARCH_LIMIT
                 : Math.min(req.getLimit(), MAX_SEARCH_LIMIT);
-        String operator = OrgConstants.resolveOperator(req.getOperatorUserId());
+        String operator = AuthContext.requireUserId();
 
         List<OrganizationDO> rows = organizationMapper.searchOrganizations(req.getQ(), limit);
         List<SearchableOrganizationVO> data = rows.stream()
@@ -314,7 +314,7 @@ public class OrganizationService {
      */
     public PageResponse<OrganizationMemberVO> listMembers(OrgMemberListReqVO req) {
         OrganizationDO org = requireOrganization(req.getId());
-        String operator = OrgConstants.resolveOperator(req.getOperatorUserId());
+        String operator = AuthContext.requireUserId();
         requireOrgMember(org, operator);
 
         int current = req.currentOrDefault();
@@ -335,7 +335,7 @@ public class OrganizationService {
      */
     public boolean inviteMember(OrgMemberInviteReqVO req) {
         OrganizationDO org = requireOrganization(req.getId());
-        String operator = OrgConstants.resolveOperator(req.getOperatorUserId());
+        String operator = AuthContext.requireUserId();
         requireOrgAdmin(org, operator);
         requireValidRole(req.getRole());
 
@@ -376,9 +376,10 @@ public class OrganizationService {
      *
      * <p>铁律:<b>不能把最后一个 admin 降级</b>(20067)。
      */
+    @Transactional
     public boolean updateMemberRole(OrgMemberRoleReqVO req) {
         OrganizationDO org = requireOrganization(req.getId());
-        String operator = OrgConstants.resolveOperator(req.getOperatorUserId());
+        String operator = AuthContext.requireUserId();
         requireOrgAdmin(org, operator);
         requireValidRole(req.getRole());
 
@@ -415,9 +416,10 @@ public class OrganizationService {
      *
      * <p>铁律:<b>不能移除最后一个 admin</b>(20067)。
      */
+    @Transactional
     public boolean deleteMember(OrgMemberDeleteReqVO req) {
         OrganizationDO org = requireOrganization(req.getId());
-        String operator = OrgConstants.resolveOperator(req.getOperatorUserId());
+        String operator = AuthContext.requireUserId();
         requireOrgAdmin(org, operator);
 
         OrganizationMemberDO member = findOrgMember(org.getId(), req.getUserId(), req.getTenantId());
@@ -460,7 +462,7 @@ public class OrganizationService {
             throw new BizException(ResponseCodeEnum.ORG_INVITE_CODE_INVALID);
         }
         OrganizationDO org = findByInviteCode(req.getInviteCode());
-        String operator = OrgConstants.resolveOperator(req.getOperatorUserId());
+        String operator = AuthContext.requireUserId();
         return joinInternal(org, operator, null, null);
     }
 
@@ -469,7 +471,7 @@ public class OrganizationService {
      */
     public OrganizationVO joinById(OrgJoinByIdReqVO req) {
         OrganizationDO org = requireOrganization(req.getOrganizationId());
-        String operator = OrgConstants.resolveOperator(req.getOperatorUserId());
+        String operator = AuthContext.requireUserId();
         if (req.getRole() != null && !req.getRole().isBlank()) {
             requireValidRole(req.getRole());
         }
@@ -542,9 +544,10 @@ public class OrganizationService {
      *
      * <p>铁律:<b>最后一个 admin 不能退出</b>(20067);组织创建者不能退出(要退得先删组织)。
      */
+    @Transactional
     public boolean leave(OrgIdReqVO req) {
         OrganizationDO org = requireOrganization(req.getId());
-        String operator = OrgConstants.resolveOperator(req.getOperatorUserId());
+        String operator = AuthContext.requireUserId();
 
         if (operator.equals(org.getOwnerUserId())) {
             throw new BizException(ResponseCodeEnum.ORG_PERMISSION_DENIED.getErrorCode(),
@@ -581,7 +584,7 @@ public class OrganizationService {
      */
     public PageResponse<JoinRequestVO> listJoinRequests(OrgJoinRequestListReqVO req) {
         OrganizationDO org = requireOrganization(req.getId());
-        String operator = OrgConstants.resolveOperator(req.getOperatorUserId());
+        String operator = AuthContext.requireUserId();
         requireOrgAdmin(org, operator);
 
         int current = req.currentOrDefault();
@@ -604,7 +607,7 @@ public class OrganizationService {
      */
     public boolean reviewJoinRequest(OrgJoinRequestReviewReqVO req) {
         OrganizationDO org = requireOrganization(req.getId());
-        String operator = OrgConstants.resolveOperator(req.getOperatorUserId());
+        String operator = AuthContext.requireUserId();
         requireOrgAdmin(org, operator);
 
         OrgJoinRequestDO request = joinRequestMapper.selectById(req.getRequestId());
@@ -670,7 +673,7 @@ public class OrganizationService {
      */
     public boolean requestUpgrade(OrgRequestUpgradeReqVO req) {
         OrganizationDO org = requireOrganization(req.getId());
-        String operator = OrgConstants.resolveOperator(req.getOperatorUserId());
+        String operator = AuthContext.requireUserId();
         requireValidRole(req.getRequestedRole());
         requireOrgMember(org, operator);
 
@@ -738,7 +741,7 @@ public class OrganizationService {
      */
     public PageResponse<AgentShareVO> listAgentShares(AgentShareListReqVO req) {
         OrganizationDO org = requireOrganization(req.getId());
-        String operator = OrgConstants.resolveOperator(req.getOperatorUserId());
+        String operator = AuthContext.requireUserId();
         requireOrgMember(org, operator);
 
         int current = req.currentOrDefault();
@@ -764,7 +767,7 @@ public class OrganizationService {
      */
     public AgentShareVO createAgentShare(AgentShareCreateReqVO req) {
         OrganizationDO org = requireOrganization(req.getOrganizationId());
-        String operator = OrgConstants.resolveOperator(req.getOperatorUserId());
+        String operator = AuthContext.requireUserId();
         requireOrgAdmin(org, operator);
         requireValidRole(req.getPermission());
 
@@ -824,7 +827,7 @@ public class OrganizationService {
             throw new BizException(ResponseCodeEnum.AGENT_SHARE_NOT_FOUND);
         }
         OrganizationDO org = requireOrganization(share.getOrganizationId());
-        String operator = OrgConstants.resolveOperator(req.getOperatorUserId());
+        String operator = AuthContext.requireUserId();
         requireOrgAdmin(org, operator);
 
         agentShareMapper.softDeleteById(share.getId());
@@ -850,7 +853,7 @@ public class OrganizationService {
      */
     public List<TenantInviteCandidateVO> searchTenants(OrgTenantSearchReqVO req) {
         OrganizationDO org = requireOrganization(req.getId());
-        String operator = OrgConstants.resolveOperator(req.getOperatorUserId());
+        String operator = AuthContext.requireUserId();
         requireOrgMember(org, operator);
 
         int limit = (req.getLimit() == null || req.getLimit() < 1)
@@ -944,37 +947,39 @@ public class OrganizationService {
 
     /**
      * 必须是组织 admin —— 否则 20069。
+     *
+     * <p>角色现查成员表({@code status = active}),不写进 token,所以降级立即生效。
+     * 组织创建者即使成员表里被降级也保留管理权。
      */
     private void requireOrgAdmin(OrganizationDO org, String operator) {
-        OrganizationMemberDO member = orgMemberMapper.selectByOrgAndUser(org.getId(), operator);
-        if (member != null) {
-            if (!OrgConstants.ROLE_ADMIN.equals(member.getRole())) {
-                throw new BizException(ResponseCodeEnum.ORG_PERMISSION_DENIED);
-            }
-            return;
-        }
         if (operator.equals(org.getOwnerUserId())) {
             return;
         }
-        throw new BizException(ResponseCodeEnum.ORG_PERMISSION_DENIED);
+        AuthContext.requireOrgRole(org.getId(), OrgConstants.ROLE_ADMIN);
     }
 
     /**
      * 必须是组织成员 —— 否则 20069。
+     *
+     * <p>⚠️ 走 {@code requireOrgRole}(不传角色 = 只要是成员),所以和 admin 判定一样
+     * 卡 {@code status = active} —— 被邀请未接受 / 已停用的成员不该看到成员名单和共享清单。
      */
     private void requireOrgMember(OrganizationDO org, String operator) {
-        if (isMember(org.getId(), operator)) {
+        if (operator.equals(org.getOwnerUserId())) {
             return;
         }
-        throw new BizException(ResponseCodeEnum.ORG_PERMISSION_DENIED);
+        AuthContext.requireOrgRole(org.getId());
     }
 
     /**
      * 「不能移除最后一个 admin」的铁律。
+     *
+     * <p>⚠️ <b>并发闸门</b>:先 {@code FOR UPDATE} 锁住该组织全部 admin 行再数,锁要持有到
+     * 写操作提交(所以调用方都带 {@code @Transactional})。只 count 不锁的话,两个并发降级
+     * 都看到「还有 2 个 admin」,都放行 → 组织变成无 admin。
      */
     private void guardNotLastAdmin(String organizationId, String userId) {
-        int admins = orgMemberMapper.countAdmins(organizationId);
-        if (admins <= 1) {
+        if (orgMemberMapper.lockAdmins(organizationId).size() <= 1) {
             throw new BizException(ResponseCodeEnum.ORG_MEMBER_LAST_OWNER);
         }
     }

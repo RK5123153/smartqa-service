@@ -1,5 +1,6 @@
 package com.smartqa.memory.org.service;
 
+import com.smartqa.common.auth.AuthContext;
 import com.smartqa.common.enums.ResponseCodeEnum;
 import com.smartqa.common.exception.BizException;
 import com.smartqa.common.utils.JsonUtil;
@@ -35,36 +36,41 @@ import java.util.Optional;
 public class ApiKeyService {
 
     private final ApiKeyMapper apiKeyMapper;
+    private final TenantService tenantService;
     private final AuditLogService auditLogService;
 
-    public ApiKeyService(ApiKeyMapper apiKeyMapper, AuditLogService auditLogService) {
+    public ApiKeyService(ApiKeyMapper apiKeyMapper,
+                         TenantService tenantService,
+                         AuditLogService auditLogService) {
         this.apiKeyMapper = apiKeyMapper;
+        this.tenantService = tenantService;
         this.auditLogService = auditLogService;
     }
 
     /**
      * 密钥列表(E-8)—— <b>只给掩码</b>。
+     *
+     * <p>⚠️ 按门禁过滤:不是任何空间的 admin 就什么都看不到(tenant 密钥要空间 admin、
+     * platform 密钥要至少一个空间的 admin)。以前是「登录就能列全部密钥」。
      */
     public List<ApiKeyVO> list(ApiKeyListReqVO req) {
+        String operator = AuthContext.requireUserId();
         String scopeType = normalizeScope(req.getScopeType());
+        if (!tenantService.isAdminOfSomeTenant(operator)) {
+            return List.of();
+        }
         return apiKeyMapper.listApiKeys(scopeType).stream().map(ApiKeyVO::of).toList();
     }
 
     /**
      * 签发一把密钥(E-9)—— <b>明文只在这里返回一次</b>。
      *
-     * @throws BizException 20069 —— 签发<b>平台级</b>密钥必须显式表明操作者是谁
+     * <p>⚠️ 平台级密钥全局有效,门禁见 {@link #requireScopePermission} —— 目前是<b>临时口径</b>。
      */
     public ApiKeyCreatedVO create(ApiKeyCreateReqVO req) {
-        String operator = OrgConstants.resolveOperator(req.getOperatorUserId());
+        String operator = AuthContext.requireUserId();
         String scopeType = normalizeScope(req.getScopeType());
-        if (OrgConstants.KEY_SCOPE_PLATFORM.equals(scopeType)
-                && (req.getOperatorUserId() == null || req.getOperatorUserId().isBlank())) {
-            // 平台级密钥是「全局有效」的凭据 —— 没有鉴权层的时候,
-            // 至少要求调用方明确表明自己是谁,别让匿名请求发一把全局钥匙出去。
-            throw new BizException(ResponseCodeEnum.ORG_PERMISSION_DENIED.getErrorCode(),
-                    "签发平台级密钥需要明确指定操作者");
-        }
+        requireScopePermission(scopeType, operator);
 
         // 明文只在内存里活这一会儿:算完哈希就丢,后面再也拿不到
         String plainKey = SecureTokenUtil.newApiKey();
@@ -133,11 +139,12 @@ public class ApiKeyService {
      * 更新密钥(E-10)—— <b>改不了凭据本身</b>。
      */
     public ApiKeyVO update(ApiKeyUpdateReqVO req) {
-        String operator = OrgConstants.resolveOperator(req.getOperatorUserId());
+        String operator = AuthContext.requireUserId();
         ApiKeyDO existing = apiKeyMapper.selectById(req.getId());
         if (existing == null) {
             throw new BizException(ResponseCodeEnum.ORG_NOT_FOUND.getErrorCode(), "密钥不存在");
         }
+        requireKeyPermission(existing, operator);
 
         ApiKeyDO patch = ApiKeyDO.builder()
                 .id(req.getId())
@@ -172,11 +179,12 @@ public class ApiKeyService {
      * 吊销密钥(E-11)—— 软删,之后这把密钥再也校验不过。
      */
     public boolean revoke(ApiKeyIdReqVO req) {
-        String operator = OrgConstants.resolveOperator(req.getOperatorUserId());
+        String operator = AuthContext.requireUserId();
         ApiKeyDO existing = apiKeyMapper.selectById(req.getId());
         if (existing == null) {
             throw new BizException(ResponseCodeEnum.ORG_NOT_FOUND.getErrorCode(), "密钥不存在");
         }
+        requireKeyPermission(existing, operator);
         apiKeyMapper.revokeById(req.getId());
 
         auditLogService.record(AuditLogDO.builder()
@@ -217,6 +225,38 @@ public class ApiKeyService {
         }
         apiKeyMapper.touchLastUsed(key.getId());
         return Optional.of(key);
+    }
+
+    /**
+     * 签发密钥的作用域门禁 —— 密钥是凭据,不能谁登录了谁就能发。
+     *
+     * <p>⚠️ <b>临时口径</b>(系统里没有「平台管理员」概念):
+     * tenant 作用域要求是<b>当前空间</b>的 admin;platform 作用域要求<b>至少是某个空间</b>的 admin。
+     * 真正的平台级角色要产品决策,别在这层发明一套角色体系。
+     */
+    private void requireScopePermission(String scopeType, String operator) {
+        if (OrgConstants.KEY_SCOPE_PLATFORM.equals(scopeType)) {
+            tenantService.requireAdminOfSomeTenant(operator);
+            return;
+        }
+        tenantService.requireTenantAdmin(tenantService.resolveCurrentTenantId(null), operator);
+    }
+
+    /**
+     * 对一把<b>已存在</b>的密钥做权限判定 —— 按它自己的 {@code scopeType} 走和签发时同一套门禁。
+     *
+     * <p>🔴 <b>已知的数据模型缺口</b>:{@code t_api_key} <b>没有 tenant_id 列</b>,只有
+     * {@code scope_type} + {@code owner_user_id},所以 {@code scopeType=tenant} 的密钥
+     * 「属于哪个空间」在库里根本查不到。这里只能退化成「调用者是自己<b>当前</b>空间的 admin」——
+     * <b>拦得住非 admin,拦不住跨空间的 admin 互删</b>。要真正按空间隔离,得先给
+     * {@code t_api_key} 加 {@code tenant_id}(DDL + 存量回填),那是产品 / DBA 决策。
+     */
+    private void requireKeyPermission(ApiKeyDO key, String operator) {
+        if (OrgConstants.KEY_SCOPE_PLATFORM.equals(key.getScopeType())) {
+            tenantService.requireAdminOfSomeTenant(operator);
+            return;
+        }
+        tenantService.requireTenantAdmin(tenantService.resolveCurrentTenantId(null), operator);
     }
 
     /**

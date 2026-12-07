@@ -1,19 +1,25 @@
 package com.smartqa.memory.org.service;
 
 import com.smartqa.common.MybatisTestSupport;
+import com.smartqa.common.auth.AuthContext;
+import com.smartqa.common.auth.AuthPrincipal;
 import com.smartqa.memory.domain.dos.ApiKeyDO;
 import com.smartqa.memory.domain.dos.AuditLogDO;
 import com.smartqa.memory.domain.mapper.ApiKeyMapper;
 import com.smartqa.memory.domain.mapper.AuditLogMapper;
+import com.smartqa.memory.domain.mapper.MemberMapper;
+import com.smartqa.memory.domain.mapper.TenantMapper;
 import com.smartqa.memory.model.vo.org.*;
 import org.apache.ibatis.session.SqlSession;
 import org.apache.ibatis.session.SqlSessionFactory;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.sql.Statement;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -40,7 +46,38 @@ class ApiKeyServiceTests {
 
     @BeforeAll
     static void setUp() throws Exception {
-        factory = MybatisTestSupport.sessionFactory(ApiKeyMapper.class, AuditLogMapper.class);
+        factory = MybatisTestSupport.sessionFactory(
+                ApiKeyMapper.class, AuditLogMapper.class, TenantMapper.class, MemberMapper.class);
+    }
+
+    /**
+     * 身份现在只从 {@link AuthContext} 取,请求体里的 operatorUserId 不再作数。
+     *
+     * <p>⚠️ 签发密钥现在有作用域门禁(tenant 要当前空间 admin / platform 要至少一个空间的 admin),
+     * 所以操作者必须先有一条 admin 成员身份 —— 否则这些用例会全 20069。
+     */
+    @BeforeEach
+    void login() throws Exception {
+        AuthContext.set(new AuthPrincipal("it-test-operator", "it-test-operator", "it-test-operator",
+                "jti-it", Instant.now(), Instant.now().plusSeconds(3600), false));
+        try (SqlSession session = factory.openSession()) {
+            try (Statement st = session.getConnection().createStatement()) {
+                st.executeUpdate("""
+                        INSERT INTO t_member
+                               (tenant_id, user_id, username, email, role, status, joined_at,
+                                deleted, create_time, update_time)
+                        SELECT id, 'it-test-operator', 'it-test-operator', 'op@example.com',
+                               'admin', 'active', now(), false, now(), now()
+                          FROM t_tenant WHERE deleted = false ORDER BY id LIMIT 1
+                        """);
+            }
+            session.commit();
+        }
+    }
+
+    @AfterEach
+    void logout() {
+        AuthContext.clear();
     }
 
     @AfterEach
@@ -49,6 +86,7 @@ class ApiKeyServiceTests {
             try (Statement st = session.getConnection().createStatement()) {
                 st.executeUpdate("DELETE FROM t_api_key WHERE name LIKE 'it-test-%'");
                 st.executeUpdate("DELETE FROM t_audit_log WHERE request_path LIKE '%/v1/api-keys/%'");
+                st.executeUpdate("DELETE FROM t_member WHERE user_id = 'it-test-operator'");
             }
             session.commit();
         }
@@ -59,7 +97,11 @@ class ApiKeyServiceTests {
      */
     private ApiKeyService service(SqlSession session) {
         AuditLogService audit = new AuditLogService(session.getMapper(AuditLogMapper.class));
-        return new ApiKeyService(session.getMapper(ApiKeyMapper.class), audit);
+        TenantService tenantService = new TenantService(
+                session.getMapper(TenantMapper.class),
+                session.getMapper(MemberMapper.class),
+                audit);
+        return new ApiKeyService(session.getMapper(ApiKeyMapper.class), tenantService, audit);
     }
 
     private ApiKeyCreateReqVO createReq(String name) {

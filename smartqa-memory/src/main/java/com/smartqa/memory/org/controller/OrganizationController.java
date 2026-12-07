@@ -18,8 +18,8 @@ import java.util.List;
  * <p>网关 route {@code v1-memory} → {@code lb://smartqa-memory};旧前缀由网关的 legacy
  * 别名改写进来(映射表与下线条件见 docs/API-UNIFICATION.md §3.3 / §4.3)。
  *
- * <p>⚠️ <b>本类不做鉴权</b>:整个后端目前没有鉴权层(没引 Spring Security、没加全局拦截器
- * —— 加上去会破坏既有所有接口)。「操作者是谁」由请求体里的 {@code operatorUserId} 决定。
+ * <p>🔴 <b>身份一律从 {@code AuthContext} 取</b> —— 请求体里的 {@code operatorUserId}
+ * 保留字段只为兼容,<b>不再作为身份依据</b>(读它当身份等于允许自报身份)。
  */
 @RestController
 @RequestMapping("/v1/organizations")

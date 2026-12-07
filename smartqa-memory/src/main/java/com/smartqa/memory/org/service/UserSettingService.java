@@ -1,5 +1,6 @@
 package com.smartqa.memory.org.service;
 
+import com.smartqa.common.auth.AuthContext;
 import com.smartqa.common.enums.ResponseCodeEnum;
 import com.smartqa.common.exception.BizException;
 import com.smartqa.common.utils.JsonUtil;
@@ -45,10 +46,14 @@ public class UserSettingService {
     private static final Set<String> WRITE_MODES = Set.of("explicit_only", "auto");
 
     private final UserSettingMapper userSettingMapper;
+    private final TenantService tenantService;
     private final AuditLogService auditLogService;
 
-    public UserSettingService(UserSettingMapper userSettingMapper, AuditLogService auditLogService) {
+    public UserSettingService(UserSettingMapper userSettingMapper,
+                              TenantService tenantService,
+                              AuditLogService auditLogService) {
         this.userSettingMapper = userSettingMapper;
+        this.tenantService = tenantService;
         this.auditLogService = auditLogService;
     }
 
@@ -60,8 +65,10 @@ public class UserSettingService {
      * 读全部系统设置(I-8)。
      */
     public Map<String, Object> getSettings(String scopeType, String scopeId) {
+        AuthContext.requireUserId();
         String scope = normalizeScope(scopeType);
         String id = normalizeScopeId(scopeId, scope);
+        requireScopeAccess(scope, id);
         Map<String, Object> result = new LinkedHashMap<>();
         for (UserSettingDO row : userSettingMapper.listByScope(scope, id)) {
             result.put(row.getSettingKey(), readJson(row.getSettingValue()));
@@ -76,9 +83,10 @@ public class UserSettingService {
         if (req.getSettings() == null || req.getSettings().isEmpty()) {
             throw new BizException(ResponseCodeEnum.ORG_PERMISSION_DENIED.getErrorCode(), "没有要保存的设置项");
         }
-        String operator = OrgConstants.resolveOperator(req.getOperatorUserId());
+        String operator = AuthContext.requireUserId();
         String scope = normalizeScope(req.getScopeType());
         String id = normalizeScopeId(req.getScopeId(), scope);
+        requireScopeAccess(scope, id);
 
         req.getSettings().forEach((key, value) -> {
             if (key == null || key.isBlank()) {
@@ -114,7 +122,7 @@ public class UserSettingService {
      * 读助手偏好(E-13)。
      */
     public AssistantSettingsVO getAssistant(String operatorUserId) {
-        Map<String, Object> config = readUserConfig(operatorUserId, KEY_ASSISTANT);
+        Map<String, Object> config = readUserConfig(AuthContext.requireUserId(), KEY_ASSISTANT);
         return AssistantSettingsVO.builder()
                 .displayName(str(config.get("displayName"), ""))
                 .maxAccessLevel(normalizeAccessLevel(str(config.get("maxAccessLevel"), ACCESS_CONFIRM)))
@@ -125,7 +133,7 @@ public class UserSettingService {
      * 保存助手偏好(E-14)。
      */
     public AssistantSettingsVO saveAssistant(AssistantSettingsReqVO req) {
-        String operator = OrgConstants.resolveOperator(req.getOperatorUserId());
+        String operator = AuthContext.requireUserId();
         String level = normalizeAccessLevel(req.getMaxAccessLevel());
         if (level == null) {
             throw new BizException(ResponseCodeEnum.ORG_ROLE_INVALID.getErrorCode(),
@@ -164,7 +172,7 @@ public class UserSettingService {
      * 读记忆设置(E-15)。
      */
     public MemorySettingsVO getMemorySettings(String operatorUserId) {
-        String operator = OrgConstants.resolveOperator(operatorUserId);
+        String operator = AuthContext.requireUserId();
         Map<String, Object> config = readUserConfig(operator, KEY_MEMORY);
 
         Object workspaceRaw = getSettings(SCOPE_SYSTEM, SCOPE_ID_EMPTY).get(KEY_MEMORY_WORKSPACE);
@@ -191,7 +199,7 @@ public class UserSettingService {
      * 界面上还看不出来。
      */
     public MemorySettingsVO saveMemorySettings(MemorySettingsUpdateReqVO req) {
-        String operator = OrgConstants.resolveOperator(req.getOperatorUserId());
+        String operator = AuthContext.requireUserId();
 
         // 非法写入模式必须拒:落库一个前端不认识的枚举,用户看到的是「未知」。
         String writeMode = normalizeWriteMode(req.getWriteMode());
@@ -260,7 +268,7 @@ public class UserSettingService {
      * 记忆总开关(E-17)。
      */
     public MemorySettingsVO setMemoryEnabled(MemoryEnabledReqVO req) {
-        String operator = OrgConstants.resolveOperator(req.getOperatorUserId());
+        String operator = AuthContext.requireUserId();
         Map<String, Object> config = new LinkedHashMap<>(readUserConfig(operator, KEY_MEMORY));
         config.put("enabled", Boolean.TRUE.equals(req.getEnabled()));
         writeUserConfig(operator, KEY_MEMORY, config);
@@ -289,8 +297,7 @@ public class UserSettingService {
      * 读一份用户级配置。
      */
     private Map<String, Object> readUserConfig(String operatorUserId, String key) {
-        String operator = OrgConstants.resolveOperator(operatorUserId);
-        UserSettingDO row = userSettingMapper.selectByKey(SCOPE_USER, operator, key);
+        UserSettingDO row = userSettingMapper.selectByKey(SCOPE_USER, operatorUserId, key);
         if (row == null) {
             return new LinkedHashMap<>();
         }
@@ -309,7 +316,7 @@ public class UserSettingService {
     private void writeUserConfig(String operatorUserId, String key, Map<String, Object> config) {
         userSettingMapper.upsertSetting(UserSettingDO.builder()
                 .scopeType(SCOPE_USER)
-                .scopeId(OrgConstants.resolveOperator(operatorUserId))
+                .scopeId(operatorUserId)
                 .settingKey(key)
                 .settingValue(JsonUtil.toJsonString(config))
                 .build());
@@ -354,13 +361,42 @@ public class UserSettingService {
     }
 
     /**
-     * 作用域 ID 归一化。
+     * 作用域 ID 归一化 —— user 作用域没传 scopeId 就落当前登录用户。
      */
     private String normalizeScopeId(String scopeId, String scope) {
         if (scopeId != null && !scopeId.isBlank()) {
             return scopeId.trim();
         }
-        return SCOPE_USER.equals(scope) ? OrgConstants.DEFAULT_OPERATOR : SCOPE_ID_EMPTY;
+        return SCOPE_USER.equals(scope) ? AuthContext.requireUserId() : SCOPE_ID_EMPTY;
+    }
+
+    /**
+     * 作用域访问门禁 —— 不校验的话登录用户能读 / 改<b>别人</b>的设置。
+     *
+     * <ul>
+     *   <li>{@code user}:{@code scopeId} 必须就是当前登录用户(前端一直传操作者自己,不会被打断);</li>
+     *   <li>{@code tenant}:必须是该空间的成员;</li>
+     *   <li>{@code system}:整个平台一份,登录即可。</li>
+     * </ul>
+     */
+    private void requireScopeAccess(String scope, String scopeId) {
+        String me = AuthContext.requireUserId();
+        if (SCOPE_USER.equals(scope)) {
+            if (!me.equals(scopeId)) {
+                throw new BizException(ResponseCodeEnum.ORG_PERMISSION_DENIED);
+            }
+            return;
+        }
+        if ("tenant".equals(scope)) {
+            long tenantId;
+            try {
+                tenantId = Long.parseLong(scopeId);
+            } catch (NumberFormatException e) {
+                // 认不出来的空间 ID 一律按「没权限」处理,别把它当成 system 放过去
+                throw new BizException(ResponseCodeEnum.ORG_PERMISSION_DENIED);
+            }
+            tenantService.requireTenantMember(tenantId, me);
+        }
     }
 
     /**
