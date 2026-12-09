@@ -6,6 +6,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.stereotype.Component;
 import org.springframework.util.AntPathMatcher;
+import org.springframework.web.cors.CorsUtils;
 import org.springframework.web.servlet.HandlerInterceptor;
 
 /**
@@ -44,6 +45,14 @@ public class AuthRequiredInterceptor implements HandlerInterceptor {
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
+        // ⚠️ CORS 预检必须放行:浏览器不会给 OPTIONS 带 Authorization,拦掉就是 500
+        //    (预检链不经过 ApiExceptionHandler,BizException 会冒成 500)。
+        //    放行后由 Spring 的 PreFlightHandler 写 CORS 响应头。
+        //    ⚠️ 用 CorsUtils.isPreFlightRequest(要求 Origin + Access-Control-Request-Method 都在),
+        //    别用裸 "OPTIONS".equals(getMethod()) —— 裸 OPTIONS 不是预检,应该照常走闸门。
+        if (CorsUtils.isPreFlightRequest(request)) {
+            return true;
+        }
         if (isPermitted(request)) {
             return true;
         }
