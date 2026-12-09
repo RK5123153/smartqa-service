@@ -969,15 +969,20 @@ worker（8087）和 knowledge（8084）是**同一个 jar 的两个进程**。
 
 `start-all.sh` 现在写的是 `> "$LOG_DIR/knowledge-worker.log"`（独立文件）—— **别把它改回共享**。
 
-#### ③ **`start-all.sh` 不管 auth（8088）**
+#### ③ ✅ `start-all.sh` / compose 曾漏掉 auth（8088）—— **本轮已修**，见 §13.6
 
-- `SERVICES` 数组里**没有** `smartqa-auth`；
-- `stop_all()` 和末尾自检的端口循环是 `8080 8082 8083 8084 8085 8086 8087 8088 8089` —— **不含 8088**。
-
-也就是说：`bash start-all.sh` **不会启动 auth**，`bash start-all.sh stop` **不会停 auth**，
+**修之前**（T24 实测踩出来的）：`SERVICES` 数组里**没有** `smartqa-auth`，
+`stop_all()` 和末尾自检的端口循环也**不含 8088**。
+也就是说 `bash start-all.sh` **不会启动 auth**、`bash start-all.sh stop` **不会停 auth**、
 自检也**不会检查 auth**。而网关有 `/v1/auth/** → lb://smartqa-auth` 的路由 ——
-auth 没起时，登录请求会得到 503（`lb://` 找不到实例），**不是 401**。
-**这三条是本轮 T24 实测踩出来的**，补脚本属于后续任务。
+auth 没起时，登录请求会得到 503（`lb://` 找不到实例），**不是 401**，且自检「看起来全绿」。
+
+**现在**：`SERVICES` 里有 `smartqa-auth 8088 256m`，两个端口循环都含 `8088`；
+`docker-compose.services.yml` 也加了 `auth` service（`gateway.depends_on` 同步加了）。
+密钥不进脚本 —— `SMARTQA_AUTH_JWT_SECRET` 由调用方注入，compose 里用 `${SMARTQA_AUTH_JWT_SECRET:?...}`，
+没设就**启动失败**，不会静默用空密钥。
+
+⚠️ **没有实际重启验证过**（本轮铁律：不许重启服务）—— 下次标准重启时留意 8088 是否真起来了。
 
 
 ## 13. #25 复验确认的契约行为（qa 实测 + arch-api 逐条核实）
