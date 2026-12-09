@@ -54,10 +54,21 @@ class AuthRequiredInterceptorTests {
     @Test
     @DisplayName("公共配置里的免登录路径 → 无身份也放行")
     void permittedPathsPassWithoutIdentity() {
-        for (String path : new String[]{"/actuator/health", "/error"}) {
+        for (String path : new String[]{"/actuator/health", "/error", "/internal/media/xxx"}) {
             assertTrue(interceptor.preHandle(request(path), new MockHttpServletResponse(), new Object()),
                     "免登录路径不该被拦:" + path);
         }
+    }
+
+    @Test
+    @DisplayName("部署在子路径下:先剥 context path 再比 —— /internal/** 不会被误拦")
+    void contextPathIsStrippedBeforeMatching() {
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/app/internal/media/xxx");
+        request.setRequestURI("/app/internal/media/xxx");
+        request.setContextPath("/app");
+
+        assertTrue(interceptor.preHandle(request, new MockHttpServletResponse(), new Object()),
+                "带 context path 的 /internal/** 必须放行(不剥前缀会把它当业务路径拦掉)");
     }
 
     @Test
