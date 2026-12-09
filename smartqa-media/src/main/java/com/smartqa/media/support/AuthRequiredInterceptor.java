@@ -6,6 +6,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.stereotype.Component;
 import org.springframework.util.AntPathMatcher;
+import org.springframework.web.cors.CorsUtils;
 import org.springframework.web.servlet.HandlerInterceptor;
 
 /**
@@ -43,6 +44,12 @@ public class AuthRequiredInterceptor implements HandlerInterceptor {
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
+        // ⚠️ CORS 预检必须放行:预检不带业务身份(也不该带),而且预检链不经过 ApiExceptionHandler ——
+        // 在这里抛异常会冒成 500,浏览器只显示「跨域失败」,看不出是鉴权问题。
+        // 真正的响应头由 Spring 的 PreFlightHandler 在拦截器之后写,所以只能「放行」,不能「拦下」。
+        if (CorsUtils.isPreFlightRequest(request)) {
+            return true;
+        }
         if (isPermitted(request)) {
             return true;
         }
