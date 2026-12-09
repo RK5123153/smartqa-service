@@ -413,6 +413,12 @@ qa 查库（只读）确认：`t_member` **活成员行 0**（全表 1 行且已
 >    （另：网关**不依赖 common**，所以它也**没有 `ApiExceptionHandler`** —— 描述跨服务行为时别把它当成有业务异常处理的服务。）
 > 3. 全量包现在可以正常打：`mvn -o -DskipTests package`（会编译测试）在 `48b2838` 之后 **11 模块全 SUCCESS**
 >    （integration-tests 的 `ChatMapper` 签名已补齐）。
+> 4. 🔴 **别因为「直连没有 ACAO」就顺手给其它模块加 `CorsConfig`** —— CORS 是**安全控制**，
+>    而当前部署**不需要**（前端 `/api` 同源）；be-knowledge 已明确不给 knowledge / media 加。
+>    真要放开跨域必须是有意识的决策（放开 = 把接口暴露给任意站点），不是「看到没头就补一个」。
+> 5. **单测想覆盖真实预检链：standalone MockMvc 不行** —— 它没有 `HttpRequestHandlerAdapter`，
+>    预检链走不完（报 `No adapter for handler [PreFlightHttpRequestHandler]`），而**真实 DispatcherServlet 默认会注册一个**；
+>    要测真实链就用 `webAppContextSetup` + `@EnableWebMvc`（be-knowledge `65b1429` 的做法）。
 
 ---
 
