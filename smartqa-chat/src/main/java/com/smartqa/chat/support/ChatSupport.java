@@ -89,9 +89,23 @@ public class ChatSupport {
      * 记忆没生效、被窗口裁掉、或者串了别的会话,一眼就能看出来。
      */
     public List<Message> history(String chatId) {
+        return history(chatId, null);
+    }
+
+    /**
+     * 同上,但把用户的原始 {@code Authorization} 头转发给 memory —— 让它能按身份做归属校验
+     * (不转发的话 memory 只能把会话记成「无主」)。
+     *
+     * <p>⚠️ <b>必须在请求线程上把头抓成 String 再传进来</b>:SSE 主链路跑在 reactor 回调线程上,
+     * 那边 {@code RequestContextHolder} / {@code AuthContext} 都是空的,而 {@code AuthPrincipal}
+     * 不带原始 token(memory 没法验签),所以只能显式传字符串。
+     *
+     * @param authorization 原始 {@code Authorization} 头(可为 null = 无身份,memory 记无主)
+     */
+    public List<Message> history(String chatId, String authorization) {
         // ⚠️ 记忆在 memory 服务那边(Cassandra),这里是跨服务调用;
         //    读不到就当「没有历史」(memory 客户端已经吞掉了异常)。
-        List<MemoryMessageDTO> dtos = memoryClient.history(chatId);
+        List<MemoryMessageDTO> dtos = memoryClient.history(chatId, authorization);
         List<Message> history = new ArrayList<>();
         if (dtos != null) {
             for (MemoryMessageDTO d : dtos) {
@@ -157,8 +171,25 @@ public class ChatSupport {
      */
     public void remember(String chatId, String userMessage, String assistantAnswer, TurnMeta meta,
                          String reasoning) {
+        remember(chatId, userMessage, assistantAnswer, meta, reasoning, null);
+    }
+
+    /**
+     * 同上,并把用户的原始 {@code Authorization} 头转发给 memory —— 让归档新建的会话行带上归属。
+     *
+     * <p>⚠️ <b>{@code authorization} 必须在请求线程上抓成 String 再传进来</b>:
+     * 本方法是从 reactor 回调里调的,那边 {@code RequestContextHolder} / {@code AuthContext} 都是空的,
+     * 而 {@code AuthPrincipal} 不带原始 token(memory 没法验签)。
+     *
+     * <p>⚠️ <b>透传 ≠ 授权</b>:memory 侧拿到身份后要自己校验「这个 chatId 的会话行属于谁」——
+     * 否则用户 A 可以指定 B 的 chatId 写进 B 的记忆窗口。归属校验在 memory(T19),chat 侧判断不了。
+     *
+     * @param authorization 原始 {@code Authorization} 头(可为 null = 无身份,memory 记无主)
+     */
+    public void remember(String chatId, String userMessage, String assistantAnswer, TurnMeta meta,
+                         String reasoning, String authorization) {
         memoryClient.record(new MemoryTurnRequest(chatId, userMessage, assistantAnswer, meta,
-                TurnStatus.COMPLETED, reasoning));
+                TurnStatus.COMPLETED, reasoning, authorization), authorization);
     }
 
     /**
@@ -195,6 +226,16 @@ public class ChatSupport {
      */
     public String call(String chatId, List<Message> history, String system, String message,
                        List<Object> tools) {
+        return call(chatId, history, system, message, tools, null);
+    }
+
+    /**
+     * 同上,并透传原始 {@code Authorization} 头给记忆 / 归档。
+     *
+     * @param authorization 原始 {@code Authorization} 头(可为 null = 无身份)
+     */
+    public String call(String chatId, List<Message> history, String system, String message,
+                       List<Object> tools, String authorization) {
         int maxAttempts = Math.max(1, retryProps.getPauseTurnAttempts());
         for (int attempt = 1; ; attempt++) {
             ChatResponse cr = spec(history, system, message, tools).call().chatResponse();
@@ -203,7 +244,7 @@ public class ChatSupport {
             if (!answer.isBlank()) {
                 // ⚠️ 非流式下 reasoning_content 直接挂在最后一个 Generation 的 message 上,
                 //    不用做累积值换算(流式那边要换算,见 StreamChunkExtractor)。
-                remember(chatId, message, answer, meta, ChatContentSupport.extractReasoning(cr));
+                remember(chatId, message, answer, meta, ChatContentSupport.extractReasoning(cr), authorization);
                 return answer;
             }
             String reason = ChatContentSupport.extractFinishReason(cr);
@@ -213,7 +254,7 @@ public class ChatSupport {
                 continue;
             }
             // 真的没答出来(多半是思考链吃光了 max_tokens)—— 这一轮记成「中断」,别当成成功归档
-            archiveFailure(chatId, message, meta, TurnStatus.INTERRUPTED);
+            archiveFailure(chatId, message, meta, TurnStatus.INTERRUPTED, null, authorization);
             throw ChatContentSupport.emptyAnswerException(reason, attempt);
         }
     }
@@ -232,6 +273,16 @@ public class ChatSupport {
      * @param chatId  会话 ID(流结束后把正文写回它的记忆)
      */
     public SseEmitter stream(List<Message> history, String system, String message, List<Object> tools, String chatId) {
+        return stream(history, system, message, tools, chatId, null);
+    }
+
+    /**
+     * 同上,并透传原始 {@code Authorization} 头给收尾动作(写记忆 / 归档)。
+     *
+     * @param authorization 原始 {@code Authorization} 头(请求线程上抓好的字符串;可为 null)
+     */
+    public SseEmitter stream(List<Message> history, String system, String message, List<Object> tools,
+                             String chatId, String authorization) {
         // 整条流的总时限(app.sse.timeout-ms,默认 5 分钟)
         SseEmitter emitter = new SseEmitter(sseProps.getTimeoutMs());
 
@@ -247,7 +298,7 @@ public class ChatSupport {
                 retryProps.getPauseTurnAttempts(),
                 emitter,
                 turnHandler(chatId, message,
-                        () -> finalMeta(lastAttempt, totalTokens.get()), "[stream]"));
+                        () -> finalMeta(lastAttempt, totalTokens.get()), "[stream]", authorization));
 
         return emitter;
     }
@@ -303,12 +354,26 @@ public class ChatSupport {
      */
     public TurnHandler turnHandler(String chatId, String userMessage,
                                    Supplier<TurnMeta> meta, String logTag) {
+        return turnHandler(chatId, userMessage, meta, logTag, null);
+    }
+
+    /**
+     * 同上,并把原始 {@code Authorization} 头透传给收尾动作。
+     *
+     * <p>⚠️ <b>这三个回调跑在 reactor 回调线程上</b>,那里 {@code AuthContext} 是空的 ——
+     * 所以 {@code authorization} 必须是调用方在<b>请求线程</b>上抓好的字符串,
+     * 靠闭包带进来(不是在这里现读)。
+     *
+     * @param authorization 原始 {@code Authorization} 头(可为 null = 无身份)
+     */
+    public TurnHandler turnHandler(String chatId, String userMessage,
+                                   Supplier<TurnMeta> meta, String logTag, String authorization) {
         return new TurnHandler() {
 
             @Override
             public void onAnswer(String answer, String reasoning) {
                 // 流正常结束 → 正文写回记忆 + 归档(思考链只进归档,记忆侧不收)
-                remember(chatId, userMessage, answer, meta.get(), reasoning);
+                remember(chatId, userMessage, answer, meta.get(), reasoning, authorization);
             }
 
             @Override
@@ -319,7 +384,7 @@ public class ChatSupport {
                 String tip = ChatContentSupport.emptyAnswerTip(reason, attempts);
                 log.warn("{}没有正文输出,chatId={} finishReason={} 试了 {} 次 → {}",
                         logTag, chatId, reason, attempts, tip);
-                archiveFailure(chatId, userMessage, meta.get(), TurnStatus.INTERRUPTED, tip);
+                archiveFailure(chatId, userMessage, meta.get(), TurnStatus.INTERRUPTED, tip, authorization);
             }
 
             @Override
@@ -327,7 +392,7 @@ public class ChatSupport {
                 // 流报错(上游挂了 / 连接断了)→ 这一轮按「出错」归档
                 log.warn("{}调用出错,chatId={}: {}", logTag, chatId, error.getMessage());
                 archiveFailure(chatId, userMessage, meta.get(), TurnStatus.ERROR,
-                        ChatContentSupport.errorTip(error));
+                        ChatContentSupport.errorTip(error), authorization);
             }
         };
     }
@@ -365,10 +430,20 @@ public class ChatSupport {
      * @param reason      失败原因(能给用户看的一句话);null = 不记
      */
     public void archiveFailure(String chatId, String userMessage, TurnMeta meta, String status, String reason) {
+        archiveFailure(chatId, userMessage, meta, status, reason, null);
+    }
+
+    /**
+     * 同上,并透传原始 {@code Authorization} 头(请求线程上抓好的字符串)。
+     *
+     * @param authorization 原始 {@code Authorization} 头(可为 null = 无身份,memory 记无主)
+     */
+    public void archiveFailure(String chatId, String userMessage, TurnMeta meta, String status,
+                               String reason, String authorization) {
         // 失败轮次没有正文;记忆那侧自己会跳过(只收成功轮次),归档这侧照收(要留痕)
         memoryClient.record(new MemoryTurnRequest(chatId, userMessage,
                 (reason == null) ? "" : reason,
-                (meta == null) ? TurnMeta.empty() : meta, status, null));
+                (meta == null) ? TurnMeta.empty() : meta, status, null, authorization), authorization);
     }
 
     /**

@@ -3,8 +3,10 @@ package com.smartqa.chat.controller;
 import com.smartqa.chat.model.vo.chat.AiChatReqVO;
 import com.smartqa.chat.service.ChatCompletionService;
 import com.smartqa.common.aspect.ApiOperationLog;
+import com.smartqa.common.auth.AuthContext;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -45,7 +47,14 @@ public class ChatCompletionController {
      */
     @PostMapping(value = "/completions", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     @ApiOperationLog(description = "流式对话")
-    public SseEmitter completion(@RequestBody @Valid AiChatReqVO aiChatReqVO) {
-        return chatCompletionService.complete(aiChatReqVO);
+    public SseEmitter completion(@RequestBody @Valid AiChatReqVO aiChatReqVO, HttpServletRequest request) {
+        // ⚠️ 身份与原始 token 都必须在**请求线程**上取:SSE 的流式输出跑在 reactor 回调线程上,
+        //    那边 AuthContext / RequestContextHolder 都是空的;而 AuthPrincipal 不带原始 token,
+        //    memory 侧没法验签 —— 所以原始 Authorization 头要在这里抓成 String 显式往下传。
+        // ⚠️ 用 requireUserId() 而不是 requireUserIdAsLong():t_user.id 是 varchar(64),
+        //    既有值有 default-user / curl-user-b,新用户是 u_+十六进制 —— 当数字解析会 400。
+        String userId = AuthContext.requireUserId();
+        String authorization = request.getHeader("Authorization");
+        return chatCompletionService.complete(aiChatReqVO, userId, authorization);
     }
 }

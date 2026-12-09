@@ -3,6 +3,8 @@ package com.smartqa.chat.service;
 import com.smartqa.chat.model.agent.AgentConfig;
 import com.smartqa.common.client.http.RemoteServiceResolver;
 import com.smartqa.common.client.http.TracePropagator;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
@@ -41,8 +43,12 @@ public class HttpAgentConfigClient implements AgentConfigClient {
     private final TracePropagator tracePropagator;
     private final String fallbackUrl;
 
-    /** agentId → (配置, 缓存时刻);查不到的也缓存成 empty,免得对不存在的 ID 反复打 catalog。 */
-    private final ConcurrentHashMap<Long, Cached> cache = new ConcurrentHashMap<>();
+    /**
+     * {@code agentId:userId} → (配置, 缓存时刻);查不到的也缓存成 empty,免得对不存在的 ID 反复打 catalog。
+     *
+     * <p>⚠️ <b>key 必须带 userId</b>:可见性是按人判的,只按 agentId 缓存会让 A 的结果漏给 B。
+     */
+    private final ConcurrentHashMap<String, Cached> cache = new ConcurrentHashMap<>();
 
     /**
      * ⚠️ <b>{@code RestClient.Builder} 要用容器里那个</b>,不要自己 {@code RestClient.builder()}:
@@ -59,28 +65,35 @@ public class HttpAgentConfigClient implements AgentConfigClient {
     }
 
     @Override
-    public Optional<AgentConfig> findById(Long agentId) {
+    public Optional<AgentConfig> findById(Long agentId, String userId) {
         if (agentId == null) {
             return Optional.empty();
         }
-        Cached cached = cache.get(agentId);
+        // ⚠️ 缓存 key 必须带 userId:可见性是按人判的,只按 agentId 缓存会让 A 的结果漏给 B。
+        String cacheKey = agentId + ":" + (userId == null ? "" : userId);
+        Cached cached = cache.get(cacheKey);
         if (cached != null && System.currentTimeMillis() - cached.at < CACHE_TTL_MILLIS) {
             return cached.config;
         }
         try {
             String base = resolver.resolve(SERVICE_ID, fallbackUrl);
+            String uri = base + "/internal/catalog/agents/" + agentId
+                    + (userId == null || userId.isBlank() ? ""
+                            : "?userId=" + URLEncoder.encode(userId, StandardCharsets.UTF_8));
             AgentDetailPayload payload = restClient.get()
-                    .uri(base + "/internal/catalog/agents/" + agentId)
+                    .uri(uri)
                     .header("X-Request-Id", traceId())
                     .headers(tracePropagator::inject)
                     .retrieve()
                     .body(AgentDetailPayload.class);
             Optional<AgentConfig> config = toConfig(payload);
-            cache.put(agentId, new Cached(config, System.currentTimeMillis()));
+            cache.put(cacheKey, new Cached(config, System.currentTimeMillis()));
             return config;
         } catch (RuntimeException e) {
             // ⚠️ 取不到就当没有智能体 —— 对话链路不能因为 catalog 抖一下就全挂。
-            log.warn("[agent-config] 读智能体配置失败 agentId={},本轮不套智能体配置: {}", agentId, e.getMessage());
+            //    「不可见」catalog 回 20029,在这里同样退化成「没有智能体」,不泄露存在性。
+            log.warn("[agent-config] 读智能体配置失败 agentId={} userId={},本轮不套智能体配置: {}",
+                    agentId, userId, e.getMessage());
             return Optional.empty();
         }
     }

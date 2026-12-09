@@ -20,7 +20,10 @@ public interface AgentConfigClient {
      * 按 ID 读智能体配置。
      *
      * @param agentId 智能体 ID
-     * @return 配置;查不到 / 智能体被停用 / 服务异常时返回 {@link Optional#empty()}
+     * @param userId  当前用户 ID —— <b>归属校验用</b>。传了 catalog 才会按可见性判
+     *                (A 传 B 的 agentId 会拿不到,退化成「没有智能体」);传 null 则只判存在。
+     *                ⚠️ 不传等于放弃归属校验:对话会按别人的智能体配置跑。
+     * @return 配置;查不到 / 智能体被停用 / 该用户不可见 / 服务异常时返回 {@link Optional#empty()}
      */
-    Optional<AgentConfig> findById(Long agentId);
+    Optional<AgentConfig> findById(Long agentId, String userId);
 }

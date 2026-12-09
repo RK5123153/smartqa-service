@@ -3,6 +3,7 @@ package com.smartqa.chat.service;
 import com.smartqa.chat.config.ChatClientConfig;
 import com.smartqa.chat.model.vo.chat.AiChatReqVO;
 import com.smartqa.chat.support.ChatPromptFactory;
+import com.smartqa.chat.support.ChatScope;
 import com.smartqa.chat.support.ChatSupport;
 import com.smartqa.chat.support.EffectiveChatParams;
 import com.smartqa.chat.tools.ToolRegistry;
@@ -50,7 +51,12 @@ import reactor.core.publisher.Flux;
 @Slf4j
 public class ChatCompletionService {
 
-    /** 前端没传 chatId 时用的会话 ID(这类请求共用一个上下文) */
+    /**
+     * @deprecated 不再使用 —— 「不传 chatId 就落 default」会让<b>所有不传 chatId 的用户共用一个会话</b>
+     * (memory 那边 chatId 直接当 Cassandra 的 conversationId,跨用户串味)。
+     * 现在改由 {@link ChatScope#resolve(Long, String)} 按用户派生稳定 id。
+     */
+    @Deprecated
     public static final String DEFAULT_CHAT_ID = "default";
 
     /** 模型路由:把「模型名」解析成 (provider, 模型 ID),再取到对应的 ChatModel */
@@ -102,18 +108,24 @@ public class ChatCompletionService {
     /**
      * 一轮流式对话 —— SSE 输出。
      *
-     * @param req 入参(消息 / 会话 ID / 模型名 / 联网搜索 / 温度 / 工具)
+     * @param req           入参(消息 / 会话 ID / 模型名 / 联网搜索 / 温度 / 工具)
+     * @param userId        当前用户 ID —— <b>必须由调用方在请求线程上取好传进来</b>
+     *                      (字符串:{@code t_user.id} 是 varchar(64),含 {@code u_}+十六进制这类非数字值)
+     * @param authorization 原始 {@code Authorization} 头 —— 同样必须在请求线程上抓成 String
+     *                      (SSE 跑在 reactor 回调线程,那边读不到;且 principal 不带原始 token)
      * @return 已经开跑的 emitter
      */
-    public SseEmitter complete(AiChatReqVO req) {
+    public SseEmitter complete(AiChatReqVO req, String userId, String authorization) {
         String message = req.getMessage();
-        String chatId = (req.getChatId() == null || req.getChatId().isBlank())
-                ? DEFAULT_CHAT_ID : req.getChatId().trim();
+        String chatId = ChatScope.resolve(userId, req.getChatId());
 
         // ── 0. 智能体配置:agentId 没传 / 查不到 → params 里一个字段都不会被覆盖 ──
         //    合并规则见 EffectiveChatParams(请求显式传的优先,智能体只填没传的那几项)。
+        //    ⚠️ userId 必须带上:归属校验在 catalog 侧(chat 没有智能体表,判不了),
+        //    不带就退化成「只判存在」—— A 传 B 的 agentId 会按 B 的配置跑。
         EffectiveChatParams params = EffectiveChatParams.of(req,
-                req.getAgentId() == null ? null : agentConfigClient.findById(req.getAgentId()).orElse(null));
+                req.getAgentId() == null ? null
+                        : agentConfigClient.findById(req.getAgentId(), userId).orElse(null));
         boolean webSearch = params.webSearch();
         double temperature = params.temperature();
 
@@ -135,7 +147,7 @@ public class ChatCompletionService {
 
         // ── 3. 组装本次请求:历史 + 本轮提问 + 工具 ──
         //    委托给 ChatPromptFactory:这样 /v1/chat/completions 和 /v1/chat/** 发给模型的请求是同一套。
-        List<Message> history = chatSupport.history(chatId);
+        List<Message> history = chatSupport.history(chatId, authorization);
         List<Object> tools = toolRegistry.resolve(params.tools());
         ChatClient.ChatClientRequestSpec spec = promptFactory.build(
                 clientOf(resolved, chatModel), options, history, params.systemPrompt(), message, tools);
@@ -156,7 +168,8 @@ public class ChatCompletionService {
                 retryProps.getPauseTurnAttempts(),
                 emitter,
                 chatSupport.turnHandler(chatId, message,
-                        () -> finalMeta(lastAttempt, resolved, totalTokens.get(), webSearch), "[chat-completion] "));
+                        () -> finalMeta(lastAttempt, resolved, totalTokens.get(), webSearch),
+                        "[chat-completion] ", authorization));
 
         return emitter;
     }

@@ -17,6 +17,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -40,7 +42,7 @@ class ChatSupportTests {
         support.remember("chat-1", "问题", "回答", TurnMeta.empty());
 
         ArgumentCaptor<MemoryTurnRequest> captor = ArgumentCaptor.forClass(MemoryTurnRequest.class);
-        verify(client).record(captor.capture());
+        verify(client).record(captor.capture(), any());
         MemoryTurnRequest req = captor.getValue();
         assertEquals("chat-1", req.chatId());
         assertEquals("问题", req.userMessage());
@@ -57,7 +59,7 @@ class ChatSupportTests {
         support.remember("chat-1", "问题", "回答", TurnMeta.empty(), "我在想该答什么");
 
         ArgumentCaptor<MemoryTurnRequest> captor = ArgumentCaptor.forClass(MemoryTurnRequest.class);
-        verify(client).record(captor.capture());
+        verify(client).record(captor.capture(), any());
         assertEquals("我在想该答什么", captor.getValue().reasoning());
     }
 
@@ -65,23 +67,23 @@ class ChatSupportTests {
     @DisplayName("按 chatId 取历史 —— 不同 chatId 各取各的(互不串味)")
     void readsHistoryPerChatId() {
         MemoryClient client = mock(MemoryClient.class);
-        when(client.history("chat-a")).thenReturn(List.of(
+        when(client.history(eq("chat-a"), any())).thenReturn(List.of(
                 new MemoryMessageDTO("user", "USER", "A 的历史")));
-        when(client.history("chat-b")).thenReturn(List.of());
+        when(client.history(eq("chat-b"), any())).thenReturn(List.of());
 
         ChatSupport support = support(client);
 
         assertEquals(1, support.history("chat-a").size(), "chat-a 该拿到自己的历史");
         assertTrue(support.history("chat-b").isEmpty(), "chat-b 不该看到 chat-a 的历史");
-        verify(client).history("chat-a");
-        verify(client).history("chat-b");
+        verify(client).history(eq("chat-a"), any());
+        verify(client).history(eq("chat-b"), any());
     }
 
     @Test
     @DisplayName("记忆服务返回空 → 空列表,不能把 null 抛给调用方")
     void historyNeverReturnsNull() {
         MemoryClient client = mock(MemoryClient.class);
-        when(client.history(anyString())).thenReturn(List.of());
+        when(client.history(anyString(), any())).thenReturn(List.of());
 
         ChatSupport support = support(client);
 
@@ -98,7 +100,7 @@ class ChatSupportTests {
                 .onError(new RuntimeException("boom"));
 
         ArgumentCaptor<MemoryTurnRequest> captor = ArgumentCaptor.forClass(MemoryTurnRequest.class);
-        verify(client).record(captor.capture());
+        verify(client).record(captor.capture(), any());
         MemoryTurnRequest req = captor.getValue();
         // ⚠️ 存进去的是「能给用户看的那句话」,不是空串 —— 用户刷新页面要知道刚才发生了什么
         assertEquals("调用模型失败:boom", req.assistantAnswer());
@@ -117,10 +119,51 @@ class ChatSupportTests {
                 .onError(vendorError);
 
         ArgumentCaptor<MemoryTurnRequest> captor = ArgumentCaptor.forClass(MemoryTurnRequest.class);
-        verify(client).record(captor.capture());
+        verify(client).record(captor.capture(), any());
         assertEquals("⚠️ 这次回答被模型服务商的内容安全策略拦截了(模型生成的内容涉及服务商限制的话题)。"
                         + "换个问法试试,或者关掉「联网搜索」再问一次 —— 搜回来的内容最容易触发拦截。",
                 captor.getValue().assistantAnswer());
+    }
+
+    // ────────────────────────── T22:原始 token 透传 ──────────────────────────
+    // ⚠️ SSE 的收尾回调跑在 reactor 线程上,那里 AuthContext / RequestContextHolder 都是空的,
+    //    而 AuthPrincipal 不带原始 token(memory 没法验签)→ 只能靠调用方在**请求线程**上
+    //    抓成 String、显式往下传。这两条钉的就是「传到了」和「没传也不炸」。
+
+    @Test
+    @DisplayName("SSE 收尾回调里,原始 Authorization 头确实透传到了 memory")
+    void authorizationReachesMemoryOnStreamCallbacks() {
+        MemoryClient client = mock(MemoryClient.class);
+        ChatSupport support = support(client);
+
+        support.turnHandler("chat-1", "问题", () -> TurnMeta.empty(), "[test] ", "Bearer raw.jwt.value")
+                .onAnswer("回答", null);
+
+        verify(client).record(any(), eq("Bearer raw.jwt.value"));
+    }
+
+    @Test
+    @DisplayName("没带 token(后台线程 / 无身份)→ 传 null,memory 记无主,不能炸")
+    void missingAuthorizationIsPassedAsNull() {
+        MemoryClient client = mock(MemoryClient.class);
+        ChatSupport support = support(client);
+
+        support.turnHandler("chat-1", "问题", () -> TurnMeta.empty(), "[test] ", null)
+                .onAnswer("回答", null);
+
+        verify(client).record(any(), isNull());
+    }
+
+    @Test
+    @DisplayName("读历史也带上 token —— 否则 memory 只能按「无主」放行")
+    void historyForwardsAuthorization() {
+        MemoryClient client = mock(MemoryClient.class);
+        when(client.history(anyString(), any())).thenReturn(List.of());
+        ChatSupport support = support(client);
+
+        support.history("chat-1", "Bearer raw.jwt.value");
+
+        verify(client).history(eq("chat-1"), eq("Bearer raw.jwt.value"));
     }
 
     @Test
