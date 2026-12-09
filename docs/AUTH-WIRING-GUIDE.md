@@ -328,6 +328,37 @@ qa 查库（只读）确认：`t_member` **活成员行 0**（全表 1 行且已
 > 这是有意的分类（调用方请求没问题、是上游挂了 → Bad Gateway 比 Bad Request 贴切）。
 > **看到 502 别去查前端参数**，先看是不是上游密钥/额度问题。
 
+### 7.5 T24 执行顺序（qa 照做 · 我不起服务）
+
+**前置已核（2026-12-09 实测）**
+- `t_user` 9 个账号，含联调账号 **`t24-verify`（id=100002，数字 id）**；全员 `must_change_password=true`
+- 唯一活跃组织「默认组织」owner = 100002；`t_organization_member` 只有一条 live 行（100002 / admin / active）
+  → `requireOrgRole` 对 100002 可用；其它账号在组织端点会 403/20069（预期）
+- `t_member`：9 个账号都是 tenant 2 的 active admin
+- 网关 route `v1-auth` → `lb://smartqa-auth` **已存在**；实测 `GET /v1/auth/login` = **503**（路由通、服务没起）
+- `smartqa-auth` **已打包**：`smartqa-auth/target/smartqa-auth-0.0.1-SNAPSHOT-exec.jar`
+  （`mvn -o -pl smartqa-auth -am -DskipTests package`）
+
+**步骤**
+1. **先起 auth**（不起它，网关 `/v1/auth/**` 全 503，登录不可用）：
+   ```
+   set SMARTQA_AUTH_JWT_SECRET=<≥32 字符随机串>
+   set SMARTQA_AUTH_MODE=enforced
+   java -jar smartqa-auth/target/smartqa-auth-0.0.1-SNAPSHOT-exec.jar ^
+        --spring.config.additional-location=file:smartqa-auth/src/main/resources/
+   ```
+   ⚠️ `docs/deploy/start-all.sh` 与 `docker-compose.services.yml` **里还没有 auth**，要长期跑得补上（不归本模块）。
+2. 确认注册进 Nacos：网关 `GET /v1/auth/login` 从 **503 → 405**（GET 不支持）= 通了。
+3. 7 个服务统一设 `SMARTQA_AUTH_JWT_SECRET`（**必须是同一把**）+ `SMARTQA_AUTH_MODE=enforced`，**然后重启**
+   （模式在启动期读进 `AuthProperties`，不重启不生效）。
+   🔴 enforced + 密钥没配 / 短于 32 字符 → **启动直接失败**（故意的，避免「假鉴权」上线）。
+4. 用 `t24-verify` / `SmartQA@2026` 登录 → `mustChangePassword=true` →
+   **必须先 `POST /v1/auth/password` 改密并重新登录**，否则所有业务端点都是 **403/20094**（不是接线坏了）。
+5. 跑 §7 联调清单 + §7.4 日志判读；**停一次 Redis** 验 503（§7.1）。
+6. 全绿后告诉 be-auth：删掉 shadow 分支（`AuthMode.SHADOW` + 过滤器里那条「只解析不拦」的分支），再复验一遍。
+
+**回滚**：改 `SMARTQA_AUTH_MODE=shadow` + **重启**（不是热切，见 §7.1）。
+
 ---
 
 ## 8. 坑（踩过的 / 故意这么设计的）
