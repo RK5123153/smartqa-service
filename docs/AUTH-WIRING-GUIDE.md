@@ -239,6 +239,16 @@ OrgRoleResolver orgRoleResolver(OrganizationMemberMapper mapper) {
 - **一个模块只放一个**（agent 端点各自再显式 `requireUserId()` / `requireOwner()`，双层不冲突）；
 - ⚠️ 比路径前**先剥掉 context path**：否则部署在子路径下时 `/internal/**` 会被误拦（be-catalog-toolbox 实测并写进单测）；
 - **`/internal/**` 必须始终放行** —— 服务间调用不带用户 token；
+- 🔴 **CORS 预检（OPTIONS）必须放行** —— 2026-12-09 T24 实测：闸门对预检也调 `requireUserId()`，
+  抛出的 `BizException` 在预检这条链上**冒成 500**（不是 401），浏览器只看到「跨域失败」，
+  chat / catalog / knowledge / media / worker **5 个 JVM 全部复现**（memory / retrieval 没有闸门 → 200，正常）。
+  修法（每个闸门 `preHandle` 开头加一行）：
+  ```java
+  // CORS 预检不带业务身份:必须放行,让 Spring 的 PreFlightHandler 去写响应头
+  if (CorsUtils.isPreFlightRequest(request)) { return true; }
+  ```
+  ⚠️ **别想着在 common 里统一「return false 拦掉预检」**：预检的 CORS 响应头是 `PreFlightHandler.handle()`
+  在拦截器**之后**写的，拦掉就一个头都没有，浏览器照样失败。common 的 `JwtAuthFilter` 已经放行 OPTIONS（有单测），这一层不用动。
 - 闸门在业务层，**不看 shadow / enforced** → 接线即 401（见 §0.1）。
 
 > 下一轮由 be-auth 收口到 `com.smartqa.common.auth`（三个模块各 ~60 行重复实现），模块侧换成公共实现即可。
