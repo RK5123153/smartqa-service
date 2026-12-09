@@ -611,7 +611,9 @@ X-Role
 
 - **POST 侧今天不冲突**（`/v1/chats/{uuid}` 只注册了 GET 和 DELETE）。
 - **GET / DELETE 侧会冲突**：`GET /v1/chats/completion` 会被 memory 的 `{uuid}` 吃掉（返回 404 或错数据），而不是被网关路由到 chat。
-- **修复**：`be-memory-chat` 把路径变量约束成 UUID 格式（正则写在 `{uuid:...}` 里）。**任务 #7（memory 会话域收敛）必须包含这一条。**
+- ✅ **已修**：`ChatSessionController` 加了 `UUID_REGEX`（`:52`）并用在 `:146` / `:158`。
+  **残留问题**：`POST /v1/chats/delete` 的 `DeleteChatReqVO.uuid` 仍只有 `@NotBlank`、不校验格式 ——
+  两条删除路径约束不一致，见 §3.2 ②。
 
 ### 7.3 🔴 **P0 安全问题：`/admin/**` 完全裸奔**
 
@@ -933,7 +935,7 @@ git show HEAD:.../AgentService.java | grep -n -A8 "private boolean visibleToCurr
 | 服务 | 启动端口（start-all.sh） | yml 默认 | 一致? | 对外 domain |
 |---|---|---|---|---|
 | `smartqa-gateway` | `8080` | — | — | （不对外） |
-| `smartqa-auth` | **未纳入** | `8088` | — | `auth` |
+| `smartqa-auth` | `8088` | `8088` | ✅ | `auth` |
 | `smartqa-chat` | `8082` | `8082` | ✅ | `artifacts`、`automations`、`chat`、`chat-models`、`customer-services`、`manual-memories`、`mcp-chats`、`notifications`、`structured-outputs` |
 | `smartqa-retrieval` | `8083` | `8083` | ✅ | （不对外） |
 | `smartqa-knowledge` | `8084` | `8084` | ✅ | `files`、`folders`、`knowledge-bases`、`queues` |
@@ -944,7 +946,7 @@ git show HEAD:.../AgentService.java | grep -n -A8 "private boolean visibleToCurr
 
 **读表须知**
 
-- `smartqa-auth` 的 yml 默认是 `8088`，但 **`start-all.sh` 不会启动它**（见 §12.2 ③）。
+- `smartqa-auth` 已纳入 `start-all.sh` 与 `docker-compose.services.yml`（本轮补的，见 §12.2 ③）。
 - `smartqa-media` 是**唯一 yml 默认值与实际启动端口不一致**的服务（yml `8087` / 实际 `8089`）。
 - 网关自己不对外暴露 domain（它是入口），knowledge-worker 也不对外。
 
@@ -970,7 +972,7 @@ worker（8087）和 knowledge（8084）是**同一个 jar 的两个进程**。
 #### ③ **`start-all.sh` 不管 auth（8088）**
 
 - `SERVICES` 数组里**没有** `smartqa-auth`；
-- `stop_all()` 和末尾自检的端口循环是 `8080 8082 8083 8084 8085 8086 8087 8089` —— **不含 8088**。
+- `stop_all()` 和末尾自检的端口循环是 `8080 8082 8083 8084 8085 8086 8087 8088 8089` —— **不含 8088**。
 
 也就是说：`bash start-all.sh` **不会启动 auth**，`bash start-all.sh stop` **不会停 auth**，
 自检也**不会检查 auth**。而网关有 `/v1/auth/** → lb://smartqa-auth` 的路由 ——
@@ -978,3 +980,124 @@ auth 没起时，登录请求会得到 503（`lb://` 找不到实例），**不�
 **这三条是本轮 T24 实测踩出来的**，补脚本属于后续任务。
 
 
+## 13. #25 复验确认的契约行为（qa 实测 + arch-api 逐条核实）
+
+> 来源：qa 的 #25 最终复验（跑 `dfbbe8f` 的包，9 个 JVM，enforced）。
+> 每条都**回到源码核实过**，不是照抄报告。核实失败的会标出来。
+
+### 13.1 端点快照 diff（463 条：新路径 + 旧别名）
+
+```
+same 12 | auth-change 443 | OTHER 1 | 5xx 0 | 404 0 | BYPASS 0 | onlyInNew 0 | onlyInOld 0
+```
+
+| 分类 | 条数 | 含义 |
+|---|---|---|
+| `auth-change` | 443 | 200 → `401/20090`。按 module/controller 分组后**范围正好等于已接线域** —— 没有漏接的模块，也没有误伤无鉴权端点 |
+| `same` | 12 | 6 个 `/internal/**` + 6 个 `/admin/**`，都是 403 |
+| `OTHER` | 1 | `POST /v1/auth/login` 503 → 400(10001) —— **auth 服务起来了，是改善不是回归** |
+| `5xx` / `404` / `BYPASS` | **0 / 0 / 0** | 硬门禁全绿：`/internal/**` 仍 403、`/v1/**` 无 404、**无任何旧 401/403 变 2xx** |
+
+### 13.2 `POST /v1/members/update-role` 校验的是**操作者**，不是目标
+
+`MemberService.java:134-137`：
+
+```java
+public boolean updateRole(MemberRoleReqVO req) {
+    String operator = AuthContext.requireUserId();
+    Long tenantId = tenantService.resolveCurrentTenantId(req.getTenantId());
+    tenantService.requireTenantAdmin(tenantId, operator);   // ← 操作者
+    ...
+```
+
+**所以 viewer 改自己的角色也会被 `20069 ORG_PERMISSION_DENIED` 挡掉**（自我提权实测被拒）。
+这是有意的：**先判「你有没有资格改」，再判「改的是谁」**。
+
+⚠️ 与之相关的三条码分工（别混）：
+- `20069 ORG_PERMISSION_DENIED` = 不是该空间 admin（**操作者**不够格）
+- `20065 ORG_MEMBER_NOT_FOUND` = 目标成员不在这个空间（**目标**不存在）
+- `20067 ORG_MEMBER_LAST_OWNER` = 会把最后一个 admin 降级 / 移除（`guardNotLastAdmin`）
+
+### 13.3 CORS：**只有 chat 服务有，网关和 common 零 CORS 代码**
+
+| 服务 | 有 `CorsConfig`？ |
+|---|---|
+| `smartqa-chat` | ✅ 唯一（读 `app.cors`） |
+| catalog / knowledge / knowledge-worker / media | ❌ 无 |
+| **网关 / common** | ❌ **零 CORS 代码** |
+
+- 直连这 4 个服务发预检：返回 **200 但不带 `Access-Control-Allow-Origin`** —— **这是预期，不是缺陷**。
+- ⚠️ **别在文档里写「跨域由网关负责」** —— 仓库里没有这个依据（网关和 common 都搜不到 CORS 代码）。
+- ⚠️ **预检放行是条件性的**：`CorsUtils.isPreFlightRequest` 要求 **Origin + Access-Control-Request-Method 两个头都在**；
+  **裸 OPTIONS 仍然走鉴权闸门**（实测 401/20090）。
+
+### 13.4 设置分区：**21 个**，不是 13 个
+
+> ⚠️ **口径修正**（arch-api 从 `src/views/settings/settingsConfig.ts` 逐个数出来的，不是转述）：
+
+| 分类 | 数量 | 是哪些 |
+|---|---|---|
+| **渲染真实后端数据** | **18** | assistant、mymemory、tenant、members、models、tools、roles、voice、ollama、vectorstore、parser、storage、sandbox、websearch、system、runtime-queues、platform-api-keys、system-audit-log |
+| **localStorage-only（设计如此）** | **2** | `常规设置`（`GeneralSettings.vue`）、`默认对话设置`（`DefaultSettings.vue`） |
+| **显式「未接入」占位** | **1** | `发布集成`（`integrations`，`disabled: true`，reason：「后端暂无发布集成（Webhook / 第三方渠道）接口。」） |
+| **合计** | **21** | `ENABLED_SETTINGS_SECTIONS` 有 **20** 项 + 1 个 disabled |
+
+⚠️ **那 2 个 localStorage-only 不是缺陷，是设计如此** —— 别当成「后端漏了」去补。
+它们是**用户本机偏好**（默认模型、对话参数之类），本来就不该跨设备同步。
+`/v1/settings`（`SettingsController`，7 个端点）覆盖的是助手偏好 / 记忆配置 / 空间设置，
+**不含**这两个分区 —— 这是有意的边界。
+
+⚠️ **`发布集成` 是唯一真正的能力缺口**，且前端已经用 `disabled + reason` 显式标注了，
+不是「悄悄不工作」。要补另立任务。
+
+### 13.5 产物库目前**没有写入方**
+
+`t_ai_artifact` **0 行**，`POST /v1/artifacts/list` 返回 `total: 0`。
+与「`register()` 无生产调用方」一致 —— **契约上这是个还没有写入方的端点**。
+读侧（`/list` `/download` `/content` `/categories`）行为正常，只是永远空。
+（任务 #16「产物登记接线」本轮已关闭，理由正是前提不成立。）
+
+### 13.6 ✅ 部署脚本缺口：**已修**（本轮补）
+
+**原问题**（qa #25 发现）：auth 是本轮新建的服务，但两个部署脚本都没跟上。
+
+| 文件 | 修之前 | 修之后 |
+|---|---|---|
+| `docs/deploy/start-all.sh` | `SERVICES` 没有 auth；`stop_all()` 与自检循环是 `…8087 8089`，**不含 8088** | `SERVICES` 加 `smartqa-auth 8088 256m`；两个循环都加 `8088` |
+| `docs/deploy/docker-compose.services.yml` | 没有 auth | 新增 `auth` service（8088）；`gateway.depends_on` 加 `auth` |
+
+**原后果**：8088 靠 be-auth 手工起；机器重启后不起 → `/v1/auth/**` 全部 **503
+（`lb://` 找不到实例，不是 401）** → 登录不可用，而**自检不会报**（循环里没有 8088）。
+
+**已修**（team-lead 放行）。**密钥绝不进脚本**：`SMARTQA_AUTH_JWT_SECRET` 由调用方注入，
+compose 里用 `${SMARTQA_AUTH_JWT_SECRET:?...}` —— 没设就**启动失败**，不会静默用空密钥。
+
+⚠️ **没有实际重启验证过**（铁律：不许重启服务）。**下次标准重启时留意 8088 是否真起来了**。
+
+### 13.7 本轮**未做**项（照实记录，别当成已交付）
+
+| # | 未做项 | 状态 | 说明 |
+|---|---|---|---|
+| 1 | **shadow 分支删除** | ⏳ be-auth 正在删 | 鉴权从 `shadow` 切 `enforced` 后的遗留分支；#25 已在 enforced 下全绿 |
+| 2 | **终态 A：6 个 bigint `user_id` 列改 varchar** | ❌ 未做 | `t_ai_agent.creator_user_id` / `t_user_favorite.user_id` 已迁 varchar(64)（与 `t_user.id` 同型）；但 **chat 的 `t_ai_automation.owner_user_id` / `t_ai_notification.owner_user_id` 还是 bigint** —— 下一轮迁 |
+| 3 | **产物登记接线（任务 #16）** | ❌ **本轮关闭** | 前提不成立：**`register()` 无生产调用方**，`t_ai_artifact` 0 行（§13.5）。不是没做完，是**没有写入方** |
+| 4 | **`POST /v1/chats/delete` 的 uuid 格式校验** | ❌ 未做 | 与 `DELETE /v1/chats/{uuid}` 的 `UUID_REGEX` 约束不一致（§3.2 ②）。属 memory 会话域 |
+| 5 | **`发布集成` 后端接口** | ❌ 未做 | 前端已显式标「未接入」（§13.4） |
+
+⚠️ 第 3 条容易被误读成「任务没做完」—— **它是「前提不成立」**：
+没有产物产出点，接了线也没有数据可登记。要恢复得先有写入方。
+
+### 13.8 定稿声明
+
+本文件在 **#25 最终复验全绿（7/7）** 后定稿：
+
+- §3 / §10 / §12 由 `docs/_gen_unification_tables.py` 生成，**与源码和网关 yml 逐条核过**；
+- §4.3 / §13 为手写，内容来自源码核实 + qa 实测；
+- 三个校验脚本全绿：`docs/_verify_doc_consistency.py`、`docs/_verify_gateway_routes.py`、
+  `docs/_scan_ctrl.py`（41 类 / 238 端点）。
+
+**下轮改动前先重跑**：
+```bash
+python docs/_scan_ctrl.py && python docs/_gen_unification_tables.py
+python docs/_verify_doc_consistency.py && python docs/_verify_gateway_routes.py
+```

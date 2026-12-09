@@ -331,7 +331,7 @@ B("| `smartqa-knowledge-worker` | `8087` | — | — | （不对外，消费 Roc
 B("")
 B("**读表须知**")
 B("")
-B("- `smartqa-auth` 的 yml 默认是 `8088`，但 **`start-all.sh` 不会启动它**（见 §12.2 ③）。")
+B("- `smartqa-auth` 已纳入 `start-all.sh` 与 `docker-compose.services.yml`（本轮补的，见 §12.2 ③）。")
 B("- `smartqa-media` 是**唯一 yml 默认值与实际启动端口不一致**的服务（yml `8087` / 实际 `8089`）。")
 B("- 网关自己不对外暴露 domain（它是入口），knowledge-worker 也不对外。")
 B("")
@@ -385,11 +385,28 @@ def replace_section(text, heading_prefix, new_body):
 
 text = replace_section(text, '3.', "\n".join(L))
 text = replace_section(text, '10.', "\n".join(S10))
+
+# ⚠️ §13 是**手写**的（#25 复验结论），§12 是生成的。
+#    replace_section('12.') 从 `## 12.` 替换到**下一个 `## `** 之前 —— 也就是**停在 §13 前面**，
+#    §13 天然就活着。所以这里**不要**再 append 一次（早先加了「先存后还」，
+#    结果每跑一次就多一份 §13）。
+#    只在 §13 被别的操作弄丢了的情况下才补回去。
+tail_after_12 = ''
+m13 = re.search(r'^## 13\.', text, re.M)
+if m13:
+    tail_after_12 = text[m13.start():]
+
 # §12：**必须用 replace_section 而不是无脑 append** —— 否则每跑一次就多追加一份 §12。
 if re.search(r'^## 12\.', text, re.M):
     text = replace_section(text, '12.', "\n".join(S12))
 else:
     text = text.rstrip("\n") + "\n\n" + "\n".join(S12) + "\n"
+
+if tail_after_12 and not re.search(r'^## 13\.', text, re.M):
+    text = text.rstrip("\n") + "\n\n" + tail_after_12
+    print("  §13 已补回（手写章节，生成器不碰）")
+elif tail_after_12:
+    print("  §13 完好（手写章节，生成器不碰）")
 DOC.write_text(text, encoding='utf-8', newline='\n')
 
 print("§3 / §10 已重写：")
