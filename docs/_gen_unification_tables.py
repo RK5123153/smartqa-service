@@ -306,7 +306,7 @@ B("| 服务 | 启动端口（start-all.sh） | yml 默认 | 一致? | 对外 dom
 B("|---|---|---|---|---|")
 ALL = [
     ('smartqa-gateway', 8080, '网关，start-all.sh 末尾单独起'),
-    ('smartqa-auth', None, '⚠️ **`start-all.sh` 里没有** —— 必须单独起'),
+    ('smartqa-auth', None, '已纳入 start-all.sh（8088）与 compose'),
     ('smartqa-chat', None, ''),
     ('smartqa-retrieval', None, ''),
     ('smartqa-knowledge', None, ''),
@@ -354,15 +354,21 @@ B("表现为 `ECONNREFUSED` 且日志里什么都没有。")
 B("")
 B("`start-all.sh` 现在写的是 `> \"$LOG_DIR/knowledge-worker.log\"`（独立文件）—— **别把它改回共享**。")
 B("")
-B("#### ③ **`start-all.sh` 不管 auth（8088）**")
+B("#### ③ ✅ `start-all.sh` / compose 曾漏掉 auth（8088）—— **本轮已修**，见 §13.6")
 B("")
-B("- `SERVICES` 数组里**没有** `smartqa-auth`；")
-B("- `stop_all()` 和末尾自检的端口循环是 `%s` —— **不含 8088**。" % ' '.join(str(p) for p in sorted(covered)))
-B("")
-B("也就是说：`bash start-all.sh` **不会启动 auth**，`bash start-all.sh stop` **不会停 auth**，")
+B("**修之前**（T24 实测踩出来的）：`SERVICES` 数组里**没有** `smartqa-auth`，")
+B("`stop_all()` 和末尾自检的端口循环也**不含 8088**。")
+B("也就是说 `bash start-all.sh` **不会启动 auth**、`bash start-all.sh stop` **不会停 auth**、")
 B("自检也**不会检查 auth**。而网关有 `/v1/auth/** → lb://smartqa-auth` 的路由 ——")
-B("auth 没起时，登录请求会得到 503（`lb://` 找不到实例），**不是 401**。")
-B("**这三条是本轮 T24 实测踩出来的**，补脚本属于后续任务。")
+B("auth 没起时，登录请求会得到 503（`lb://` 找不到实例），**不是 401**，且自检「看起来全绿」。")
+B("")
+B("**现在**：`SERVICES` 里有 `smartqa-auth 8088 256m`，两个端口循环都含 `8088`；")
+B("`docker-compose.services.yml` 也加了 `auth` service（`gateway.depends_on` 同步加了）。")
+B("密钥不进脚本 —— `SMARTQA_AUTH_JWT_SECRET` 由调用方注入，compose 里用 `${SMARTQA_AUTH_JWT_SECRET:?...}`，")
+B("没设就**启动失败**，不会静默用空密钥。")
+B("")
+B("⚠️ **没有实际重启验证过**（本轮铁律：不许重启服务）—— 下次标准重启时留意 8088 是否真起来了。")
+B("")
 B("")
 
 # ══════════════════════════════════════════════════════════════
