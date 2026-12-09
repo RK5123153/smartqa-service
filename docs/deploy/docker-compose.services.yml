@@ -46,7 +46,11 @@ services:
       <<: *common-env
       SERVER_PORT: "8088"
       # ⚠️ JWT 签名密钥:从 .env 或外部注入,别写进版本库
-      # 🔴 2026-12-09 起鉴权一律强制(shadow/enforced 开关已删除):密钥缺失或短于 32 字符 → **启动直接失败**
+      # 🔴 2026-12-09 起鉴权一律强制(shadow/enforced 开关已删除):**两个来源都没有** / 短于 32 字符 → **启动直接失败**
+      #    来源:① 本环境变量;② application-local.yml —— 容器里 jar 无密钥、默认也没有 additional-location,
+      #    所以**容器场景下环境变量是唯一来源**,这个 `:?` 守卫是对的。
+      # ⚠️ 但若给容器挂了 SPRING_CONFIG_ADDITIONAL_LOCATION 指向含密钥的文件,这个守卫就变成**多余的强制要求** ——
+      #    别照着「不设环境变量就挂」去排查,方向会偏。
       SMARTQA_AUTH_JWT_SECRET: "${SMARTQA_AUTH_JWT_SECRET:?SMARTQA_AUTH_JWT_SECRET 必须设置}"
       SMARTQA_AUTH_JWT_TTL: "${SMARTQA_AUTH_JWT_TTL:-12h}"
     ports:

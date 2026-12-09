@@ -301,7 +301,10 @@ OrgRoleResolver orgRoleResolver(OrganizationMemberMapper mapper) {
 
 1. 所有模块接线完成（`be-*` 身份接线任务全绿）+ 前端带 token。
 2. 环境变量给所有服务同一把密钥：`SMARTQA_AUTH_JWT_SECRET`（≥ 32 字符），~~`SMARTQA_AUTH_MODE=enforced`~~（**该开关已删除**）。
-   - 密钥没配 / 短于 32 字符 → **启动直接失败**（故意这样，避免「假鉴权」）。
+   - **两个来源都没有** / 短于 32 字符 → **启动直接失败**（故意这样，避免「假鉴权」）。
+     密钥的两个来源:① 环境变量 `SMARTQA_AUTH_JWT_SECRET`(优先);② 源码树的 `application-local.yml`
+     (经 `--spring.config.additional-location=file:<模块>/src/main/resources/` 读,profile=local 生效)。
+     🔴 **不是「没导出环境变量就失败」** —— 2026-12-10 qa 实测:不注入环境变量 auth 照样起来。
 3. 联调验证清单：无 token 请求 → 401/20090；坏 token → 401/20091；登出后旧 token → 401/20091；初始密码未改 → 403/20094；改密后旧 token 失效；连续失败 5 次 → 429/20098（锁定 15 分钟）；Redis 停掉 → 请求 / 登出 / 改密一律 503/20099（且改密**不生效**）；`/internal/**` 不受影响；SSE 正常；CORS 预检（OPTIONS）不被拦；`t_audit_log` 里能看到 `auth.login` / `auth.logout` / `auth.password_change` 三类记录。
 4. ~~**验证通过后删掉 shadow 分支**~~ ✅ **已做**（2026-12-09，commit 见 §9）：`AuthMode` 枚举、`smartqa.auth.mode` 配置、过滤器与吊销/防爆破里的 mode 分支全部删除。
 
@@ -396,10 +399,10 @@ qa 查库（只读）确认：`t_member` **活成员行 0**（全表 1 行且已
    java -jar smartqa-auth/target/smartqa-auth-0.0.1-SNAPSHOT-exec.jar ^
         --spring.config.additional-location=file:smartqa-auth/src/main/resources/
    ```
-   ✅ `docs/deploy/start-all.sh` 与 `docker-compose.services.yml` **已含 auth**（8088；密钥必须注入，否则启动失败）。
+   ✅ `docs/deploy/start-all.sh` 与 `docker-compose.services.yml` **已含 auth**（8088；密钥两个来源:环境变量 / 源码树 `application-local.yml`,**两个都没有**或短于 32 字符才启动失败）。
 2. 确认注册进 Nacos：网关 `GET /v1/auth/login` 从 **503 → 405**（GET 不支持）= 通了。
 3. 7 个服务统一设 `SMARTQA_AUTH_JWT_SECRET`（**必须是同一把**），**然后重启**。
-   🔴 密钥没配 / 短于 32 字符 → **启动直接失败**（故意的，避免「假鉴权」上线）；**没有 shadow 可以退**。
+   🔴 **两个来源都没有**（环境变量 + 源码树 `application-local.yml`）/ 短于 32 字符 → **启动直接失败**（故意的，避免「假鉴权」上线）；**没有 shadow 可以退**。
 4. 用 `t24-verify` / `SmartQA@2026` 登录 → `mustChangePassword=true` →
    **必须先 `POST /v1/auth/password` 改密并重新登录**，否则所有业务端点都是 **403/20094**（不是接线坏了）。
 5. 跑 §7 联调清单 + §7.4 日志判读；**停一次 Redis** 验 503（§7.1）。

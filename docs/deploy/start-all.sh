@@ -43,7 +43,12 @@ export NACOS_DISCOVERY_IP="${NACOS_DISCOVERY_IP:-127.0.0.1}"
 #   bash start-all.sh
 #
 # 🔴 2026-12-09 起鉴权**一律强制**(shadow/enforced 开关已删除,不留长期开关):
-#    **不导出密钥 / 密钥短于 32 字符 → auth 启动直接失败**(不是「起得来但不安全」)。
+#    **密钥有「两个来源」**:① 环境变量 SMARTQA_AUTH_JWT_SECRET(优先);
+#      ② application-local.yml(经 --spring.config.additional-location=file:<模块>/src/main/resources/
+#         从**源码树**读,profile=local 时生效)。
+#    **启动失败的真正条件是「两个来源都没有」或「密钥短于 32 字符」** —— 不是「没导出环境变量」。
+#    (2026-12-10 qa 实测:不注入环境变量 auth 照样起来,因为源码树的 local yml 里有密钥;
+#     jar 里没有密钥 —— 只有 application-example.yml,pom 排除生效。)
 #    所以自检时 8088 必须是 ✅;其它 8 个全绿而 8088 ❌ = 登录整体不可用
 #    (网关 /v1/auth/** → lb://smartqa-auth 找不到实例,返回 **503 不是 401**)。
 #    回滚没有「降级成只解析不拦」这条路,只能换回上一个包。
