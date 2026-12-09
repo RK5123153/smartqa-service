@@ -193,6 +193,13 @@ public class AuthService {
         // ① 先吊销该用户「此刻之前」签发的所有 token(包括当前这个)
         try {
             revocationStore.revokeAllForUser(userId, Instant.now(), properties.getJwt().getTtl());
+            // ⚠️ 用户级 cutoff 按**秒**比、严格小于(JWT iat 只有秒精度,见 RedisTokenRevocationStore),
+            //    所以「与改密同一秒内签发」的 token 会漏网 —— 其中最常见的就是**发起改密的这一枚**。
+            //    显式按 jti 再吊销一次,把它也干掉(实测:不加这一步,改密后旧 token 仍能调 /me)。
+            AuthPrincipal principal = AuthContext.current();
+            if (principal != null && principal.jti() != null) {
+                revocationStore.revokeToken(principal.jti(), principal.expiresAt());
+            }
         } catch (TokenRevocationUnavailableException e) {
             // 密码还没动 —— 干净失败,前端可以重试
             log.warn("[auth] 改密失败:吊销存储不可用(密码未改动)userId={} {}", userId, e.getMessage());

@@ -86,8 +86,9 @@ public class RedisTokenRevocationStore implements TokenRevocationStore {
         try {
             Duration effectiveTtl = (ttl == null || ttl.isNegative() || ttl.isZero())
                     ? Duration.ofHours(12) : ttl;
+            // ⚠️ 记**秒**,不记毫秒:JWT 的 iat 只有秒精度(见 isRevoked 里的说明)
             redis.opsForValue().set(USER_KEY_PREFIX + userId,
-                    String.valueOf(issuedBefore.toEpochMilli()), effectiveTtl);
+                    String.valueOf(issuedBefore.getEpochSecond()), effectiveTtl);
         } catch (RuntimeException e) {
             handleUnavailable("写用户级吊销记录失败", e);
         }
@@ -111,9 +112,20 @@ public class RedisTokenRevocationStore implements TokenRevocationStore {
             String revokedBefore = redis.opsForValue().get(USER_KEY_PREFIX + principal.userId());
             if (revokedBefore != null && !revokedBefore.isBlank()) {
                 try {
-                    long cutoff = Long.parseLong(revokedBefore.trim());
-                    // 签发时刻早于(或等于)吊销时刻 → 作废
-                    if (principal.issuedAt() != null && principal.issuedAt().toEpochMilli() <= cutoff) {
+                    long raw = Long.parseLong(revokedBefore.trim());
+                    // ⚠️ 兼容**修复前写入的毫秒记录**:秒到 1e11 已经是公元 5138 年,
+                    //    所以 > 1e11 的值一定是毫秒 —— 2026-12-09 实测踩到:
+                    //    改完代码重启后,Redis 里那条旧的毫秒记录被当成秒,
+                    //    阈值变成天文数字,**该用户所有新签发的 token 全被判成已吊销**。
+                    long cutoffSecond = raw > 100_000_000_000L ? raw / 1000L : raw;
+                    // ⚠️ **按秒比、且用严格小于** —— JWT 的 iat 只有秒精度。
+                    //    早先按毫秒 + `<=` 写,实测把「改密后同一秒内重新登录」签发的 token 也判成已吊销
+                    //    (改密 13:22:31.109 → 新 token 的 iat=13:22:31.000 < cutoff 毫秒值)——
+                    //    而前端改密后**立刻**重新登录正是标准流程,那条路径会 100% 撞上。
+                    //    代价:改密前同一秒内签发的 token 会残留(最多 1 秒窗口),
+                    //    比「让正常重新登录直接失效」可接受得多。
+                    if (principal.issuedAt() != null
+                            && principal.issuedAt().getEpochSecond() < cutoffSecond) {
                         return true;
                     }
                 } catch (NumberFormatException e) {
