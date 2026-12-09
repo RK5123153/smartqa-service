@@ -402,9 +402,15 @@ qa 查库（只读）确认：`t_member` **活成员行 0**（全表 1 行且已
 >    （2026-12-09 两次都是这个原因，表现为 8087 `ECONNREFUSED`、日志里什么都没有）。
 >    启动脚本里给 worker 单独一份 `t24-worker.log / .err`。
 > 2. **预检要直连探，且别把「200 但没有 ACAO」当缺陷** —— 修完闸门后 catalog / knowledge / worker / media
->    直连 `OPTIONS` 都是 **200**（修前 500），但**只有 chat 带 `Access-Control-Allow-Origin`**
->    （chat 有自己的 `CorsConfig`；其余服务没有 CORS 配置，跨域由**网关**负责）。
+>    直连 `OPTIONS` 都是 **200**（修前 500），但**只有 chat 带 `Access-Control-Allow-Origin`**。
+>    🔴 **别以为「网关会补 CORS 头」**（2026-12-09 be-knowledge 核实，仓库里没有依据）：
+>    `grep -rn "Cors|cors"` 在 `smartqa-gateway` 与 `smartqa-common` 的 Java 源码里**零命中**，
+>    全仓 `globalcors` 也零命中；`app.cors.*`（`application-common.yml`）的**唯一读者是 chat 的 `CorsConfig`**，
+>    knowledge / media / catalog / worker **本来就不发 CORS 头**。
+>    当前前端走 `/api` **同源**（dev 走 vite proxy、生产走 nginx 剥前缀），**正常链路根本不产生跨域请求**；
+>    生产若前面有 nginx 补头，**仓库里看不到，需要时直接问运维**。
 >    经网关探到的 200 是**网关代答**的，不算数 —— 验收必须直连各服务端口。
+>    （另：网关**不依赖 common**，所以它也**没有 `ApiExceptionHandler`** —— 描述跨服务行为时别把它当成有业务异常处理的服务。）
 > 3. 全量包现在可以正常打：`mvn -o -DskipTests package`（会编译测试）在 `48b2838` 之后 **11 模块全 SUCCESS**
 >    （integration-tests 的 `ChatMapper` 签名已补齐）。
 
