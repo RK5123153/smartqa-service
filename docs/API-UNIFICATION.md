@@ -79,235 +79,244 @@
 
 ---
 
-## 3. 全量映射表（46 个 Controller，一个不漏）
+## 3. 全量清单（**现状表** + **历史 old→new 映射**）
 
-### 3.0 清单来源
-
-`docs/_scan_ctrl.py` 扫描 `smartqa-*/src/main/java/**/*Controller.java`（排除 `/src/test/`、
-`@RestControllerAdvice`、`OpenApiConfig`，**并先剥掉注释** —— javadoc 里也会写
-`@RequestMapping("/v13/settings")` 这类例子，不剥会被当成真端点），结果写入
-`docs/_controller-inventory.md`。**实测 47 个**（46 个既有 + be-auth 新增的 `AuthController`）。重新扫描：
-
-```bash
-cd smartqa-service && python docs/_scan_ctrl.py
-```
-
-⚠️ 扫描会漏掉**没有类级 `@RequestMapping`、方法级路径又带完整前缀**的写法。
-本轮已核对：47 个 Controller 全部有类级 `@RequestMapping`（或 `/internal` 前缀），
-所以基线是完整的。**改完后请重跑一次扫描**，把 `_controller-inventory.md` 的行数和本表逐行对一遍。
-
-⚠️ **扫描脚本踩过的两个坑**（已修，写在这里免得下次重犯）：
-1. **注解参数带 `produces` / `consumes` 会被漏掉**。`@PostMapping(value = "/completion", produces = MediaType.TEXT_EVENT_STREAM_VALUE)`
-   这种写法，正则如果要求「路径后面紧跟 `)`」就一个都扫不到 —— 实际漏了
-   `ChatCompletionController`（整个 Controller）、`SpeechController`（整个 Controller）、
-   `CustomerChatController` 的 `/chat`、`AiCustomerServiceController` 的 `/md/upload`。
-   现在手动配平括号拿整个参数串，再从里面挑**第一个以 `/` 开头**的引号串。
-2. **必须先剥注释再扫注解**，否则 javadoc 里的示例路径会被记成真端点。
-
-#### 3.0.1 ⚠️ 三个「端点数」口径必须分清，否则文档会继续骗人
-
-| 口径 | 数量 | 含义 |
-|---|---|---|
-| **源码端点总数** | **238** | 全仓 **41** 个 Controller 的全部方法级映射（T04~T10 落地后 consolidations 少了 6 个类） |
-| ├ **对外端点** | **231** | **本轮要统一路径的就是这批** |
-| └ **内部端点** | **7** | `/internal/catalog`(**2**：`/models` + `/agents/{id}`) + `/internal/memory`(2) + `/internal/retrieval`(3) —— **本轮不动**，网关继续 403。<br>`GET /internal/catalog/agents/{id}` 已由 `9258b8a` 补齐（见 §7.8） |
-| **回填端点** | **149** | 旧 `BACKFILL-API.md` 覆盖的那批 —— **是 230 的子集，不是全集** |
-
-⚠️ **旧文档说「149 个端点全部实测 LIVE」是对的，但只覆盖了回填能力**。
-源码里另外还有 **81 个对外端点**（`/v2`~`/v12/ai`、`/ai`、`/chat`、`/admin`、`/mcp/ai`、
-`/customer-service/**` 等）**从来没进过任何接口文档** —— 前端按旧文档写就会漏掉这些能力。
-`_gen_api_doc.py` 现在按 **236 全量**生成，并把「文档有源码没有（幽灵端点）/ 源码有文档没记（漏记端点）」
-的 diff 单独列成一节（见 `BACKFILL-API.md` 的「已知偏差」）。
-
-⚠️ **数法会随代码变**：be-auth 落地前是 232（= 236 − auth 的 4 个）。
-qa 的 `tools/qa/extract-endpoints.ps1` 是独立实现，可以交叉验证 —— 两边数不一致就说明有一方漏扫。
-
-按模块分布（实测，T04~T10 落地后）：catalog 87 · memory 56 · chat 44 · knowledge 28 · media 16 · retrieval 3 · auth 4 = **238**。
-
-### 3.1 smartqa-catalog（11 个）
-
-| # | Controller | 旧 base | 新 base | 方法段处理 |
-|---|---|---|---|---|
-| 1 | `InternalCatalogController` | `/internal/catalog` | **不变** | — |
-| 2 | `ModelCatalogController` | `/v13` | **`/v1/models`** | 唯一方法 `GET /models` 的段与 domain 同词（R6）→ **删掉**，变成 `GET /v1/models` |
-| 3 | `AgentController` | `/v13/agent` | **`/v1/agents`** | 原样（**13 条**） |
-| 4 | `ToolboxEngineController` | `/v13/engine` | **`/v1/engines`** | 原样（38 条） |
-| 5 | `ToolboxModelController` | `/v13/models` | **`/v1/models`** | 原样（5 条） |
-| 6 | `ToolboxBrowserController` | `/v13/toolbox/browser` | **`/v1/browsers`** | 原样（`GET /status`） |
-| 7 | `ToolboxMcpServiceController` | `/v13/toolbox/mcp-service` | **`/v1/mcp-services`** | 原样（9 条） |
-| 8 | `ToolboxSkillController` | `/v13/toolbox/skill` | **`/v1/skills`** | 原样（7 条） |
-| 9 | `ToolboxToolsController` | `/v13/toolbox/tools` | **`/v1/tools`** | 原样（`GET /catalog`、`GET /selection`、`POST /selection`） |
-| 10 | `PromptController` | `/v3/ai` | **`/v1/prompts`** | `GET /prompt` 的 `prompt` 段与 domain 同词（R6）→ **删掉**，变成 `GET /v1/prompts`；其余原样（`/roles`、`/generate`、`/generateStream`） |
-| 11 | `PromptTemplateController` | `/v7/ai` | **`/v1/prompt-templates`** | 原样（`/generateStream`、`/generate`、`/template`、`/templates`） |
-
-> ✅ **#2 与 #5 已批准收敛为单个 Controller 类。**
-> `AiModelDO`（`AiModelDO.java:25`）与 `ToolboxModelDO`（`ToolboxModelDO.java:27`）映射的是**同一张表 `t_ai_model`**
-> —— `ModelCatalogController`（GET 清单）与 `ToolboxModelController`（增删改 + 凭据）本来就是**一份数据的读写两半**，
-> 分两个类只是历史遗留。**收敛后统一挂 `/v1/models`**：
-> `GET /v1/models`（清单）、`POST /v1/models/create|update|delete`、`POST /v1/models/credential/update|status`。
+> ⚠️ **本节是派生数据，由 `docs/_gen_unification_tables.py` 生成，不要手改。**
+> 重新生成：`python docs/_scan_ctrl.py && python docs/_gen_unification_tables.py`
 >
-> ⚠️ **收敛前（过渡期）两个类共存也安全**：方法路径不重叠（`GET /v1/models` vs `POST /v1/models/create` 等），
-> Spring 能正常启动。**但不要把「共享 base」当长期结论** —— 收敛后就不存在这个问题了。
->
-> ⚠️ **`roles` 不单开 domain**（team-lead 裁决）：`/v3/ai/roles` → `GET /v1/prompts/roles`，
-> 和 `GET /v1/prompts`、`GET /v1/prompts/generate` 同属一条「取角色 → 取提示词 → 生成」链路，拆开反而割裂。
->
-> ⚠️ **`/v7/ai/**` 必须独立成 `/v1/prompt-templates`，不许并进 `/v1/prompts`**：
-> `PromptTemplateController` 的 `POST /v7/ai/generate` 和 `PromptController` 的 `GET /v3/ai/generate`
-> 如果都落到 `/v1/prompts/generate`，同一个路径上会挂**两个不同 Controller 的不同动词方法** —— 收敛成一个类之前
-> 这在 Spring 里是 ambiguous mapping（启动直接失败），收敛之后也会让前端分不清该用哪个。
+> **为什么拆成两张表**：路径统一**已经落地**，源码里现在只有 `/v1/**` 和 `/internal/**`。
+> 「现状表」回答「现在有什么」；「历史映射」回答「旧调用方打到哪」—— 后者只在
+> **网关别名还没下线**的这一个周期里有意义，下线后整张表都可以删。
 
-### 3.2 smartqa-chat（10 个）
+### 3.0 口径
 
-| # | Controller | 旧 base | 新 base | 方法段处理 |
-|---|---|---|---|---|
-| 12 | `ChatController` | `/ai` | **`/v1/chat-models`** | 原样（`GET /generate`、`GET /generateStream`） |
-| 13 | `ChatCompletionController` | `/chat` | **`/v1/chat`** | `POST /completion` → **`POST /v1/chat/completions`**（team-lead 裁决，见下） |
-| 14 | `CustomerChatController` | `/customer-service` | **`/v1/customer-services`** | 原样（`POST /md/search`、`POST /chat`） |
-| 15 | `McpChatClientController` | `/mcp/ai` | **`/v1/mcp-chats`** | 原样（`GET /generateStream`、`GET /generate`） |
-| 16 | `ArtifactController` | `/v13/artifact` | **`/v1/artifacts`** | 原样（`/list`、`/delete`、`GET /download`、`GET /content`、`GET /categories`） |
-| 17 | `AutomationController` | `/v13/automation` | **`/v1/automations`** | 原样（15 条，含 `GET /options`、`/runs/list`、`/run/cancel`、`/grant/*`） |
-| 18 | `NotificationController` | `/v13/notification` | **`/v1/notifications`** | 原样（`GET /list`、`POST /read`） |
-| 19 | `ChatClientController` | `/v2/ai` | **`/v1/chat`** | 原样（`GET /generate`、`GET /generateStream`、`GET /tools`、`GET /chats/{chatId}`、`POST /feedback`） |
-| 20 | `ManualMemoryController` | `/v4/ai` | **`/v1/manual-memories`** | 原样（`GET /generate`、`GET /generateStream`、`GET /chats`、`GET /chats/{chatId}`、`DELETE /chats/{chatId}`） |
-| 21 | `StructuredOutputController` | `/v8/ai` | **`/v1/structured-outputs`** | 原样（`GET /actor/films`、`/language-info`、`/city-list`、`/book-info`） |
+| 项 | 数量 |
+|---|---|
+| Controller 类 | **41** |
+| 方法级端点 | **238**（对外 **231** + 内部 **7**） |
+| 网关路由 | **51** 条（6 条业务 + 2 条 403 拦截 + 43 条旧路径别名） |
 
-> ⚠️ **#19 改走 `/v1/chat`（team-lead 裁决）**：早先映射成 `/v1/chat-clients`，但 chat 的
-> `GET /v2/ai/tools`（`ChatClientController.toolRegistry.describe()`）会和 catalog 的
-> `/v13/toolbox/tools/**` → `/v1/tools/**` **抢同一个 `/v1/tools` 前缀** —— 两个服务只能路由给一个。
-> 现在 chat 整段走 `/v1/chat/**`，`/v1/tools/**` 留给 catalog 的工具目录与启停选择。
->
-> ⚠️ **`/v1/chat/**`（chat 服务）与 `/v1/chats/**`（memory + chat 的 completion）只差一个字母**，
-> 路径不重叠（`/v1/chat/**` 不匹配 `/v1/chats/...`），但**极易写错**。
-> 前端 / 网关 / 文档里看到 `/v1/chat` 请确认是不是想写 `/v1/chats`。
->
-> ✅ **#13 已改挂 `/v1/chat/completions`（team-lead 2026-12-06 裁决）**，**不再和 memory 抢 `/v1/chats`**。
-> 理由：memory 的 `/v1/chats/**` 上有 `ChatSessionController` 的 `GET|DELETE /v1/chats/{uuid}` 会吃字面量路径（§7.2），
-> 把 completion 挂在 `/v1/chats` 就得再加一条「网关必须把更具体的路由排在前面」的硬约束 ——
-> **而本次重构的目的正是消灭这类陷阱**。
->
-> 现在：**`/v1/chat/**` 整段归 chat 服务，`/v1/chats/**` 整段归 memory 服务**，跨服务同 domain 的情况从 1 处降到 **0 处**。
-> ⚠️ 但 `/v1/chat` 与 `/v1/chats` **只差一个字母**，极易写错 —— 前端 / 网关 / 文档里看到请确认。
-> ⚠️ **旧路径别名仍然要靠顺序区分**：`/chat/completion`（chat）必须排在 `/chat/**`（memory）前面（§4.2 G1）。
+- **端点数只数方法级映射**（`@GetMapping` / `@PostMapping` / …）。类级 `@RequestMapping`
+  是前缀、**不是端点** —— 早先被误记成 `ANY /<base>` 条目，导致每个 Controller 的端点数都 +1，已修。
+- **`/internal/**` 本轮不动**，网关继续 403（`block-internal`）。
+- 完整逐端点明细见 `docs/_controller-inventory.md`（由 `docs/_scan_ctrl.py` 生成）。
 
-### 3.3 smartqa-memory（15 个）
+### 3.1 现状表 —— 每个 Controller 现在挂在哪
 
-| # | Controller | 旧 base | 新 base | 方法段处理 |
-|---|---|---|---|---|
-| 22 | `AdminController` | `/admin` | **`/v1/admins`** | 原样（`GET /chats`、`DELETE /chats/{chatId}`、`GET /chats/{chatId}/memory`、`DELETE /chats`、`POST /chats/migrate-from-files`） |
-| 23 | `ChatDeleteController` | `/chat` | **`/v1/chats`** | 原样（`POST /delete`） |
-| 24 | `ChatListController` | `/chat` | **`/v1/chats`** | 原样（`POST /list`） |
-| 25 | `ChatMessageController` | `/chat` | **`/v1/chats`** | 原样（`POST /message/list`） |
-| 26 | `ChatTurnController` | `/chat` | **`/v1/chats`** | 原样（`DELETE /{uuid}/last-turn`） |
-| 27 | `NewChatController` | `/chat` | **`/v1/chats`** | 原样（`POST /new`） |
-| 28 | `ChatSummaryController` | `/chat/summary` | **`/v1/chats/summary`** | 原样（`POST /rename`） |
-| 29 | `InternalMemoryController` | `/internal/memory` | **不变** | — |
-| 30 | `ChatSessionController` | `/v13` | **`/v1/chats`** | 唯一方法 `/chats/{uuid}` 的 `chats` 段与 domain 同词（R6）→ **删掉**，变成 `GET /v1/chats/{uuid}`、`DELETE /v1/chats/{uuid}` |
-| 31 | `ApiKeyController` | `/v13/apikey` | **`/v1/api-keys`** | 原样（`/list`、`/create`、`/update`、`/delete`） |
-| 32 | `AuditLogController` | `/v13/audit` | **`/v1/audit-logs`** | 原样（`POST /list`） |
-| 33 | `MemberController` | `/v13/member` | **`/v1/members`** | 原样（`/list`、`/invite`、`/update-role`、`/delete`、`/leave`） |
-| 34 | `OrganizationController` | `/v13/org` | **`/v1/organizations`** | 原样（22 条，含 `/member/*`、`/join-request/*`、`/agent-share/*`、`/tenant-search`） |
-| 35 | `SettingsController` | `/v13/settings` | **`/v1/settings`** | 原样（`GET ""`（根）、`POST /update`、`GET /assistant`、`POST /assistant/update`、`GET /memory`、`POST /memory/update`、`POST /memory/enabled`） |
-| 36 | `TenantController` | `/v13/tenant` | **`/v1/tenants`** | 原样（`GET /info`、`POST /update`） |
+**`smartqa-auth`**（1 个类 / 4 个端点）
 
-> ⚠️ **`/v1/chats/{uuid}`（#30）会吃掉字面量路径**。`ChatSessionController` 的
-> `GET|DELETE /v1/chats/{uuid}` 在 Spring 里会匹配 `/v1/chats/completion`、`/v1/chats/new`、`/v1/chats/list`。
-> 今天 `GET /v13/chats/{uuid}` 也有同样的问题，但那时候 `/v13/chats` 和 `/chat` 是两个前缀，**撞不到**；
-> 统一到 `/v1/chats` 之后**风险变成真实的**。**强烈建议 memory 侧把路径变量约束成 UUID 格式**：
-> `@GetMapping("/{uuid:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}}")`。
-> 这条**不是可选项** —— 见 §7.2。
-
-### 3.4 smartqa-knowledge（4 个）
-
-| # | Controller | 旧 base | 新 base | 方法段处理 |
-|---|---|---|---|---|
-| 37 | `AiCustomerServiceController` | `/customer-service` | **拆成两个**（见下） | 见下 |
-| 38 | `PreviewController` | `/customer-service/file` | **`/v1/files`** | 原样（`GET /{id}/pdf`、`GET /{id}/preview`） |
-| 39 | `FolderController` | `/customer-service/folder` | **`/v1/folders`** | 原样（`GET /tree`、`POST /move`、`POST /rename`、`POST /file/list`、`POST /delete`） |
-| 40 | `RuntimeController` | `/customer-service/runtime` | **`/v1/queues`** | `GET /queue/list` 的 `queue` 段与 domain 同词（R6）→ 删 → `GET /v1/queues/list`；其余原样（`POST /task/list`、`POST /task/action`、`POST /task/purge-archived`） |
-
-**#37 `AiCustomerServiceController` 是全表唯一需要拆 base 的 Controller**（**17** 条方法分属两个资源集合）：
-
-| 旧路径 | 新路径 | 说明 |
-|---|---|---|
-| `GET /customer-service/knowledge-base/list` | `GET /v1/knowledge-bases/list` | `knowledge-base` 段与 domain 同词 → 删 |
-| `POST /customer-service/knowledge-base/list-all` | `POST /v1/knowledge-bases/list-all` | 同上 |
-| `POST /customer-service/knowledge-base/create` | `POST /v1/knowledge-bases/create` | 同上 |
-| `POST /customer-service/knowledge-base/update` | `POST /v1/knowledge-bases/update` | 同上 |
-| `POST /customer-service/knowledge-base/delete` | `POST /v1/knowledge-bases/delete` | 同上 |
-| `POST /customer-service/knowledge-base/detail` | `POST /v1/knowledge-bases/detail` | 同上 |
-| `POST /customer-service/md/upload` | `POST /v1/files/md/upload` | `md` 不是 domain 同词 → 保留 |
-| `POST /customer-service/file/check` | `POST /v1/files/check` | `file` 段与 domain 同词 → 删 |
-| `POST /customer-service/file/upload-chunk` | `POST /v1/files/upload-chunk` | 同上 |
-| `POST /customer-service/file/merge-chunk` | `POST /v1/files/merge-chunk` | 同上 |
-| `POST /customer-service/file/list` | `POST /v1/files/list` | 同上 |
-| `POST /customer-service/file/remark` | `POST /v1/files/remark` | 同上 |
-| `POST /customer-service/file/re-vectorize` | `POST /v1/files/re-vectorize` | 同上 |
-| `POST /customer-service/file/delete` | `POST /v1/files/delete` | 同上 |
-| `POST /customer-service/file/delete-upload` | `POST /v1/files/delete-upload` | 同上 |
-| `GET /customer-service/file/{id}/content` | `GET /v1/files/{id}/content` | 同上 |
-| `GET /customer-service/file/{id}/status` | `GET /v1/files/{id}/status` | 同上 |
-
-⚠️ **这是显式的行为变更点**：`AiCustomerServiceController` 的类级 `@RequestMapping` **必须拆掉**，
-改成方法级 `@RequestMapping`（或拆成两个 Controller）。**怎么拆由 be-knowledge 决定**，
-但**上面 17 条目标路径一个都不能变** —— 网关别名和前端都按这张表写。
-
-### 3.5 smartqa-media（5 个）
-
-| # | Controller | 旧 base | 新 base | 方法段处理 |
-|---|---|---|---|---|
-| 41 | `Text2ImgController` | `/v10/ai` | **`/v1/images`** | `GET/POST /text2img` 原样；`GET /image/{name}` 的 `image` 段与 domain 同词（R6）→ 删 → `GET /v1/images/{name}` |
-| 42 | `Text2AudioController` | `/v11/ai` | **`/v1/audios`** | `GET/POST /text2audio` 原样；`GET /audio/{name}` 的 `audio` 段同词 → 删 → `GET /v1/audios/{name}`；`GET /voices` 原样 |
-| 43 | `Text2VideoController` | `/v12/ai` | **`/v1/videos`** | 原样（`GET/POST /text2video`、`GET /text2video/stream`、`GET /task/{taskId}`、`GET /file/{name}`） |
-| 44 | `SpeechController` | `/v2/ai` | **`/v1/speeches`** | 唯一方法 `POST /speech` 的段与 domain 同词（R6）→ **删掉** → `POST /v1/speeches` |
-| 45 | `MultimodalController` | `/v9/ai` | **`/v1/multimodal-chats`** | 原样（`GET/POST /generateStream`、`GET /generate`） |
-
-### 3.6 smartqa-retrieval（1 个）
-
-| # | Controller | 旧 base | 新 base | 方法段处理 |
-|---|---|---|---|---|
-| 46 | `RetrievalController` | `/internal/retrieval` | **不变** | — |
-
-### 3.7 smartqa-auth（1 个 · be-auth 本轮新建）
-
-| # | Controller | 旧 base | 新 base | 方法段处理 |
-|---|---|---|---|---|
-| 47 | `AuthController` | **无**（直接按新规范落地） | **`/v1/auth`** | 原样（`POST /login`、`GET /me`、`POST /logout`、`POST /password`） |
-
-> ✅ **这个 Controller 不需要任何映射**：be-auth 落地时直接就用了 `/v1/auth`，符合本规范。
-> **不需要旧路径别名**（从来没有旧调用方）。网关只需要一条 `/v1/auth/** → lb://smartqa-auth` 的新路由。
->
-> ⚠️ **R2 的一个已批准例外**：`auth` 不是复数名词（它是抽象名词）。
-> 本规范对**已在用的 domain** 不追溯改写 —— `/v1/auth` 是业界通行写法（`/auth/login`、`/auth/me`），
-> 改成 `auths` 反而更别扭。**记为「R2 的例外，单独批准」**，下轮不重开。
->
-> 服务信息：`spring.application.name=smartqa-auth`、端口 **8088**、t_user 落在 `pg_chat`。
-
-### 3.8 新 domain 全集（36 个）与归属服务
-
-| domain | 服务 | domain | 服务 |
+| Controller | base | 端点数 | @Tag |
 |---|---|---|---|
-| `auth` | **auth** | `artifacts` | chat |
-| `agents` | catalog | `automations` | chat |
-| `models` | catalog | `notifications` | chat |
-| `engines` | catalog | `knowledge-bases` | knowledge |
-| `tools` | catalog | `files` | knowledge |
-| `mcp-services` | catalog | `folders` | knowledge |
-| `skills` | catalog | `queues` | knowledge |
-| `browsers` | catalog | `images` | media |
-| `prompts` | catalog | `audios` | media |
-| `prompt-templates` | catalog | `videos` | media |
-| `chats` | **chat（`/completion`）+ memory（其余）** | `speeches` | media |
-| `customer-services` | chat | `multimodal-chats` | media |
-| `chat-models` | chat | `admins` | memory |
-| `chat` | chat | `api-keys` | memory |
-| `manual-memories` | chat | `audit-logs` | memory |
-| `mcp-chats` | chat | `members` | memory |
-| `structured-outputs` | chat | `organizations` | memory |
-| | | `settings` | memory |
-| | | `tenants` | memory |
+| `AuthController` | `/v1/auth` | 4 | 鉴权 |
 
----
+**`smartqa-catalog`**（10 个类 / 87 个端点）
+
+| Controller | base | 端点数 | @Tag |
+|---|---|---|---|
+| `InternalCatalogController` | `/internal/catalog` | 2 | — |
+| `AgentController` | `/v1/agents` | 13 | 智能体 |
+| `ToolboxBrowserController` | `/v1/browsers` | 1 | 工具箱 · 浏览器连接 |
+| `ToolboxEngineController` | `/v1/engines` | 38 | 工具箱 · 引擎配置 |
+| `ToolboxMcpServiceController` | `/v1/mcp-services` | 9 | 工具箱 · MCP 服务 |
+| `ToolboxModelController` | `/v1/models` | 6 | 工具箱 · 模型清单 |
+| `PromptTemplateController` | `/v1/prompt-templates` | 4 | 对话 · 提示词模板 |
+| `PromptController` | `/v1/prompts` | 4 | 对话 · Prompt 与消息角色 |
+| `ToolboxSkillController` | `/v1/skills` | 7 | 工具箱 · 技能 |
+| `ToolboxToolsController` | `/v1/tools` | 3 | 工具箱 · 工具目录 |
+
+**`smartqa-chat`**（10 个类 / 44 个端点）
+
+| Controller | base | 端点数 | @Tag |
+|---|---|---|---|
+| `ArtifactController` | `/v1/artifacts` | 5 | 产物库 |
+| `AutomationController` | `/v1/automations` | 15 | 自动化 · 定时任务 |
+| `ChatClientController` | `/v1/chat` | 5 | 对话 · ChatClient + 会话记忆 |
+| `ChatCompletionController` | `/v1/chat` | 1 | 对话 · 流式对话 |
+| `ChatController` | `/v1/chat-models` | 2 | 对话 · ChatModel 直连 |
+| `CustomerChatController` | `/v1/customer-services` | 2 | AI 客服 · 问答 |
+| `ManualMemoryController` | `/v1/manual-memories` | 5 | 对话 · 手写聊天记忆 |
+| `McpChatClientController` | `/v1/mcp-chats` | 2 | 对话 · MCP 工具 |
+| `NotificationController` | `/v1/notifications` | 3 | 站内通知 |
+| `StructuredOutputController` | `/v1/structured-outputs` | 4 | 对话 · 结构化输出 |
+
+**`smartqa-knowledge`**（5 个类 / 28 个端点）
+
+| Controller | base | 端点数 | @Tag |
+|---|---|---|---|
+| `KnowledgeFileController` | `/v1/files` | 11 | 知识库文件 |
+| `PreviewController` | `/v1/files` | 2 | 文件预览 |
+| `FolderController` | `/v1/folders` | 5 | 知识库文件夹 |
+| `KnowledgeBaseController` | `/v1/knowledge-bases` | 6 | 知识库 |
+| `RuntimeController` | `/v1/queues` | 4 | 任务队列 |
+
+**`smartqa-media`**（5 个类 / 16 个端点）
+
+| Controller | base | 端点数 | @Tag |
+|---|---|---|---|
+| `Text2AudioController` | `/v1/audios` | 4 | 语音 · 文生音频 |
+| `Text2ImgController` | `/v1/images` | 3 | 对话 · 文生图 |
+| `MultimodalController` | `/v1/multimodal-chats` | 3 | 对话 · 多模态(看图说话) |
+| `SpeechController` | `/v1/speeches` | 1 | 语音 · TTS |
+| `Text2VideoController` | `/v1/videos` | 5 | 视频 · 图生视频 |
+
+**`smartqa-memory`**（9 个类 / 56 个端点）
+
+| Controller | base | 端点数 | @Tag |
+|---|---|---|---|
+| `InternalMemoryController` | `/internal/memory` | 2 | — |
+| `AdminController` | `/v1/admins` | 5 | 管理 · 内部运维 |
+| `ApiKeyController` | `/v1/api-keys` | 4 | API 密钥 |
+| `AuditLogController` | `/v1/audit-logs` | 1 | 审计日志 |
+| `ChatSessionController` | `/v1/chats` | 8 | 对话 · 会话 |
+| `MemberController` | `/v1/members` | 5 | 成员 |
+| `OrganizationController` | `/v1/organizations` | 22 | 组织 |
+| `SettingsController` | `/v1/settings` | 7 | 设置 |
+| `TenantController` | `/v1/tenants` | 2 | 空间 |
+
+**`smartqa-retrieval`**（1 个类 / 3 个端点）
+
+| Controller | base | 端点数 | @Tag |
+|---|---|---|---|
+| `RetrievalController` | `/internal/retrieval` | 3 | — |
+
+### 3.2 现状表里必须知道的三件事
+
+#### ① 两个 base 被两个 Controller 共用（**已批准，靠方法段错开**）
+
+| base | 共用的类 | 端点数 | 为什么不冲突 |
+|---|---|---|---|
+| `/v1/chat` | `ChatClientController` + `ChatCompletionController` | 5 / 1 | 方法段完全错开，Spring 不会 ambiguous mapping；由 `ControllerPathTests` 的 `SHARED_DOMAIN_ALLOWLIST` 钉住 |
+| `/v1/files` | `KnowledgeFileController` + `PreviewController` | 11 / 2 | 方法段完全错开，Spring 不会 ambiguous mapping；由 `ControllerPathTests` 的 `SHARED_DOMAIN_ALLOWLIST` 钉住 |
+
+⚠️ **新增共用 base 必须先在本文件立项**，然后加进
+`smartqa-chat/src/test/java/com/smartqa/chat/controller/ControllerPathTests.java`
+的 `SHARED_DOMAIN_ALLOWLIST` —— 否则 `noDomainSharedAcrossControllerClasses` 会红。
+同一个 domain 归两个类意味着「谁负责这个 domain」要靠读方法段才能看出来，很容易撞车。
+
+#### ② `/v1/chats/{uuid}` 会吃掉字面量路径
+
+`ChatSessionController`（memory）的 `GET|DELETE /v1/chats/{uuid}` 在 Spring 里会匹配
+`/v1/chats/completion`、`/v1/chats/new`、`/v1/chats/list` 等字面量路径。
+**memory 侧必须把路径变量约束成 UUID 格式**：
+`@GetMapping("/{uuid:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}}")`。
+（注意：主聊天接口已经迁到 `/v1/chat/completions`，不在 `/v1/chats` 下，
+所以**跨服务抢路由**的风险已经没了；剩下的是 **memory 内部**的遮蔽。）
+
+#### ③ `/v1/settings` 根路径与子路径共存
+
+`SettingsController` 同时提供 `GET /v1/settings`（根）和 `POST /v1/settings/update`、
+`GET /v1/settings/assistant` 等子路径。网关别名因此要写**两条**
+（`legacy-v13-settings-root` 精确匹配根 + `legacy-v13-settings` 通配子路径）。
+
+### 3.3 domain → 服务 对照
+
+| domain | 服务 | 声明它的 Controller |
+|---|---|---|
+| `admins` | memory | `AdminController` |
+| `agents` | catalog | `AgentController` |
+| `api-keys` | memory | `ApiKeyController` |
+| `artifacts` | chat | `ArtifactController` |
+| `audios` | media | `Text2AudioController` |
+| `audit-logs` | memory | `AuditLogController` |
+| `auth` | auth | `AuthController` |
+| `automations` | chat | `AutomationController` |
+| `browsers` | catalog | `ToolboxBrowserController` |
+| `chat` | chat | `ChatClientController`、`ChatCompletionController` |
+| `chat-models` | chat | `ChatController` |
+| `chats` | memory | `ChatSessionController` |
+| `customer-services` | chat | `CustomerChatController` |
+| `engines` | catalog | `ToolboxEngineController` |
+| `files` | knowledge | `KnowledgeFileController`、`PreviewController` |
+| `folders` | knowledge | `FolderController` |
+| `images` | media | `Text2ImgController` |
+| `knowledge-bases` | knowledge | `KnowledgeBaseController` |
+| `manual-memories` | chat | `ManualMemoryController` |
+| `mcp-chats` | chat | `McpChatClientController` |
+| `mcp-services` | catalog | `ToolboxMcpServiceController` |
+| `members` | memory | `MemberController` |
+| `models` | catalog | `ToolboxModelController` |
+| `multimodal-chats` | media | `MultimodalController` |
+| `notifications` | chat | `NotificationController` |
+| `organizations` | memory | `OrganizationController` |
+| `prompt-templates` | catalog | `PromptTemplateController` |
+| `prompts` | catalog | `PromptController` |
+| `queues` | knowledge | `RuntimeController` |
+| `settings` | memory | `SettingsController` |
+| `skills` | catalog | `ToolboxSkillController` |
+| `speeches` | media | `SpeechController` |
+| `structured-outputs` | chat | `StructuredOutputController` |
+| `tenants` | memory | `TenantController` |
+| `tools` | catalog | `ToolboxToolsController` |
+| `videos` | media | `Text2VideoController` |
+
+⚠️ **`chat` 这个 domain 的两个 Controller 分属两个服务**：
+`ChatClientController` + `ChatCompletionController`（chat 服务）都在 `/v1/chat` 下，
+而 `/v1/chats`（**多个 s**）是 memory 的会话域 —— **别把这两个 domain 搞混**，
+它们只差一个字母。
+
+### 3.4 历史 old→new 映射（**仅在别名存续期间有效**）
+
+> **真源是网关 `application.yml` 的 `legacy-*` 路由** —— 每条 `RewritePath` 就是一次 old→new。
+> 前端 / 运维脚本要判断「旧路径现在打到哪」，看这张表；
+> 要判断「能不能删别名」，看 §4.3 的下线清单与判定条件。
+
+| # | 旧路径 | → | 新路径 | 服务 | 网关 route id |
+|---|---|---|---|---|---|
+| 1 | `/chat/completion` | → | `/v1/chat/completions` | chat | `legacy-chat-completion` |
+| 2 | `/chat/**` | → | `/v1/chats/**` | memory | `legacy-chat` |
+| 3 | `/customer-service/chat / /customer-service/md/search` | → | `/v1/customer-services/**` | chat | `legacy-cs-chat` |
+| 4 | `/customer-service/knowledge-base/**` | → | `/v1/knowledge-bases/**` | knowledge | `legacy-cs-knowledge-base` |
+| 5 | `/customer-service/md/upload` | → | `/v1/files/md/upload` | knowledge | `legacy-cs-md-upload` |
+| 6 | `/customer-service/file/**` | → | `/v1/files/**` | knowledge | `legacy-cs-file` |
+| 7 | `/customer-service/folder/**` | → | `/v1/folders/**` | knowledge | `legacy-cs-folder` |
+| 8 | `/customer-service/runtime/queue/**` | → | `/v1/queues/**` | knowledge | `legacy-cs-runtime-queue` |
+| 9 | `/customer-service/runtime/task/**` | → | `/v1/queues/task/**` | knowledge | `legacy-cs-runtime-task` |
+| 10 | `/v13/models` | → | `/v1/models` | catalog | `legacy-v13-models-root` |
+| 11 | `/v13/models/**` | → | `/v1/models/**` | catalog | `legacy-v13-models` |
+| 12 | `/v13/agent/**` | → | `/v1/agents/**` | catalog | `legacy-v13-agent` |
+| 13 | `/v13/engine/**` | → | `/v1/engines/**` | catalog | `legacy-v13-engine` |
+| 14 | `/v13/toolbox/tools/**` | → | `/v1/tools/**` | catalog | `legacy-v13-toolbox-tools` |
+| 15 | `/v13/toolbox/mcp-service/**` | → | `/v1/mcp-services/**` | catalog | `legacy-v13-toolbox-mcp-service` |
+| 16 | `/v13/toolbox/skill/**` | → | `/v1/skills/**` | catalog | `legacy-v13-toolbox-skill` |
+| 17 | `/v13/toolbox/browser/**` | → | `/v1/browsers/**` | catalog | `legacy-v13-toolbox-browser` |
+| 18 | `/v13/artifact/**` | → | `/v1/artifacts/**` | chat | `legacy-v13-artifact` |
+| 19 | `/v13/automation/**` | → | `/v1/automations/**` | chat | `legacy-v13-automation` |
+| 20 | `/v13/notification/**` | → | `/v1/notifications/**` | chat | `legacy-v13-notification` |
+| 21 | `/v13/org/**` | → | `/v1/organizations/**` | memory | `legacy-v13-org` |
+| 22 | `/v13/member/**` | → | `/v1/members/**` | memory | `legacy-v13-member` |
+| 23 | `/v13/tenant/**` | → | `/v1/tenants/**` | memory | `legacy-v13-tenant` |
+| 24 | `/v13/audit/**` | → | `/v1/audit-logs/**` | memory | `legacy-v13-audit` |
+| 25 | `/v13/apikey/**` | → | `/v1/api-keys/**` | memory | `legacy-v13-apikey` |
+| 26 | `/v13/settings` | → | `/v1/settings` | memory | `legacy-v13-settings-root` |
+| 27 | `/v13/settings/**` | → | `/v1/settings/**` | memory | `legacy-v13-settings` |
+| 28 | `/v13/chats/**` | → | `/v1/chats/**` | memory | `legacy-v13-chats` |
+| 29 | `/v2/ai/speech` | → | `/v1/speeches` | media | `legacy-v2ai-speech` |
+| 30 | `/v2/ai/**` | → | `/v1/chat/**` | chat | `legacy-v2ai` |
+| 31 | `/v3/ai/prompt` | → | `/v1/prompts` | catalog | `legacy-v3ai-prompt` |
+| 32 | `/v3/ai/**` | → | `/v1/prompts/**` | catalog | `legacy-v3ai` |
+| 33 | `/v4/ai/**` | → | `/v1/manual-memories/**` | chat | `legacy-v4ai` |
+| 34 | `/v7/ai/**` | → | `/v1/prompt-templates/**` | catalog | `legacy-v7ai` |
+| 35 | `/v8/ai/**` | → | `/v1/structured-outputs/**` | chat | `legacy-v8ai` |
+| 36 | `/v9/ai/**` | → | `/v1/multimodal-chats/**` | media | `legacy-v9ai` |
+| 37 | `/v10/ai/image/**` | → | `/v1/images/**` | media | `legacy-v10ai-image` |
+| 38 | `/v10/ai/**` | → | `/v1/images/**` | media | `legacy-v10ai` |
+| 39 | `/v11/ai/audio/**` | → | `/v1/audios/**` | media | `legacy-v11ai-audio` |
+| 40 | `/v11/ai/**` | → | `/v1/audios/**` | media | `legacy-v11ai` |
+| 41 | `/v12/ai/**` | → | `/v1/videos/**` | media | `legacy-v12ai` |
+| 42 | `/mcp/ai/**` | → | `/v1/mcp-chats/**` | chat | `legacy-mcp-ai` |
+| 43 | `/ai/**` | → | `/v1/chat-models/**` | chat | `legacy-ai` |
+
+**403 拦截（不对外）**：`block-internal`、`block-admin`
+
+- `block-internal` 挡 `/internal/**`（含 `/api/internal/**`）—— 服务间接口，不该暴露到公网。
+- `block-admin` 挡 `/admin/**` **和** `/v1/admins/**`（含 `/api` 前缀）—— 运维接口从公网摘掉，
+  需要时**直连 memory 8085**；`AdminController` 的代码**保留未删**。见 §7.3。
+- ⚠️ 别名表里**没有** `/admin/**` —— 因为它已被 `block-admin` 挡掉，不是「忘了写」。
+
+**为什么旧前缀是逐条枚举、而不是 `/v13/**` 通配兜底**：
+漏掉的旧前缀会 **404（带 `requestId`，一眼看出是网关没命中）**，
+比「静默打到另一个服务」好排查。
+
 
 ## 4. 旧路径兼容策略与下线计划
 
@@ -329,69 +338,101 @@ qa 的 `tools/qa/extract-endpoints.ps1` 是独立实现，可以交叉验证 —
 | **G3** | **`/internal/**` 必须 403 拦截** | 服务间内部接口（检索 / 记忆 / 清单），暴露到公网等于把内部 API 敞开。保留 `block-internal` 路由（`Path=/internal/**,/api/internal/**` + `SetStatus=403`），且**必须排在所有路由最前面**。 |
 | **G4** | **`/admin/**` 与 `/v1/admins/**` 必须 403 拦截**（team-lead 2026-12-06 裁决） | 运维接口原本公开且完全无鉴权（§7.3）。现在和 `/internal/**` 一样从公网摘掉，运维需要时**直连 memory 8085**。`AdminController` 代码**保留不删**。**新旧路径都要挡**（`/admin/**`、`/api/admin/**`、`/v1/admins/**`、`/api/v1/admins/**`），否则新路径照样通。**这是行为变更**，见 §5.4。 |
 
-### 4.3 下线清单
+### 4.3 旧路径下线清单与判定条件
 
-别名保留**一个周期**。周期结束时按下面的判定条件逐条决定删还是留。
+> **本节是「下轮删别名」的依据。** 别名清单本身（43 条 old→new）见 **§3.4**，那是从网关 yml 生成的。
+> 本节回答三个问题：**现在还有谁在用？** **怎么判断？** **什么条件下可以删？**
 
-**判定条件（全部满足才能删）**：
+#### 4.3.1 当前调用方盘点（**只写核实过的，没核实的写清怎么核**）
 
-1. qa 的端点快照（任务 #13 / #25）显示该旧前缀**连续两次快照零命中**；
-2. 网关访问日志里该前缀**零请求**（`org.springframework.cloud.gateway` 打到 INFO 也能看到路由命中；需要更细的话临时开 DEBUG 观察一个周期）；
-3. 前端仓库 `src/api/**` 里 `grep -r "<旧前缀>"` **零结果**；
-4. 后端仓库 `grep -r "<旧前缀>"` 在 `docs/` 之外的**零结果**（文档里保留历史记录是允许的）。
-
-**下线清单（按前缀，删的时候整条 route 一起删）**：
-
-| 旧前缀 | 别名目标 | 备注 |
+| 调用方 | 状态 | 核实方式 / 结论 |
 |---|---|---|
-| `/v2/ai/**` | `/v1/chat/**` | 但 `/v2/ai/speech` → `/v1/speeches`，**两条独立 route** |
-| `/v3/ai/**` | `/v1/prompts/**` | |
-| `/v4/ai/**` | `/v1/manual-memories/**` | |
-| `/v7/ai/**` | `/v1/prompt-templates/**` | |
-| `/v8/ai/**` | `/v1/structured-outputs/**` | |
-| `/v9/ai/**` | `/v1/multimodal-chats/**` | |
-| `/v10/ai/**` | `/v1/images/**` | |
-| `/v11/ai/**` | `/v1/audios/**` | |
-| `/v12/ai/**` | `/v1/videos/**` | |
-| `/mcp/ai/**` | `/v1/mcp-chats/**` | |
-| `/ai/**` | `/v1/chat-models/**` | ⚠️ 别名 `Path=/ai/**` 很宽，但它是**精确前缀**匹配（不是 `/**`），不会吃到 `/v1/**` |
-| `/chat/**` | `/v1/chats/**`（memory） | ⚠️ `/chat/completion` → **`/v1/chat/completions`**（chat）**独立 route，排在前面** |
-| ~~`/admin/**`~~ | **已 403，不再有别名** | ✅ G4 裁决：运维接口从公网摘掉（§7.3 / §5.4）。`AdminController` 代码保留，运维直连 memory 8085 |
-| `/customer-service/**` | 按子路径分 5 条（见下） | ⚠️ 最复杂的一组 |
-| `/v13/agent/**` | `/v1/agents/**` | |
-| `/v13/models`、`/v13/models/**` | `/v1/models`、`/v1/models/**` | 两条都要（一条吃根路径） |
-| `/v13/engine/**` | `/v1/engines/**` | |
-| `/v13/toolbox/tools/**` | `/v1/tools/**` | |
-| `/v13/toolbox/mcp-service/**` | `/v1/mcp-services/**` | |
-| `/v13/toolbox/skill/**` | `/v1/skills/**` | |
-| `/v13/toolbox/browser/**` | `/v1/browsers/**` | |
-| `/v13/artifact/**` | `/v1/artifacts/**` | |
-| `/v13/automation/**` | `/v1/automations/**` | |
-| `/v13/notification/**` | `/v1/notifications/**` | |
-| `/v13/org/**` | `/v1/organizations/**` | |
-| `/v13/member/**` | `/v1/members/**` | |
-| `/v13/tenant/**` | `/v1/tenants/**` | |
-| `/v13/audit/**` | `/v1/audit-logs/**` | |
-| `/v13/apikey/**` | `/v1/api-keys/**` | |
-| `/v13/settings`、`/v13/settings/**` | `/v1/settings`、`/v1/settings/**` | 两条都要（一条吃根路径） |
-| `/v13/chats/**` | `/v1/chats/**` | |
+| **前端 `smartqa-web`** | ✅ **0 处真实调用** | 已跑自查（见下方命令）。`grep` 命中的 12 处 `/customer-service` **全是 `/v1/customer-services` 的子串**、1 处 `/admin` 是角色名注释 —— **不是调用** |
+| **后端 Java 源码** | ✅ **0 处** | 服务间调用全走 `/internal/**`（本轮未动）+ `GET /internal/catalog/agents/{id}`；已 `grep` 全仓 `smartqa-*/src/main`，无旧路径字面量 |
+| **外部系统 / 运维脚本 / curl 手册** | ⚠️ **未知 —— 必须实测** | 这类调用方不在两个仓库里，**grep 查不到**。判断方法见 §4.3.2 |
+| **网关自身的健康检查 / 探针** | ⚠️ **未知** | 若有外部 LB 打旧路径探针，同样只能靠日志发现 |
 
-**`/customer-service/**` 的 5 条别名（顺序敏感）**：
+**前端自查命令**（应输出为空）：
 
-| # | 旧路径 | 目标 | 服务 | 顺序 |
-|---|---|---|---|---|
-| 1 | `/customer-service/chat` | `/v1/customer-services/chat` | chat | **必须在前** |
-| 2 | `/customer-service/md/search` | `/v1/customer-services/md/search` | chat | **必须在前** |
-| 3 | `/customer-service/knowledge-base/**` | `/v1/knowledge-bases/**` | knowledge | |
-| 4 | `/customer-service/md/upload` | `/v1/files/md/upload` | knowledge | ⚠️ 与 #2 同前缀不同服务，靠**完整路径**区分 |
-| 5 | `/customer-service/file/**` | `/v1/files/**` | knowledge | |
-| 6 | `/customer-service/folder/**` | `/v1/folders/**` | knowledge | |
-| 7 | `/customer-service/runtime/**` | `/v1/queues/**` | knowledge | |
+```bash
+cd smartqa-web
+grep -rnoE "(^|[^a-zA-Z0-9_-])/(v13|v2|v3|v4|v7|v8|v9|v10|v11|v12)/[A-Za-z0-9_{}/*-]*" src/   | grep -v customer-services
+grep -rnoE "/(mcp/ai|customer-service|admin)/[A-Za-z0-9_{}/*-]*" src/ | grep -v customer-services
+```
 
-⚠️ **注意 #4 与 #5**：`/customer-service/md/upload` 改写成 `/v1/files/md/upload`，而 `/customer-service/file/check` 改写成 `/v1/files/check`。
-两条别名**改写结果不同**，不能用一条 `/customer-service/**` 通配糊过去。
+**后端自查命令**（应输出为空）：
 
----
+```bash
+cd smartqa-service
+grep -rnoE "\"/(v13|v2|v3|v4|v7|v8|v9|v10|v11|v12)/[A-Za-z0-9_{}/*.-]*\""   --include=*.java smartqa-*/src/main | grep -v customer-services
+```
+
+#### 4.3.2 「外部还有没有人用」怎么判断
+
+**别猜 —— 观察一个周期。** 两种办法，任选其一（推荐同时做）：
+
+1. **网关路由日志**（零改动，推荐）
+   把 `application.yml` 的 `logging.level.org.springframework.cloud.gateway` 临时调成 `DEBUG`，
+   观察一个周期。**只看 `legacy-*` 路由的命中记录** —— 新路径（`v1-*`）命中多少都不用管。
+   > ⚠️ 生产别长期开：每请求一行，日志会被刷爆。**观察完记得改回 `INFO`。**
+
+2. **临时加一条只计数不改写的 route**（需要改 yml，改完要重跑 `docs/_verify_gateway_routes.py`）
+   在所有 `legacy-*` 之前插一条只 `SetStatus=404` 的探针 route 记录命中数 ——
+   **本轮不做**，因为它会让旧路径直接不可用，等于提前下线。
+
+**观察周期建议**：至少覆盖「一个完整工作周」，且期间要有真实用户流量。
+少于这个长度会把「月底才跑的报表脚本」漏掉。
+
+#### 4.3.3 判定条件（**四条全满足才能删**）
+
+| # | 条件 | 怎么验 |
+|---|---|---|
+| **D1** | 端点快照里该旧前缀**连续两次零命中** | qa 的端点快照 diff（任务 #13 / #25 那一套） |
+| **D2** | 网关路由日志里该前缀**一个周期零请求** | §4.3.2 的方法 1 |
+| **D3** | 两个仓库 `grep` **零结果** | §4.3.1 的四条自查命令 |
+| **D4** | 团队确认**没有外部调用方** | 这一条**只能人工确认** —— 脚本查不到仓库外的东西 |
+
+⚠️ **D1~D3 是脚本能验的，D4 不是。** 别因为「三条都绿了」就删 ——
+外部系统 / 运维脚本 / 手工 curl 手册都可能是 D4 的漏网之鱼。
+
+#### 4.3.4 下线清单（按前缀，删的时候整条 route 一起删）
+
+> 逐条 old→new 见 **§3.4**（生成，勿手改）。这里按「下线的最小单位」分组 ——
+> **同一组的 route 要一起删**，因为它们共享同一个旧前缀语义。
+
+| 组 | 旧前缀 | 涉及 route | 备注 |
+|---|---|---|---|
+| G1 | `/v13/**`（19 条） | `legacy-v13-agent`、`legacy-v13-engine`、`legacy-v13-models`、`legacy-v13-models-root`、`legacy-v13-toolbox-tools`、`legacy-v13-toolbox-mcp-service`、`legacy-v13-toolbox-skill`、`legacy-v13-toolbox-browser`、`legacy-v13-artifact`、`legacy-v13-automation`、`legacy-v13-notification`、`legacy-v13-org`、`legacy-v13-member`、`legacy-v13-tenant`、`legacy-v13-audit`、`legacy-v13-apikey`、`legacy-v13-settings`、`legacy-v13-settings-root`、`legacy-v13-chats` | ⚠️ `-models` 与 `-models-root`、`-settings` 与 `-settings-root` **成对**：根路径那条精确匹配、子路径那条通配，**删一条留一条会让根路径（或子路径）直接 404** |
+| G2 | `/v2/ai/**` | `legacy-v2ai` / `legacy-v2ai-speech` | ⚠️ **顺序敏感**：`speech`（media）必须排在 `legacy-v2ai`（chat）前面，删的时候别把顺序弄乱 |
+| G3 | `/v3/ai/**` | `legacy-v3ai` / `legacy-v3ai-prompt` | ⚠️ `prompt` 那条精确匹配（R6 删段），与通配那条成对 |
+| G4 | `/v4/ai/**` | `legacy-v4ai` | |
+| G5 | `/v7/ai/**` | `legacy-v7ai` | |
+| G6 | `/v8/ai/**` | `legacy-v8ai` | ⚠️ 这 4 个端点疑似演示代码（§8），**先确认前端没在用** |
+| G7 | `/v9/ai/**` | `legacy-v9ai` | |
+| G8 | `/v10/ai/**` | `legacy-v10ai` / `legacy-v10ai-image` | ⚠️ `image` 那条因 R6 删段而独立，成对 |
+| G9 | `/v11/ai/**` | `legacy-v11ai` / `legacy-v11ai-audio` | ⚠️ 同 G8 |
+| G10 | `/v12/ai/**` | `legacy-v12ai` | |
+| G11 | `/mcp/ai/**` | `legacy-mcp-ai` | |
+| G12 | `/ai/**` | `legacy-ai` | |
+| G13 | `/chat/**` | `legacy-chat` / `legacy-chat-completion` | ⚠️ **顺序敏感**：`completion`（chat）必须排在 `legacy-chat`（memory）前面 |
+| G14 | `/customer-service/**`（7 条） | `legacy-cs-chat`、`legacy-cs-knowledge-base`、`legacy-cs-md-upload`、`legacy-cs-file`、`legacy-cs-folder`、`legacy-cs-runtime-queue`、`legacy-cs-runtime-task` | ⚠️ **最复杂的一组**：跨 chat + knowledge 两个服务；`legacy-cs-runtime-queue` 与 `legacy-cs-runtime-task` 因 R6 删段必须成对 |
+
+**不在下线清单里的**：
+
+- `/internal/**` —— **永不下线**（服务间接口，网关继续 403）。
+- `/admin/**` 与 `/v1/admins/**` —— 已被 `block-admin` 挡掉，**没有别名**，不需要下线动作。
+
+#### 4.3.5 下线后要同步改的地方
+
+删别名不是只删 yml —— 这几处要一起改，否则文档和代码立刻对不上：
+
+1. `smartqa-gateway/src/main/resources/application.yml` —— 删对应 `legacy-*` route；
+2. **重跑** `python docs/_verify_gateway_routes.py` —— 它会按源码端点逐个校验，
+   **删错一条就会红**（旧路径没有别名 = 报错）；
+3. **重跑** `python docs/_scan_ctrl.py && python docs/_gen_unification_tables.py` ——
+   §3.4 的别名表是从 yml 生成的，不重跑就残留；
+4. **重跑** `python docs/_verify_doc_consistency.py` —— 它会比对 §3.4 与网关 yml；
+5. `docs/API-UNIFICATION.md` §4.1「保留一个周期」的措辞改成「已下线」。
 
 ## 5. 身份规则
 
@@ -798,30 +839,72 @@ git show HEAD:.../AgentService.java | grep -n -A8 "private boolean visibleToCurr
 
 ---
 
-## 10. 各模块负责人的动作清单
+## 10. 各模块名下的 Controller（**现状**）
 
-| 模块 | 任务 | 要做的事 |
-|---|---|---|
-| **be-auth** | #2 + #24 | ✅ `AuthController` 已是 `/v1/auth`（**无需改路径**）；`AuthContext` 落地；错误码 20090-20099（§6.2）；切 enforced 后各模块的 401 行为要一起验 |
-| be-catalog-agent | #4 + #17 | `AgentController` → `/v1/agents`；`AgentCurrentUser` 改读 `AuthContext`（**行为变更 I1**） |
-| be-catalog-toolbox | #5 + #18 | `ToolboxEngineController` → `/v1/engines`；`ToolboxModelController` → `/v1/models`；`ToolboxBrowserController` → `/v1/browsers`；`ToolboxMcpServiceController` → `/v1/mcp-services`；`ToolboxSkillController` → `/v1/skills`；`ToolboxToolsController` → `/v1/tools`；`ModelCatalogController` → `/v1/models`（**方法路径删成空**）；`PromptController` → `/v1/prompts`；`PromptTemplateController` → `/v1/prompt-templates` |
-| be-memory-org | #6 + #19 | `OrganizationController` → `/v1/organizations`；`MemberController` → `/v1/members`；`TenantController` → `/v1/tenants`；`AuditLogController` → `/v1/audit-logs`；`ApiKeyController` → `/v1/api-keys`；`SettingsController` → `/v1/settings`（**保留根路径**）；忽略 `operatorUserId`（**行为变更 I2**） |
-| be-memory-chat | #7 + #20 | `NewChatController` / `ChatListController` / `ChatDeleteController` / `ChatMessageController` / `ChatTurnController` / `ChatSummaryController` / `ChatSessionController` / `AdminController` → `/v1/chats*` / `/v1/admins`；**必须把 `{uuid}` 约束成 UUID 正则**（§7.2） |
-| be-chat-auto | #8 + #21 | `AutomationController` → `/v1/automations`；`NotificationController` → `/v1/notifications`；`ArtifactController` → `/v1/artifacts`；接身份 + 产物归属过滤（**行为变更 I3**） |
-| be-chat-core | #9 + #22 | `ChatController` → `/v1/chat-models`；**`ChatCompletionController` → `/v1/chat`（`POST /completion` → `POST /v1/chat/completions`，见 §3.2 #13 裁决）**；`ChatClientController` → `/v1/chat`；`ManualMemoryController` → `/v1/manual-memories`；`McpChatClientController` → `/v1/mcp-chats`；`StructuredOutputController` → `/v1/structured-outputs`；`CustomerChatController` → `/v1/customer-services`；修 `ControllerPathTests` 假绿测试（§7.4） |
-| be-knowledge | #10 + #23 | `AiCustomerServiceController` **拆 base**（§3.4，17 条逐条对照）；`PreviewController` → `/v1/files`；`FolderController` → `/v1/folders`；`RuntimeController` → `/v1/queues`（`/queue/list` → `/v1/queues/list`）；接身份（**行为变更 I3**） |
-| be-memory-org / be-knowledge / be-chat-core / be-catalog-* | #10（媒体部分归 be-knowledge? 需 team-lead 确认） | `Text2ImgController` → `/v1/images`；`Text2AudioController` → `/v1/audios`；`Text2VideoController` → `/v1/videos`；`SpeechController` → `/v1/speeches`；`MultimodalController` → `/v1/multimodal-chats` |
-| fe-api | #12 | `src/api/**` 全部按 §3 切新路径；**旧路径保留一个周期由网关别名兜底**，前端可以分批切 |
-| **arch-api（本文件作者）** | #11 | 网关 `application.yml` 按 §3 + §4 重写；`RemoveRequestHeader` 按 §5.3 |
-| qa | #13 / #25 | 端点快照 diff：确认新路径 100% 可达、旧路径别名 100% 仍通、身份 header 被剥离 |
+> ⚠️ **由 `docs/_gen_unification_tables.py` 生成**（Controller 清单来自源码，任务号手工维护）。
+>
+> 路径统一**已落地**，本节不再是「谁要做什么」的动作清单，而是**交接与复验用的归属表**：
+> T26 定稿时按这张表逐个核对各模块实际交付的 base 与端点数。
+>
+> ⚠️ **原「动作清单」里列的 8 个 Controller 已不存在**（路径统一过程中被合并/拆分）：
+> `AiCustomerServiceController` → 拆成 `KnowledgeBaseController` + `KnowledgeFileController`；
+> `NewChatController` / `ChatListController` / `ChatDeleteController` / `ChatMessageController` /
+> `ChatTurnController` / `ChatSummaryController` → 收敛进 `ChatSessionController`；
+> `ModelCatalogController` → 收敛进 `ToolboxModelController`。
+> **以本表为准**，别再照旧清单找那些类。
 
----
+| 模块 | 负责 | 任务 | Controller | base | 端点 |
+|---|---|---|---|---|---|
+| `smartqa-auth` | be-auth | #2 / #24 | `AuthController` | `/v1/auth` | 4 |
+| `smartqa-catalog` | be-catalog-agent / be-catalog-toolbox | #4 / #5 / #17 / #18 | `InternalCatalogController` | `/internal/catalog` | 2 |
+|  |  |  | `AgentController` | `/v1/agents` | 13 |
+|  |  |  | `ToolboxBrowserController` | `/v1/browsers` | 1 |
+|  |  |  | `ToolboxEngineController` | `/v1/engines` | 38 |
+|  |  |  | `ToolboxMcpServiceController` | `/v1/mcp-services` | 9 |
+|  |  |  | `ToolboxModelController` | `/v1/models` | 6 |
+|  |  |  | `PromptTemplateController` | `/v1/prompt-templates` | 4 |
+|  |  |  | `PromptController` | `/v1/prompts` | 4 |
+|  |  |  | `ToolboxSkillController` | `/v1/skills` | 7 |
+|  |  |  | `ToolboxToolsController` | `/v1/tools` | 3 |
+| `smartqa-chat` | be-chat-core / be-chat-auto | #8 / #9 / #21 / #22 | `ArtifactController` | `/v1/artifacts` | 5 |
+|  |  |  | `AutomationController` | `/v1/automations` | 15 |
+|  |  |  | `ChatClientController` | `/v1/chat` | 5 |
+|  |  |  | `ChatCompletionController` | `/v1/chat` | 1 |
+|  |  |  | `ChatController` | `/v1/chat-models` | 2 |
+|  |  |  | `CustomerChatController` | `/v1/customer-services` | 2 |
+|  |  |  | `ManualMemoryController` | `/v1/manual-memories` | 5 |
+|  |  |  | `McpChatClientController` | `/v1/mcp-chats` | 2 |
+|  |  |  | `NotificationController` | `/v1/notifications` | 3 |
+|  |  |  | `StructuredOutputController` | `/v1/structured-outputs` | 4 |
+| `smartqa-knowledge` | be-knowledge | #10 / #23 | `KnowledgeFileController` | `/v1/files` | 11 |
+|  |  |  | `PreviewController` | `/v1/files` | 2 |
+|  |  |  | `FolderController` | `/v1/folders` | 5 |
+|  |  |  | `KnowledgeBaseController` | `/v1/knowledge-bases` | 6 |
+|  |  |  | `RuntimeController` | `/v1/queues` | 4 |
+| `smartqa-media` | be-knowledge（T10 一并负责） | #10 / #23 | `Text2AudioController` | `/v1/audios` | 4 |
+|  |  |  | `Text2ImgController` | `/v1/images` | 3 |
+|  |  |  | `MultimodalController` | `/v1/multimodal-chats` | 3 |
+|  |  |  | `SpeechController` | `/v1/speeches` | 1 |
+|  |  |  | `Text2VideoController` | `/v1/videos` | 5 |
+| `smartqa-memory` | be-memory-org / be-memory-chat | #6 / #7 / #19 / #20 | `InternalMemoryController` | `/internal/memory` | 2 |
+|  |  |  | `AdminController` | `/v1/admins` | 5 |
+|  |  |  | `ApiKeyController` | `/v1/api-keys` | 4 |
+|  |  |  | `AuditLogController` | `/v1/audit-logs` | 1 |
+|  |  |  | `ChatSessionController` | `/v1/chats` | 8 |
+|  |  |  | `MemberController` | `/v1/members` | 5 |
+|  |  |  | `OrganizationController` | `/v1/organizations` | 22 |
+|  |  |  | `SettingsController` | `/v1/settings` | 7 |
+|  |  |  | `TenantController` | `/v1/tenants` | 2 |
+| `smartqa-retrieval` | （本轮不动） | — | `RetrievalController` | `/internal/retrieval` | 3 |
+
+**合计**：41 个 Controller / 238 个端点（对外 231 + 内部 7）。
+
 
 ## 11. 验收口径
 
 改完之后，下面这些必须全部成立（qa 负责实测）：
 
-1. **47 个 Controller 的新路径全部可达**（走网关 `http://127.0.0.1:8080/api<新路径>`）；
+1. **41 个 Controller 的新路径全部可达**（口径见 §3.0：41 类 / 238 端点 = 对外 231 + 内部 7）（走网关 `http://127.0.0.1:8080/api<新路径>`）；
 2. **§4.3 的每一条旧路径别名仍然可达**，且响应与新路径**逐字节一致**（除 `path` 字段）；
    （`/v1/auth/**` 无旧路径，不需要别名）
 3. **三条网关语义成立**：路由顺序 = 匹配顺序（G1）、`/api` 前缀剥离（G2）、`/internal/**` 403（G3）；
@@ -839,3 +922,59 @@ git show HEAD:.../AgentService.java | grep -n -A8 "private boolean visibleToCurr
    ```
    改完后应该只剩 `/internal/**` 和 `/v1/**`（`/admin`、`/chat/`、`/ai` 这三个词太短容易误伤，
    要人工看命中项）。
+
+## 12. 部署事实：服务 / 端口 / domain
+
+> ⚠️ **由 `docs/_gen_unification_tables.py` 从 `docs/deploy/start-all.sh` 生成**。
+> **端口的真源是启动参数，不是各模块 yml 的默认值** —— 两者已经不一致，见下表「yml 默认」列。
+
+### 12.1 端口总表
+
+| 服务 | 启动端口（start-all.sh） | yml 默认 | 一致? | 对外 domain |
+|---|---|---|---|---|
+| `smartqa-gateway` | `8080` | — | — | （不对外） |
+| `smartqa-auth` | **未纳入** | `8088` | — | `auth` |
+| `smartqa-chat` | `8082` | `8082` | ✅ | `artifacts`、`automations`、`chat`、`chat-models`、`customer-services`、`manual-memories`、`mcp-chats`、`notifications`、`structured-outputs` |
+| `smartqa-retrieval` | `8083` | `8083` | ✅ | （不对外） |
+| `smartqa-knowledge` | `8084` | `8084` | ✅ | `files`、`folders`、`knowledge-bases`、`queues` |
+| `smartqa-memory` | `8085` | `8085` | ✅ | `admins`、`api-keys`、`audit-logs`、`chats`、`members`、`organizations`、`settings`、`tenants` |
+| `smartqa-catalog` | `8086` | `8086` | ✅ | `agents`、`browsers`、`engines`、`mcp-services`、`models`、`prompt-templates`、`prompts`、`skills`、`tools` |
+| `smartqa-media` | `8089` | `8087` | ❌ **不一致** | `audios`、`images`、`multimodal-chats`、`speeches`、`videos` |
+| `smartqa-knowledge-worker` | `8087` | — | — | （不对外，消费 RocketMQ） |
+
+**读表须知**
+
+- `smartqa-auth` 的 yml 默认是 `8088`，但 **`start-all.sh` 不会启动它**（见 §12.2 ③）。
+- `smartqa-media` 是**唯一 yml 默认值与实际启动端口不一致**的服务（yml `8087` / 实际 `8089`）。
+- 网关自己不对外暴露 domain（它是入口），knowledge-worker 也不对外。
+
+### 12.2 ⚠️ 三个必须知道的运维坑
+
+#### ① **8087 是 knowledge-worker，不是 media**
+
+`smartqa-media/src/main/resources/application.yml` 的默认值写的是 `8087`，
+但 `start-all.sh` 实际把 media 起在 **8089**，8087 给了 knowledge-worker
+（同一个 `smartqa-knowledge` jar 换主类 + `--app.knowledge.role=worker` +
+`--spring.application.name=smartqa-knowledge-worker`）。
+
+**照 yml 默认值去连 8087 会连到 worker 上** —— 排查时先看这张表，别看 yml。
+
+#### ② **worker 必须用独立日志文件**
+
+worker（8087）和 knowledge（8084）是**同一个 jar 的两个进程**。
+**共用日志文件时，Windows 下第二个进程打不开（文件被占用）→ worker 静默起不来**，
+表现为 `ECONNREFUSED` 且日志里什么都没有。
+
+`start-all.sh` 现在写的是 `> "$LOG_DIR/knowledge-worker.log"`（独立文件）—— **别把它改回共享**。
+
+#### ③ **`start-all.sh` 不管 auth（8088）**
+
+- `SERVICES` 数组里**没有** `smartqa-auth`；
+- `stop_all()` 和末尾自检的端口循环是 `8080 8082 8083 8084 8085 8086 8087 8089` —— **不含 8088**。
+
+也就是说：`bash start-all.sh` **不会启动 auth**，`bash start-all.sh stop` **不会停 auth**，
+自检也**不会检查 auth**。而网关有 `/v1/auth/** → lb://smartqa-auth` 的路由 ——
+auth 没起时，登录请求会得到 503（`lb://` 找不到实例），**不是 401**。
+**这三条是本轮 T24 实测踩出来的**，补脚本属于后续任务。
+
+
