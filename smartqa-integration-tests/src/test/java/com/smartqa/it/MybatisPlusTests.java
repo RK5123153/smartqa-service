@@ -33,16 +33,29 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * </ol>
  *
  * <p>⚠️ 测试数据用 {@code it-} 前缀的 uuid,每个用例结束都删掉(外键级联把消息一起带走),不污染库里的存量数据。
+ *
+ * <p>⚠️ <b>本模块横跨两个库</b>:会话/消息的表在 {@code pg_chat}、模型清单的表在 {@code pg_catalog} ——
+ * 一次 {@code postgres.url} 只指一个库,所以模型那条走 {@link DbSessions} 另开一个工厂(见那个类的说明)。
  */
 class MybatisPlusTests {
 
+    /** 测试里的「当前用户」。t_chat.user_id 没有外键约束,用合成 id 即可,不必依赖 t_user 的种子数据。 */
+    private static final long TEST_USER_ID = 900001L;
+
+    /** 「另一个用户」—— 用来验归属过滤:不是自己的会话看不见、也删不掉。 */
+    private static final long OTHER_USER_ID = 900002L;
+
     private static SqlSessionFactory factory;
+
+    /** 模型清单那条用:模型表在 pg_catalog,和会话表不在同一个库。 */
+    private static SqlSessionFactory catalogFactory;
 
     private String testUuid;
 
     @BeforeAll
     static void setUp() throws Exception {
         factory = MybatisTestSupport.sessionFactory(com.smartqa.catalog.domain.mapper.AiModelMapper.class, com.smartqa.memory.domain.mapper.ChatMapper.class, com.smartqa.memory.domain.mapper.ChatMessageMapper.class, com.smartqa.knowledge.domain.mapper.AiCustomerServiceMdStorageMapper.class, com.smartqa.knowledge.domain.mapper.AiCustomerServiceFileStorageMapper.class, com.smartqa.knowledge.domain.mapper.CustomerServiceFileListMapper.class, com.smartqa.knowledge.domain.mapper.FileChunkInfoMapper.class, com.smartqa.knowledge.domain.mapper.AiCsKnowledgeBaseMapper.class);
+        catalogFactory = DbSessions.forDatabase("pg_catalog", com.smartqa.catalog.domain.mapper.AiModelMapper.class);
     }
 
     @AfterEach
@@ -105,11 +118,11 @@ class MybatisPlusTests {
             ChatMapper chatMapper = session.getMapper(ChatMapper.class);
 
             chatMapper.insert(ChatDO.builder()
-                    .uuid(chatUuid).scene(ChatSessionService.SCENE_CHAT)
+                    .uuid(chatUuid).scene(ChatSessionService.SCENE_CHAT).userId(TEST_USER_ID)
                     .summary("普通聊天").deleted(false)
                     .messageCount(0).totalTokens(0).webSearch(false).build());
             chatMapper.insert(ChatDO.builder()
-                    .uuid(csUuid).scene(ChatSessionService.SCENE_CUSTOMER_SERVICE)
+                    .uuid(csUuid).scene(ChatSessionService.SCENE_CUSTOMER_SERVICE).userId(TEST_USER_ID)
                     .summary("AI 客服会话").deleted(false)
                     .messageCount(0).totalTokens(0).webSearch(false).build());
             session.commit();
@@ -118,11 +131,11 @@ class MybatisPlusTests {
             assertEquals(ChatSessionService.SCENE_CUSTOMER_SERVICE, chatMapper.selectByUuid(csUuid).getScene());
 
             // ⚠️ 列表只列 scene='chat' 的:AI 客服的会话不该出现在普通聊天的侧边栏里
-            List<ChatDO> list = chatMapper.listLatestChats(ChatSessionService.SCENE_CHAT, 100);
+            List<ChatDO> list = chatMapper.listLatestChats(ChatSessionService.SCENE_CHAT, TEST_USER_ID, false, 100);
             assertTrue(list.stream().anyMatch(c -> chatUuid.equals(c.getUuid())), "普通会话应该在列表里");
             assertFalse(list.stream().anyMatch(c -> csUuid.equals(c.getUuid())), "AI 客服的会话不该混进列表");
 
-            List<ChatDO> csList = chatMapper.listLatestChats(ChatSessionService.SCENE_CUSTOMER_SERVICE, 100);
+            List<ChatDO> csList = chatMapper.listLatestChats(ChatSessionService.SCENE_CUSTOMER_SERVICE, TEST_USER_ID, false, 100);
             assertTrue(csList.stream().anyMatch(c -> csUuid.equals(c.getUuid())), "换个场景查就该查到它");
         } finally {
             // 把 AI 客服那行也清掉(cleanUp 只清 testUuid)
@@ -193,39 +206,70 @@ class MybatisPlusTests {
     }
 
     @Test
-    @DisplayName("软删 → 从最近列表里消失,再对话能复活")
+    @DisplayName("软删 → 从最近列表里消失,再对话能复活;别人的会话看不见也删不掉")
     void softDeleteAndRevive() {
         String uuid = newUuid();
         try (SqlSession session = factory.openSession()) {
             ChatMapper chatMapper = session.getMapper(ChatMapper.class);
 
             chatMapper.insert(ChatDO.builder()
-                    .uuid(uuid).summary("待删除").deleted(false)
+                    .uuid(uuid).summary("待删除").userId(TEST_USER_ID).deleted(false)
                     .messageCount(0).totalTokens(0).webSearch(false).build());
             session.commit();
 
-            assertTrue(chatMapper.listLatestChats(ChatSessionService.SCENE_CHAT, 50).stream().anyMatch(c -> uuid.equals(c.getUuid())),
+            assertTrue(chatMapper.listLatestChats(ChatSessionService.SCENE_CHAT, TEST_USER_ID, false, 50).stream().anyMatch(c -> uuid.equals(c.getUuid())),
                     "刚建的会话应该在最近列表里");
+            assertFalse(chatMapper.listLatestChats(ChatSessionService.SCENE_CHAT, OTHER_USER_ID, false, 50).stream().anyMatch(c -> uuid.equals(c.getUuid())),
+                    "不是自己的会话不该出现在别人的列表里");
+            assertEquals(0, chatMapper.softDeleteByUuid(uuid, OTHER_USER_ID, false),
+                    "不是自己的会话不该被别人软删");
 
-            assertEquals(1, chatMapper.softDeleteByUuid(uuid));
+            assertEquals(1, chatMapper.softDeleteByUuid(uuid, TEST_USER_ID, false));
             session.commit();
 
-            assertFalse(chatMapper.listLatestChats(ChatSessionService.SCENE_CHAT, 50).stream().anyMatch(c -> uuid.equals(c.getUuid())),
+            assertFalse(chatMapper.listLatestChats(ChatSessionService.SCENE_CHAT, TEST_USER_ID, false, 50).stream().anyMatch(c -> uuid.equals(c.getUuid())),
                     "软删之后不该再出现在最近列表里");
             // 再删一次没有行可改
-            assertEquals(0, chatMapper.softDeleteByUuid(uuid));
+            assertEquals(0, chatMapper.softDeleteByUuid(uuid, TEST_USER_ID, false));
 
             assertEquals(1, chatMapper.reviveByUuid(uuid));
             session.commit();
-            assertTrue(chatMapper.listLatestChats(ChatSessionService.SCENE_CHAT, 50).stream().anyMatch(c -> uuid.equals(c.getUuid())),
+            assertTrue(chatMapper.listLatestChats(ChatSessionService.SCENE_CHAT, TEST_USER_ID, false, 50).stream().anyMatch(c -> uuid.equals(c.getUuid())),
                     "复活之后应该重新出现在最近列表里");
+        }
+    }
+
+    @Test
+    @DisplayName("无主的历史会话 → 只有开了 includeLegacy 才看得见、也才动得了")
+    void legacyUnownedRowNeedsIncludeLegacy() {
+        String uuid = newUuid();
+        try (SqlSession session = factory.openSession()) {
+            ChatMapper chatMapper = session.getMapper(ChatMapper.class);
+
+            // 不给 userId → 这行是「无主」的(接鉴权之前留下的历史会话)
+            chatMapper.insert(ChatDO.builder()
+                    .uuid(uuid).summary("无主会话").deleted(false)
+                    .messageCount(0).totalTokens(0).webSearch(false).build());
+            session.commit();
+
+            assertFalse(chatMapper.listLatestChats(ChatSessionService.SCENE_CHAT, TEST_USER_ID, false, 50).stream().anyMatch(c -> uuid.equals(c.getUuid())),
+                    "无主的会话不该出现在普通用户的列表里");
+            assertTrue(chatMapper.listLatestChats(ChatSessionService.SCENE_CHAT, TEST_USER_ID, true, 50).stream().anyMatch(c -> uuid.equals(c.getUuid())),
+                    "开了 includeLegacy 才看得到无主的会话");
+
+            assertEquals(0, chatMapper.softDeleteByUuid(uuid, TEST_USER_ID, false),
+                    "无主的会话不该被普通用户软删");
+            assertEquals(1, chatMapper.softDeleteByUuid(uuid, TEST_USER_ID, true),
+                    "开了 includeLegacy 才动得了无主的会话");
+            session.commit();
         }
     }
 
     @Test
     @DisplayName("读模型清单 → 按 code 查得到,清单按 sort_no 排")
     void readModelCatalog() {
-        try (SqlSession session = factory.openSession()) {
+        // ⚠️ 模型表在 pg_catalog,和会话表(pg_chat)不是一个库 —— 用另一个工厂
+        try (SqlSession session = catalogFactory.openSession()) {
             AiModelMapper mapper = session.getMapper(AiModelMapper.class);
 
             List<AiModelDO> models = mapper.listEnabled();
