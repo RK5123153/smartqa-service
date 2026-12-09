@@ -494,7 +494,7 @@ X-Role
 
 | # | 变更 | 影响面 | 谁负责 |
 |---|---|---|---|
-| **I1** | catalog 的 `AgentCurrentUser` 从「读 `X-User-Id` 头」改成「读 `AuthContext`」 | 网关剥离后，**没带 JWT 的请求会从「以 user 0 身份成功」变成 401 + `20090`**。⚠️ **shadow 模式下无 token 同样是 401** —— `AuthContext.requireUserId()` 不看模式（口径见 `docs/AUTH-WIRING-GUIDE.md` §0.1） | be-catalog-agent（任务 #17） |
+| **I1** | catalog 的 `AgentCurrentUser` 从「读 `X-User-Id` 头」改成「读 `AuthContext`」 | 网关剥离后，**没带 JWT 的请求会从「以 user 0 身份成功」变成 401 + `20090`**。`AuthContext.requireUserId()` 没 principal 就抛（口径见 `docs/AUTH-WIRING-GUIDE.md` §0.1） | be-catalog-agent（任务 #17） |
 | **I2** | memory 组织域忽略请求体 `operatorUserId` | 以前 `operatorUserId: "别人的id"` 能冒充别人操作；现在一律按 JWT 里的身份 | be-memory-org（任务 #19） |
 | **I3** | chat 产物 / 自动化 / 通知、knowledge 文件夹 / 队列 / 预览**从「无身份」变成「必须有身份 + 按归属过滤」** | 以前能看全部数据，现在只能看自己的。**前端要处理 401** | be-chat-auto（#21）、be-knowledge（#23） |
 | **I4** | ~~`/admin/**` 变成「需要运维身份」~~ → **改为网关直接 403**（见 I5） | — | — |
@@ -571,7 +571,7 @@ X-Role
 - `create()` / `copy()` 插入后按 code 反查主键查不到（**写完读不回来**的兜底）
 
 **无 token**：13 个 agent 端点全部 **401 + `20090 AUTH_REQUIRED`**
-—— `AuthContext.requireUserId()` **不看 shadow / enforced 模式**，没 principal 就抛
+—— `AuthContext.requireUserId()` 没 principal 就抛（**鉴权已无 shadow/enforced 开关，一律强制**）
 （口径见 `docs/AUTH-WIRING-GUIDE.md` §0.1）。
 
 ### 6.3 已分配的 20090-20099（be-auth，本轮新增）
@@ -587,7 +587,7 @@ X-Role
 | `20096` | `AUTH_PASSWORD_INVALID` | 400 | 新密码不满足规则 |
 | `20097` | `AUTH_PERMISSION_DENIED` | 403 | 身份层越权（跨用户；只给 `AuthContext.requireOwner` 用） |
 | `20098` | `AUTH_TOO_MANY_ATTEMPTS` | 429 | 登录防爆破：窗口内失败达 `smartqa.auth.login.max-attempts`（默认 5）次就锁 `lock-duration`（默认 15 分钟），锁定期间不管密码对不对一律 429 |
-| `20099` | `AUTH_SERVICE_UNAVAILABLE` | 503 | 鉴权依赖（Redis）不可用且处于 **enforced** 模式时 fail-closed 拒绝：吊销记录查不了 / 登录失败次数记不了都回 503（**shadow** 模式仍降级放行） |
+| `20099` | `AUTH_SERVICE_UNAVAILABLE` | 503 | 鉴权依赖（Redis）不可用时 **fail-closed 拒绝**：吊销记录查不了 / 登录失败次数记不了都回 503。⚠️ **无模式开关，一律 fail-closed**（`eca41f8` 删掉了 shadow 的「降级放行」；抛点在 `AuthService:155/206`、`LoginAttemptGuard:133/144`） |
 
 ---
 
@@ -1124,7 +1124,7 @@ qa 复验用的是另一条路径 `tools/qa/services.ps1`（那个脚本原本�
 
 | # | 未做项 | 状态 | 说明 |
 |---|---|---|---|
-| 1 | **shadow 分支删除** | ⏳ be-auth 正在删 | 鉴权从 `shadow` 切 `enforced` 后的遗留分支；#25 已在 enforced 下全绿 |
+| ~~1~~ | ~~shadow 分支删除~~ | ✅ **已做（`eca41f8`）** | 删 `AuthMode` / `smartqa.auth.mode` / `AuthProperties.mode`；`JwtAuthFilter` 一律强制；密钥缺失或短于 32 字符**启动失败**；Redis 不可用一律 fail-closed。验证 `mvn -o clean test -pl smartqa-common,smartqa-auth -am` → common 118 / auth 23 全绿。⚠️ **回滚口径变了**：不能「改环境变量切回 shadow + 重启」—— **只能换回含 shadow 的上一个包**（`dfbbe8f` 及之前），而那是**降级到无鉴权**。线上没重启也不需要重启：enforced 下行为与删除后等价 |
 | 2 | **终态 A：6 个 bigint `user_id` 列改 varchar** | ❌ 未做 | `t_ai_agent.creator_user_id` / `t_user_favorite.user_id` 已迁 varchar(64)（与 `t_user.id` 同型）；但 **chat 的 `t_ai_automation.owner_user_id` / `t_ai_notification.owner_user_id` 还是 bigint** —— 下一轮迁 |
 | 3 | **产物登记接线（任务 #16）** | ❌ **本轮关闭** | 前提不成立：**`register()` 无生产调用方**，`t_ai_artifact` 0 行（§13.5）。不是没做完，是**没有写入方** |
 | 4 | **`POST /v1/chats/delete` 的 uuid 格式校验** | ❌ 未做 | 与 `DELETE /v1/chats/{uuid}` 的 `UUID_REGEX` 约束不一致（§3.2 ②）。属 memory 会话域 |
