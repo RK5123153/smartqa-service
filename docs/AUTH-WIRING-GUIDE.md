@@ -63,15 +63,22 @@
 
 > ⚠️ **bigint vs varchar**：`t_user.id` 是 `varchar(64)`（既有数据里的 user_id 本来就是不透明字符串：`default-user` / `u_01daf2b30b24` / `0` / `1`）。拿 `requireUserId()` 的字符串去比 bigint 列，PG 会报 `operator does not exist: bigint = character varying` —— **bigint 列一律用 `requireUserIdAsLong()` / `requireOwnerAsLong()`**。详见下面 §2.1.1。
 >
-> 🔴 **按真实列类型选 accessor,别照抄这份文档**（2026-12-07 踩过：指南曾把 `t_ai_agent.creator_user_id` / `t_user_favorite.user_id` 写成 bigint，**实际已是 varchar**，照着做会让 `default-user` / `u_01daf2b30b24` / `curl-user-*` / `stranger-x` 这几个账号在智能体列表 + 收藏上直接 10001）。
-> **不确定就查库**（三库通用）：
-> ```sql
-> SELECT table_schema, table_name, column_name, data_type
->   FROM information_schema.columns
->  WHERE column_name LIKE '%user_id%' OR column_name LIKE '%owner_user_id%'
->  ORDER BY 1, 2, 3;
-> ```
-> bigint → `requireUserIdAsLong()` / `requireOwnerAsLong(Long)`；varchar → `requireUserId()` / `requireOwner(String)`。
+> 🔴 **选 accessor 的真实规则（2026-12-09 team-lead 纠正 —— 别只看目标列）**
+> - **目标列是 bigint** → 该端点**要求数字 id**，用 `requireUserIdAsLong()` / `requireOwnerAsLong(Long)`。
+>   ⚠️ 这**等于「这个端点拒绝非数字账号」**（`default-user` / `curl-user-*` / `stranger-x` / `u_01daf2b30b24` → **400/10001**）。
+>   身份来源 `t_user.id` 是 **varchar**，所以用 Long accessor 必须是一个**有意识的决定**，不是照抄文档。
+> - **目标列是 varchar** → 用 `requireUserId()` / `requireOwner(String)`（不挑账号形状）。
+> - **不能**为了「不拒非数字账号」在 bigint 列上改用 String accessor —— 拿 String 比 bigint 列，PG 会报
+>   `operator does not exist: bigint = character varying`，那是 **500**，不是放行。
+> - 不确定就查库（三库通用）：
+>   ```sql
+>   SELECT table_schema, table_name, column_name, data_type
+>     FROM information_schema.columns
+>    WHERE column_name LIKE '%user_id%' OR column_name LIKE '%owner_user_id%'
+>    ORDER BY 1, 2, 3;
+>   ```
+> - 现状与未决方案见 **§2.1.1**（终态 A = 6 个 bigint 列改 varchar；本轮过渡态 B = 只发数字 id）。
+> - 全仓 Long accessor 调用点清单与后果见 **§3.1 末尾的表**。
 
 ### 2.1.1 🔴 用户 ID 的形状：bigint 列 vs varchar 列（**已裁决：终态 A，本轮过渡态 B**）
 
@@ -141,12 +148,32 @@ AuthPrincipal principal = AuthContext.current();
 AuthContext.runWith(principal, () -> doWork());
 ```
 
+> 🔴 **① 里选 accessor 是有后果的决定，不是「照着列类型抄」**
+> 用 `requireUserIdAsLong()` = **这个端点拒绝非数字账号（400/10001）**；用 `requireUserId()` 在 bigint 列上 = **500**（PG 不做隐式转换）。
+> 规则见 §2.1 的那条纠正；本轮所有 Long accessor 调用点（2026-12-09 全仓复核）：
+
+| 模块 | 位置 | 目标列 | 非数字账号的行为 |
+|---|---|---|---|
+| memory 会话 | `ChatAccessGuard:41`、`ChatSessionService:257` | `t_chat.user_id`(bigint) | 400/10001 —— 预期（过渡态 B） |
+| chat 产物 | `ArtifactServiceImpl:169/183/287/317` | `t_ai_artifact.owner_user_id`(bigint) | 400/10001 —— 预期 |
+| chat 自动化 | `AutomationServiceImpl:169/225` | `t_ai_automation.owner_user_id`(bigint) | 400/10001；归属比对那半 403/20097 —— 预期 |
+| chat 通知 | `NotificationService:106/132/146` | `t_ai_notification.owner_user_id`(bigint) | 400/10001 —— 预期 |
+| knowledge 上传 | `CustomerServiceImpl:214/460/636` | `t_ai_customer_service_{file,md}_storage.user_id`(bigint) | 400/10001 —— ⚠️ **这是写路径**：非数字账号**上传直接失败**（而不是「传成功但无归属」）。宁可拒也别再造无主数据；终态 A 落地后消失 |
+| catalog 智能体 | `AgentCurrentUser:32/60` | `t_ai_agent.creator_user_id` / `t_user_favorite.user_id`（**已迁 varchar**） | 用 String accessor，**不挑账号** ✓ |
+| chat 核心 | `ChatCompletionController:56` | 不落 bigint 列（只派生 chatId + 透传 token） | 用 String accessor ✓ |
+
+> ⚠️ **新账号一律数字 id**（`seq_user_id` 从 100001 起 + `seed_users.py --create-user`），所以上表里「拒非数字」只影响
+> 6 个历史遗留账号；**联调必须用数字 id 账号**（如 `t24-verify` / 100002）。
+
 ### 3.2 smartqa-catalog（智能体 / 工具箱 / 模型）
 
-- `AgentCurrentUser`（`smartqa-catalog/.../agent/support/AgentCurrentUser.java`）：`id()` / `name()` 改成
-  `AuthContext.requireUserIdAsLong()` / `AuthContext.current().displayName()`；**删掉 `X-User-Id` 头读取和 `DEFAULT_USER_ID = 0` 兜底**（`0` 现在是一个真实存在的种子账号，但「取不到就当 0」必须去掉）。
-- `creator_user_id` / `t_user_favorite.user_id` / `disabled_by_me` 都是 bigint → 用 `requireUserIdAsLong()`。
-- 「只能改自己创建的智能体」→ `AuthContext.requireOwner(agent.getCreatorUserId())`。
+- `AgentCurrentUser`（`smartqa-catalog/.../agent/support/AgentCurrentUser.java`）：`id()` / `name()` 用
+  `AuthContext.requireUserId()`（**String**）/ `AuthContext.current().displayName()`；**删掉 `X-User-Id` 头读取和 `DEFAULT_USER_ID = 0` 兜底**（`0` 现在是一个真实存在的种子账号，但「取不到就当 0」必须去掉）。
+- `t_ai_agent.creator_user_id` / `t_user_favorite.user_id` **已经迁成 varchar**（be-catalog-agent 在 T17 里把 DDL 和代码一起改了）
+  → 用 `requireUserId()` / `requireOwner(String)`，**不挑账号形状**（`default-user` 这类账号也能用）。
+- 「只能改自己创建的智能体」→ `AuthContext.requireOwner(agent.getCreatorUserId())`（String）。
+- 🔴 **DDL 与代码必须同批部署**：只改代码不改列（或反之）会直接 `operator does not exist: bigint = character varying` → 500。
+  2026-12-09 那次 500 就是「列已迁、线上跑的还是旧包」。
 - 工具箱（`t_toolbox_*`）当前没有 user 维度：**先只加登录要求**（入口 `requireUserId()`），别顺手造归属字段。
 
 ### 3.3 smartqa-memory · 组织域（`/v13/org|member|tenant|audit|apikey|settings/**`）
