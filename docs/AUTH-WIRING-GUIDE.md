@@ -396,6 +396,18 @@ qa 查库（只读）确认：`t_member` **活成员行 0**（全表 1 行且已
 
 **回滚**：改 `SMARTQA_AUTH_MODE=shadow` + **重启**（不是热切，见 §7.1）。
 
+> ⚠️ **T24 实测踩到的两个运维坑（重启/复验时必看）**
+> 1. **worker(8087) 必须用独立的日志文件** —— 它和 knowledge api(8084) 是同一个 jar 的两个进程，
+>    如果两者的 `1> logs\xxx.log` 指向**同一个文件**，Windows 下第二个进程打不开（文件被占用）→ **worker 静默起不来**
+>    （2026-12-09 两次都是这个原因，表现为 8087 `ECONNREFUSED`、日志里什么都没有）。
+>    启动脚本里给 worker 单独一份 `t24-worker.log / .err`。
+> 2. **预检要直连探，且别把「200 但没有 ACAO」当缺陷** —— 修完闸门后 catalog / knowledge / worker / media
+>    直连 `OPTIONS` 都是 **200**（修前 500），但**只有 chat 带 `Access-Control-Allow-Origin`**
+>    （chat 有自己的 `CorsConfig`；其余服务没有 CORS 配置，跨域由**网关**负责）。
+>    经网关探到的 200 是**网关代答**的，不算数 —— 验收必须直连各服务端口。
+> 3. 全量包现在可以正常打：`mvn -o -DskipTests package`（会编译测试）在 `48b2838` 之后 **11 模块全 SUCCESS**
+>    （integration-tests 的 `ChatMapper` 签名已补齐）。
+
 ---
 
 ## 8. 坑（踩过的 / 故意这么设计的）
