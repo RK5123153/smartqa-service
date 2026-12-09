@@ -213,7 +213,8 @@ def main():
     parser = argparse.ArgumentParser(description="把库里已引用的 user_id 变成 t_user 行")
     parser.add_argument("--dry-run", action="store_true", help="只打印,不写库")
     parser.add_argument("--create-user", metavar="USERNAME",
-                        help="只新建一个账号(id 由 seq_user_id 发号,一定是数字),不做全量种子")
+                        help="只新建一个账号(登录名 = 传入的 USERNAME;id 由 seq_user_id 发号,一定是数字),"
+                             "不做全量种子")
     parser.add_argument("--display-name", metavar="NAME", help="配合 --create-user 的展示名")
     args = parser.parse_args()
 

@@ -94,10 +94,17 @@
 1. **新账号一律发数字 id** —— `db/50_auth_user.sql` 加了发号器 `seq_user_id`（从 100001 起，避开既有 0/1），种子脚本加 `--create-user`：
    ```bash
    python smartqa-auth/seed/seed_users.py --create-user t24-verify --display-name "T24 联调账号"
-   # → id=100002（数字），初始密码同种子，must_change_password=true
+   # → id=100002（数字），登录名就是传入的 t24-verify，初始密码同种子，must_change_password=true
    ```
    → 新账号走 `requireUserIdAsLong()` 不会 10001。**T24 联调必须用这种数字 id 账号**（用 `default-user` / `probe` 之类会假绿或直接 10001）。
 2. `AuthContext.requireOwnerAsLong(Long)` —— bigint owner 列的归属判定用它，别自己转字符串比（`"01"` vs `1` 会误判）。
+
+> 🔴 **登录名不是「`user_<id>`」规则**（2026-12-10 qa 实测纠正，我原来说错了）—— **登录名就是 `t_user.username` 这一列**：
+> `--create-user <名字>` 用**传入的名字**（`t24-verify`，**不是** `user_100002`）；
+> 只有「从既有数据派生」的种子账号才是 `user_<id>` 形态（`user_0` / `user_default-user` / `user_stranger-x`），
+> 既有数据里本来就带 username 的会**沿用**（`u_01daf2b30b24` → `probe`）。
+> **别按 `user_<id>` 硬猜** —— 猜错会拿到 401/20092「用户名或密码不正确」，然后被误判成「密码不对 / 账号没复位」。
+> 拿不准就查库：`select id, username from t_user;`
 
 **裁决（team-lead，2026-12-07）**：
 | 方案 | 状态 | 做法 / 代价 |
