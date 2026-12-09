@@ -399,14 +399,30 @@ public class AgentService {
     // ------------------------------------------------------------------
 
     /**
-     * 服务间读配置 —— <b>不做归属校验</b>。
+     * 服务间读配置 —— <b>按需做可见性校验</b>。
      *
-     * <p>⚠️ 给 {@code GET /internal/catalog/agents/{id}} 用:服务间调用没有用户身份,
-     * 「这个用户能不能用这个智能体」要由调用方(chat)在有身份的那一侧判断。
-     * 公网侧走 {@link #detail(AgentIdReqVO)},那里有可见性校验。
+     * <p>给 {@code GET /internal/catalog/agents/{id}} 用。服务间调用**没有用户身份**,
+     * 所以「这个用户能不能用这个智能体」由调用方通过 {@code userId} 参数传进来:
+     * <ul>
+     *   <li><b>传了 userId</b> → 按那个用户的可见性判定(口径与公网侧完全一致:
+     *       内置智能体谁都能看 / {@code creator_user_id} 等于该 userId 才可见 /
+     *       {@code creator_user_id IS NULL} 的历史无主行对谁都不可见);
+     *       不可见 → {@code 20029}(与「不存在」同码,不泄露存在性);</li>
+     *   <li><b>没传 userId</b> → 只判存在(老调用方的行为不变)。</li>
+     * </ul>
+     *
+     * <p>⚠️ 注意这条路径<b>不能</b>读当前请求的身份({@code AuthContext}):调用方是服务,
+     * 没有 principal —— 要判的是「<b>参数里那个</b>用户能不能用」,不是「谁在调」。
      */
-    public AgentDetailVO detailForInternal(Long id) {
-        return toDetail(requireAgent(id));
+    public AgentDetailVO detailForInternal(Long id, String userId) {
+        if (userId == null || userId.isBlank()) {
+            return toDetail(requireAgent(id));
+        }
+        AiAgentDO row = requireAgent(id);
+        if (!visibleToUser(row, userId.trim())) {
+            throw new BizException(ResponseCodeEnum.AGENT_NOT_FOUND);
+        }
+        return toDetail(row);
     }
 
     /**
@@ -738,12 +754,22 @@ public class AgentService {
      * 这个智能体对当前用户可见吗 —— 我建的,或者内置的。
      */
     private boolean visibleToCurrentUser(AiAgentDO row) {
+        return visibleToUser(row, currentUser.id());
+    }
+
+    /**
+     * 这个智能体对<b>某个用户</b>可见吗 —— 口径与 §6.2 一致。
+     *
+     * <p>内置智能体是系统级 fixture,谁都能看;{@code creator_user_id} 等于该用户才可见;
+     * {@code creator_user_id IS NULL} 且非内置的是历史无主行 —— 对谁都不可见。
+     */
+    private boolean visibleToUser(AiAgentDO row, String userId) {
         if (Boolean.TRUE.equals(row.getIsBuiltin())) {
             return true;
         }
         String creator = row.getCreatorUserId();
         // ⚠️ creator 为 null = 历史无主行(既不是我建的,也不是内置的)—— 对谁都不可见
-        return creator != null && creator.equals(currentUser.id());
+        return creator != null && creator.equals(userId);
     }
 
     private String blankToNull(String value) {

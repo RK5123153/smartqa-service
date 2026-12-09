@@ -9,6 +9,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -53,18 +54,27 @@ public class InternalCatalogController {
     /**
      * 取一个智能体的完整配置 —— chat 的 {@code agentId} 链路靠它把 {@code AgentConfigVO} 接进对话。
      *
-     * <p>⚠️ <b>不带身份、不做归属校验</b>:服务间调用没有用户 token,
-     * 「这个用户能不能用这个智能体」要由调用方(chat)在有身份的那一侧判断。
+     * <p>⚠️ <b>{@code userId} 选传</b>:
+     * <ul>
+     *   <li><b>传了</b> → 按该用户的可见性判定(内置谁都能看 / 自己建的才可见 /
+     *       历史无主行谁都不可见);不可见回 {@code 20029}(与「不存在」同码,不泄露存在性)。
+     *       <b>chat 侧应该带上它</b> —— 否则 A 传 B 的 agentId,对话就会按 B 的智能体配置跑;</li>
+     *   <li><b>没传</b> → 只判存在(老调用方行为不变)。</li>
+     * </ul>
      *
      * <p>⚠️ <b>{@code allowedTools} 的 null / 空列表语义不一样</b>,调用方别混:
      * {@code null} = 没配过,用调用方的默认工具;{@code []} = 一个工具都不开。
      *
      * <p>⚠️ <b>停用中的智能体也返回</b>(字段 {@code enabled=false}),让调用方自己决定怎么退化。
+     *
+     * @param id     智能体 ID
+     * @param userId 可选:要按「这个用户能不能用」来校验时传它
      */
     @GetMapping("/agents/{id}")
-    public AgentDetailVO agent(@PathVariable("id") Long id) {
-        AgentDetailVO detail = agentService.detailForInternal(id);
-        log.info("[catalog-api] 返回智能体配置 id={}", id);
+    public AgentDetailVO agent(@PathVariable("id") Long id,
+                               @RequestParam(name = "userId", required = false) String userId) {
+        AgentDetailVO detail = agentService.detailForInternal(id, userId);
+        log.info("[catalog-api] 返回智能体配置 id={} userId={}", id, userId);
         return detail;
     }
 }
