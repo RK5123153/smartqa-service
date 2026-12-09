@@ -10,18 +10,19 @@
 
 1. **身份只从 `AuthContext` 取**：`X-User-Id` 请求头、body/query 里的 `operatorUserId` **一律不再作为身份依据**（字段可以留着兼容，但不许再读它做判断）。
 2. **要登录的接口用 `AuthContext.requireUserId()`**（bigint 列用 `requireUserIdAsLong()`）；「只能动自己的东西」用 `requireOwner(...)`；组织角色用 `requireOrgRole(...)`。
-3. **模式开关在公共配置里**：`smartqa.auth.mode=shadow`（只解析不拦，迁移期）/ `enforced`（真拦）。接线期间保持 `shadow`，全部接完 + 前端带上 token 后由 be-auth 切 `enforced`（T23）。
+3. **鉴权一律强制**（🔴 2026-12-09 起**没有模式开关**了）：无有效 token 一律 401（`permit-paths` 除外）、吊销存储不可用 503（fail-closed）。
+   曾经有个 `smartqa.auth.mode=shadow|enforced` 的分阶段开关，#25 复验全绿后已删除、不留长期开关 —— **回滚只能换回上一个包/镜像**。
 
-### 0.1 🔴 重要修正：**接线本身就是拦截点，`shadow` 拦不住它**（2026-12-07，be-memory-org 实测发现）
+### 0.1 🔴 重要修正（**历史**，shadow 已删除）：**接线本身就是拦截点**（2026-12-07，be-memory-org 实测发现）
 
-`shadow` 只作用于 `JwtAuthFilter` **那一层**（没带 / 无效 token 也放行）。
+（当时）`shadow` 只作用于 `JwtAuthFilter` **那一层**（没带 / 无效 token 也放行）。**现在这一层也一律强制了** —— 下面这段是当时的结论，结论本身仍然成立：
 但业务代码里的 `AuthContext.requireUserId()` / `requireUserIdAsLong()` / `requireOwner()` / `requireOrgRole()`
 **不看模式** —— 没有 principal 就直接抛 `AUTH_REQUIRED`(20090) / `ORG_PERMISSION_DENIED`(20069)。
 
 **后果**：某个模块一旦完成身份接线，它的入口对**无 token 请求一律 401/20090**，与 `shadow` / `enforced` 无关。
 - 所以「先接线、靠 shadow 让带 token / 不带 token 混跑观察一段时间」这个窗口**不存在**（我早先在交接里说「shadow 下接线不会打成 401」是错的，以此为准）；
 - rollout 顺序按 team-lead 重排的执行：**先打包「最后一个不含接线的 commit」**，接线随 T23 一起上；
-- 好处：T23 切 `enforced` 时**不会有额外冲击** —— 接了线的入口本来就已经在拦了。
+- 好处：后来切强制时**没有额外冲击** —— 接了线的入口本来就已经在拦了。
 
 ---
 
@@ -41,12 +42,12 @@
 
 | 类 | 作用 |
 |---|---|
-| `AuthProperties` | 配置 `smartqa.auth.*`（mode / jwt.secret / jwt.ttl / permit-paths / password-change-paths） |
+| `AuthProperties` | 配置 `smartqa.auth.*`（jwt.secret / jwt.ttl / permit-paths / password-change-paths / login.*；**mode 已删除**） |
 | `JwtTokenProvider` | HS256 签发 + 校验（零新依赖，手写 HMAC）；密钥只从环境变量读 |
-| `JwtAuthFilter` | Servlet 过滤器：解析 `Authorization: Bearer <token>` 填 `AuthContext`；enforced 下拦 401/403 |
+| `JwtAuthFilter` | Servlet 过滤器：解析 `Authorization: Bearer <token>` 填 `AuthContext`；**无有效 token 一律拦 401/403**（`permit-paths` 除外） |
 | `AuthContext` | **请求域身份上下文**（ThreadLocal）—— 各模块唯一要碰的类 |
 | `OrgRoleResolver` | 组织角色解析契约，**实现方是 smartqa-memory**（查 `t_organization_member`） |
-| `TokenRevocationStore` | 登出 / 改密的 token 吊销（Redis 实现，Redis 挂了降级为不吊销 + WARN） |
+| `TokenRevocationStore` | 登出 / 改密的 token 吊销（Redis 实现；**Redis 不可用 → 一律 fail-closed 抛 503**，不再降级） |
 
 ### 2.1 `AuthContext` 方法（接线就靠这几个）
 
@@ -120,7 +121,7 @@
 | 20096 | `AUTH_PASSWORD_INVALID` | 400 | 新密码 < 8 位 / 与原密码相同 |
 | 20097 | `AUTH_PERMISSION_DENIED` | 403 | **身份层越权**：token 有效，但资源 owner ≠ 当前用户 |
 | 20098 | `AUTH_TOO_MANY_ATTEMPTS` | 429 | 登录失败次数过多，账号在锁定窗口内（防爆破） |
-| 20099 | `AUTH_SERVICE_UNAVAILABLE` | 503 | 鉴权依赖（Redis）不可用，**enforced 模式下拒绝**（吊销查不了 / 失败次数记不了） |
+| 20099 | `AUTH_SERVICE_UNAVAILABLE` | 503 | 鉴权依赖（Redis）不可用，**一律拒绝**（fail-closed：吊销查不了 / 失败次数记不了） |
 
 组织域的权限失败**继续用 20069 / 20065 / 20067**（`requireOrgRole` 直接抛 20069，不需要 catch 再换码 —— arch-api 裁决）。
 
@@ -249,7 +250,7 @@ OrgRoleResolver orgRoleResolver(OrganizationMemberMapper mapper) {
   ```
   ⚠️ **别想着在 common 里统一「return false 拦掉预检」**：预检的 CORS 响应头是 `PreFlightHandler.handle()`
   在拦截器**之后**写的，拦掉就一个头都没有，浏览器照样失败。common 的 `JwtAuthFilter` 已经放行 OPTIONS（有单测），这一层不用动。
-- 闸门在业务层，**不看 shadow / enforced** → 接线即 401（见 §0.1）。
+- 闸门在业务层，**不看模式**（现在也没有模式了）→ 接线即 401（见 §0.1）。
 
 > 下一轮由 be-auth 收口到 `com.smartqa.common.auth`（三个模块各 ~60 行重复实现），模块侧换成公共实现即可。
 
@@ -285,27 +286,32 @@ OrgRoleResolver orgRoleResolver(OrganizationMemberMapper mapper) {
 
 ---
 
-## 7. shadow → enforced 切换（be-auth，T23）
+## 7. 【历史】shadow → enforced 切换（be-auth，T23/T24，**已完成**）
+
+> 🔴 **本章是历史记录**：切换已在 T24 完成（#25 复验 7/7 绿），**shadow 分支已于 2026-12-09 删除**
+> （`AuthMode` 枚举、`smartqa.auth.mode` 配置项、过滤器里「只解析不拦」的分支全部移除）。
+> **现在没有这个开关**；回滚只能**换回上一个包/镜像**。下面保留原文以便追溯。
 
 1. 所有模块接线完成（`be-*` 身份接线任务全绿）+ 前端带 token。
-2. 环境变量给所有服务同一把密钥：`SMARTQA_AUTH_JWT_SECRET`（≥ 32 字符），`SMARTQA_AUTH_MODE=enforced`。
-   - enforced + 密钥没配 → **启动直接失败**（故意这样，避免「假鉴权」）。
+2. 环境变量给所有服务同一把密钥：`SMARTQA_AUTH_JWT_SECRET`（≥ 32 字符），~~`SMARTQA_AUTH_MODE=enforced`~~（**该开关已删除**）。
+   - 密钥没配 / 短于 32 字符 → **启动直接失败**（故意这样，避免「假鉴权」）。
 3. 联调验证清单：无 token 请求 → 401/20090；坏 token → 401/20091；登出后旧 token → 401/20091；初始密码未改 → 403/20094；改密后旧 token 失效；连续失败 5 次 → 429/20098（锁定 15 分钟）；Redis 停掉 → 请求 / 登出 / 改密一律 503/20099（且改密**不生效**）；`/internal/**` 不受影响；SSE 正常；CORS 预检（OPTIONS）不被拦；`t_audit_log` 里能看到 `auth.login` / `auth.logout` / `auth.password_change` 三类记录。
-4. **验证通过后删掉 shadow 分支**（`AuthMode.SHADOW` + `JwtAuthFilter` 里那条「只解析不拦」的分支），不留长期开关。
+4. ~~**验证通过后删掉 shadow 分支**~~ ✅ **已做**（2026-12-09，commit 见 §9）：`AuthMode` 枚举、`smartqa.auth.mode` 配置、过滤器与吊销/防爆破里的 mode 分支全部删除。
 
-### 7.1 🔴 Redis 在 enforced 模式下是**硬依赖**（team-lead 裁决：接受）
+### 7.1 🔴 Redis 是**硬依赖**（team-lead 裁决：接受）
 
-enforced 模式下 Redis 不可用 = **带 token 的请求、登录、登出、改密全部 503**（`AUTH_SERVICE_UNAVAILABLE`/20099）。
+Redis 不可用 = **带 token 的请求、登录、登出、改密全部 503**（`AUTH_SERVICE_UNAVAILABLE`/20099）。
 这是刻意的「安全优先于可用性」：查不到吊销记录就放行，等于登出 / 改密在 Redis 抖动期间完全失效。
 > 网关本来就已经用 Redis 做限流，所以这不是**新增**的单点 —— 但要把这条写进值班手册。
 
-**应急口径（Redis 故障时）**：
-1. 把环境变量改成 `SMARTQA_AUTH_MODE=shadow`；
-2. **重启服务**（⚠️ **不是热切** —— 模式在启动期读进 `AuthProperties`，改环境变量不重启不生效）；
-3. Redis 恢复后再改回 `enforced` + 再重启一次。
-   - shadow 期间鉴权退化成「只解析不拦」，等于回到了本轮之前的状态 —— 所以这个窗口要尽量短，并且要留记录。
+**应急口径（Redis 故障时）** —— 🔴 **2026-12-09 更新：shadow 开关已删除，原来的「切回 shadow」不可用**
+1. **首选：恢复 Redis**（鉴权链路依赖它；网关本来也用它做限流）。
+2. 实在要「先恢复可用性」：只能**换回含 shadow 分支的上一个包/镜像**（`dfbbe8f` 及之前）并重启 ——
+   ⚠️ 那是**降级到无鉴权**，等于回到本轮之前的状态，窗口要尽量短且必须留记录；
+   **不要**指望改环境变量（`SMARTQA_AUTH_MODE` 已不存在）。
+3. 恢复后重新部署当前包 + 重启。
 
-### 7.2 🔴 切 enforced 的另一条硬前置：**空间 / 组织域的成员数据必须先补上**
+### 7.2 🔴（**已满足**）切强制前的另一条硬前置：**空间 / 组织域的成员数据必须先补上**
 
 qa 查库（只读）确认：`t_member` **活成员行 0**（全表 1 行且已软删）、`t_organization` **3 行全软删**、`t_member` 没有 `organization_id` 列 → 可挂的空间只有 `t_tenant.id=2` 一个，org 域一个活组织都没有；而 `t_tenant.owner_user_id` **不授予任何权限**（`requireTenantAdmin` → `requireTenantMember`，没成员行直接 20069）。
 
@@ -380,21 +386,19 @@ qa 查库（只读）确认：`t_member` **活成员行 0**（全表 1 行且已
 1. **先起 auth**（不起它，网关 `/v1/auth/**` 全 503，登录不可用）：
    ```
    set SMARTQA_AUTH_JWT_SECRET=<≥32 字符随机串>
-   set SMARTQA_AUTH_MODE=enforced
    java -jar smartqa-auth/target/smartqa-auth-0.0.1-SNAPSHOT-exec.jar ^
         --spring.config.additional-location=file:smartqa-auth/src/main/resources/
    ```
-   ⚠️ `docs/deploy/start-all.sh` 与 `docker-compose.services.yml` **里还没有 auth**，要长期跑得补上（不归本模块）。
+   ✅ `docs/deploy/start-all.sh` 与 `docker-compose.services.yml` **已含 auth**（8088；密钥必须注入，否则启动失败）。
 2. 确认注册进 Nacos：网关 `GET /v1/auth/login` 从 **503 → 405**（GET 不支持）= 通了。
-3. 7 个服务统一设 `SMARTQA_AUTH_JWT_SECRET`（**必须是同一把**）+ `SMARTQA_AUTH_MODE=enforced`，**然后重启**
-   （模式在启动期读进 `AuthProperties`，不重启不生效）。
-   🔴 enforced + 密钥没配 / 短于 32 字符 → **启动直接失败**（故意的，避免「假鉴权」上线）。
+3. 7 个服务统一设 `SMARTQA_AUTH_JWT_SECRET`（**必须是同一把**），**然后重启**。
+   🔴 密钥没配 / 短于 32 字符 → **启动直接失败**（故意的，避免「假鉴权」上线）；**没有 shadow 可以退**。
 4. 用 `t24-verify` / `SmartQA@2026` 登录 → `mustChangePassword=true` →
    **必须先 `POST /v1/auth/password` 改密并重新登录**，否则所有业务端点都是 **403/20094**（不是接线坏了）。
 5. 跑 §7 联调清单 + §7.4 日志判读；**停一次 Redis** 验 503（§7.1）。
-6. 全绿后告诉 be-auth：删掉 shadow 分支（`AuthMode.SHADOW` + 过滤器里那条「只解析不拦」的分支），再复验一遍。
+6. ~~全绿后告诉 be-auth 删 shadow 分支~~ ✅ **已完成**（2026-12-09，#25 复验 7/7 绿之后）。
 
-**回滚**：改 `SMARTQA_AUTH_MODE=shadow` + **重启**（不是热切，见 §7.1）。
+**回滚**：🔴 **没有 shadow 开关可切了** —— 只能**换回上一个包/镜像** + 重启（见 §7.1）。
 
 > ⚠️ **T24 实测踩到的两个运维坑（重启/复验时必看）**
 > 1. **worker(8087) 必须用独立的日志文件** —— 它和 knowledge api(8084) 是同一个 jar 的两个进程，
@@ -427,18 +431,18 @@ qa 查库（只读）确认：`t_member` **活成员行 0**（全表 1 行且已
 | 坑 | 说明 |
 |---|---|
 | **ThreadLocal 不跨线程** | SSE 异步写、`@Async`、RocketMQ 消费线程里 `AuthContext` 是空的 → 用 `runWith` 手动带；过滤器在 `finally` 里清空，线程复用不会串味 |
-| **`shadow` 拦不住 `requireUserId()`** | 见 §0.1：模式只管过滤器那一层；模块一旦接线，无 token 请求就是 401/20090，与模式无关 → 打包/上线顺序要按「先不含接线」来排 |
+| **（历史）`shadow` 拦不住 `requireUserId()`** | 见 §0.1：当时模式只管过滤器那一层；模块一旦接线，无 token 请求就是 401/20090。**现在过滤器也一律强制，shadow 已删除** |
 | **DDL 改了列类型，代码必须同批部署** | 2026-12-07 实测踩过：catalog 那两列先 `ALTER` 成 varchar（无损、方向对），但线上包还是旧 mapper（`CAST(0 AS bigint)`）→ `operator does not exist: character varying = bigint`，**线上 catalog 直接 500**。中间那个窗口就是故障。改真库结构前先报 lead、确认没有人在基于旧结构跑，然后**代码与 DDL 同批落地** |
 | **bigint 列必须用 Long** | 见 §2.1 的提醒，PG 不做隐式 `bigint = varchar` |
 | **别把角色写进 token** | 角色会变（升 / 降级 / 被移出组织），写进 token 要等过期才生效 → `requireOrgRole` 每次请求现查 |
 | **登录 / 改密接口不许加 `@ApiOperationLog`** | 那个切面打印完整入参 = 明文密码进日志 |
-| **Redis 不可用时跟着模式走** | **enforced → fail-closed**：吊销查不了 / 失败次数记不了就拒绝（请求 503、登出 503、改密 503 且**密码不会改**）；**shadow → fail-open** 降级 + WARN。两种模式都打 WARN，enforced 那条要能被监控抓到。⚠️ enforced 下 Redis 是**硬依赖**，应急口径见 §7.1 |
+| **Redis 不可用 → 一律 fail-closed** | 吊销查不了 / 失败次数记不了就拒绝（请求 503、登出 503、改密 503 且**密码不会改**）。🔴 以前 shadow 模式会降级放行，**现在没有 shadow 了**。Redis 是**硬依赖**，应急口径见 §7.1 |
 | **登录防爆破按登录名计数** | 窗口内失败 `smartqa.auth.login.max-attempts`（默认 5）次就锁 `lock-duration`（默认 15 分钟），锁定期间**不管密码对不对**一律 429；登录成功清零。⚠️ **已知代价（本轮接受现状）**：攻击者能故意把某个账号锁住 15 分钟（DoS）。下一轮的缓解选项：① 加 IP 维度（要网关传真实 IP，需额外接线）；② 调小 `smartqa.auth.login.lock-duration`（已经是配置项）。**绝不能**为了缓解它改成「密码正确就放行」—— 那等于没有防爆破 |
 | **登录 / 登出 / 改密都写 `t_audit_log`** | auth 模块自己写（`AuthAuditMapper`，不依赖 memory 的 AuditLogService，避免跨模块依赖）；action = `auth.login` / `auth.logout` / `auth.password_change`，details 里**只有登录名和失败原因，绝不含密码 / token**；写审计失败只 ERROR 不阻断业务 |
 | **token 只认 `Authorization` 头** | 不认 query 参数（URL 会泄露）；前端 SSE 用 `fetchEventSource` 没问题 |
 | **登录失败不区分「用户不存在 / 密码错」** | 统一 20092，防用户名枚举；用户不存在时也会走一次 BCrypt 比对，防时序侧信道 |
 | **`t_user.id` 是 varchar(64)** | 既有 user_id 原样保留（种子脚本不换 ID）；新用户用 `u_` + 随机十六进制 |
-| **种子账号共用初始密码** | `must_change_password = true`，enforced 下除改密类端点外一律 403；上线前必须逐个改密 |
+| **种子账号共用初始密码** | `must_change_password = true`，除改密类端点外一律 403；上线前必须逐个改密 |
 
 ---
 

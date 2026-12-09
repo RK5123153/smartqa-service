@@ -25,7 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *
  * <p>把两种模式的行为钉死:
  * <ul>
- *   <li><b>shadow</b>:带不带 token 都放行(迁移期不能把线上打成 401),带了就填上下文;</li>
+ *   <li>(历史)shadow:带不带 token 都放行 —— <b>已删除</b>;</li>
  *   <li><b>enforced</b>:缺 token / 无效 / 已吊销 → 401;初始密码没改 → 403;放行名单照放。</li>
  * </ul>
  * 另外钉死「请求结束后上下文必须清空」—— 不清就是跨请求身份串味(最典型的越权)。
@@ -64,7 +64,7 @@ class JwtAuthFilterTests {
         @Override
         public boolean isRevoked(AuthPrincipal principal) {
             if (unavailable) {
-                // enforced 模式下存储不可用:必须拒绝,不能「当作没吊销」
+                // 强制模式下存储不可用:必须拒绝,不能「当作没吊销」
                 throw new TokenRevocationUnavailableException("Redis 不可用(测试)");
             }
             return revoked;
@@ -78,16 +78,15 @@ class JwtAuthFilterTests {
         AuthContext.clear();
     }
 
-    private static AuthProperties properties(AuthMode mode) {
+    private static AuthProperties properties() {
         AuthProperties properties = new AuthProperties();
-        properties.setMode(mode);
         properties.getJwt().setSecret(SECRET);
         properties.getJwt().setTtl(Duration.ofHours(12));
         return properties;
     }
 
-    private JwtAuthFilter filter(AuthMode mode) {
-        AuthProperties properties = properties(mode);
+    private JwtAuthFilter filter() {
+        AuthProperties properties = properties();
         return new JwtAuthFilter(properties, new JwtTokenProvider(properties), revocationStore);
     }
 
@@ -100,7 +99,7 @@ class JwtAuthFilterTests {
     }
 
     private static String issueToken(boolean mustChangePassword) {
-        AuthProperties properties = properties(AuthMode.SHADOW);
+        AuthProperties properties = properties();
         return new JwtTokenProvider(properties)
                 .issue("u_1", "user1", "用户一", mustChangePassword).token();
     }
@@ -111,56 +110,13 @@ class JwtAuthFilterTests {
         filter.doFilter(request, response, chain);
     }
 
-    // ──────────── shadow ────────────
-
     @Test
-    @DisplayName("shadow:没带 token → 放行,上下文为空(迁移期不能打成 401)")
-    void shadowWithoutToken() throws Exception {
+    @DisplayName("强制:没带 token → 401 + 20090,链不被调用")
+    void WithoutToken() throws Exception {
         MockHttpServletResponse response = new MockHttpServletResponse();
         RecordingChain chain = new RecordingChain();
 
-        run(filter(AuthMode.SHADOW), request("GET", "/v13/agent/list", null), response, chain);
-
-        assertTrue(chain.called.get());
-        assertNull(chain.userIdInChain.get());
-        assertEquals(200, response.getStatus());
-    }
-
-    @Test
-    @DisplayName("shadow:带了有效 token → 上下文填好,请求结束后清空")
-    void shadowWithValidToken() throws Exception {
-        MockHttpServletResponse response = new MockHttpServletResponse();
-        RecordingChain chain = new RecordingChain();
-
-        run(filter(AuthMode.SHADOW), request("GET", "/v13/agent/list", issueToken(false)), response, chain);
-
-        assertTrue(chain.called.get());
-        assertEquals("u_1", chain.userIdInChain.get());
-        assertNull(AuthContext.currentUserId(), "请求结束后必须清空,否则下一个请求会带着这个身份");
-    }
-
-    @Test
-    @DisplayName("shadow:token 是坏的 → 照样放行(只解析不拦)")
-    void shadowWithBadToken() throws Exception {
-        MockHttpServletResponse response = new MockHttpServletResponse();
-        RecordingChain chain = new RecordingChain();
-
-        run(filter(AuthMode.SHADOW), request("GET", "/v13/agent/list", "not-a-jwt"), response, chain);
-
-        assertTrue(chain.called.get());
-        assertNull(chain.userIdInChain.get());
-        assertEquals(200, response.getStatus());
-    }
-
-    // ──────────── enforced ────────────
-
-    @Test
-    @DisplayName("enforced:没带 token → 401 + 20090,链不被调用")
-    void enforcedWithoutToken() throws Exception {
-        MockHttpServletResponse response = new MockHttpServletResponse();
-        RecordingChain chain = new RecordingChain();
-
-        run(filter(AuthMode.ENFORCED), request("GET", "/v13/agent/list", null), response, chain);
+        run(filter(), request("GET", "/v13/agent/list", null), response, chain);
 
         assertFalse(chain.called.get());
         assertEquals(401, response.getStatus());
@@ -171,12 +127,12 @@ class JwtAuthFilterTests {
     }
 
     @Test
-    @DisplayName("enforced:token 无效 → 401 + 20091")
-    void enforcedWithBadToken() throws Exception {
+    @DisplayName("强制:token 无效 → 401 + 20091")
+    void WithBadToken() throws Exception {
         MockHttpServletResponse response = new MockHttpServletResponse();
         RecordingChain chain = new RecordingChain();
 
-        run(filter(AuthMode.ENFORCED), request("GET", "/v13/agent/list", "not-a-jwt"), response, chain);
+        run(filter(), request("GET", "/v13/agent/list", "not-a-jwt"), response, chain);
 
         assertFalse(chain.called.get());
         assertEquals(401, response.getStatus());
@@ -184,13 +140,13 @@ class JwtAuthFilterTests {
     }
 
     @Test
-    @DisplayName("enforced:token 已被吊销(登出后)→ 401 + 20091")
-    void enforcedWithRevokedToken() throws Exception {
+    @DisplayName("强制:token 已被吊销(登出后)→ 401 + 20091")
+    void WithRevokedToken() throws Exception {
         revocationStore.revoked = true;
         MockHttpServletResponse response = new MockHttpServletResponse();
         RecordingChain chain = new RecordingChain();
 
-        run(filter(AuthMode.ENFORCED), request("GET", "/v13/agent/list", issueToken(false)), response, chain);
+        run(filter(), request("GET", "/v13/agent/list", issueToken(false)), response, chain);
 
         assertFalse(chain.called.get());
         assertEquals(401, response.getStatus());
@@ -198,12 +154,12 @@ class JwtAuthFilterTests {
     }
 
     @Test
-    @DisplayName("enforced:有效 token → 放行 + 上下文填好")
-    void enforcedWithValidToken() throws Exception {
+    @DisplayName("强制:有效 token → 放行 + 上下文填好")
+    void WithValidToken() throws Exception {
         MockHttpServletResponse response = new MockHttpServletResponse();
         RecordingChain chain = new RecordingChain();
 
-        run(filter(AuthMode.ENFORCED), request("GET", "/v13/agent/list", issueToken(false)), response, chain);
+        run(filter(), request("GET", "/v13/agent/list", issueToken(false)), response, chain);
 
         assertTrue(chain.called.get());
         assertEquals("u_1", chain.userIdInChain.get());
@@ -211,23 +167,23 @@ class JwtAuthFilterTests {
     }
 
     @Test
-    @DisplayName("enforced:放行名单里的登录接口不带 token 也放行")
-    void enforcedPermitPath() throws Exception {
+    @DisplayName("强制:放行名单里的登录接口不带 token 也放行")
+    void PermitPath() throws Exception {
         MockHttpServletResponse response = new MockHttpServletResponse();
         RecordingChain chain = new RecordingChain();
 
-        run(filter(AuthMode.ENFORCED), request("POST", "/v1/auth/login", null), response, chain);
+        run(filter(), request("POST", "/v1/auth/login", null), response, chain);
 
         assertTrue(chain.called.get());
         assertEquals(200, response.getStatus());
     }
 
     @Test
-    @DisplayName("enforced:初始密码没改 → 业务端点 403 + 20094,改密端点放行")
-    void enforcedMustChangePassword() throws Exception {
+    @DisplayName("强制:初始密码没改 → 业务端点 403 + 20094,改密端点放行")
+    void MustChangePassword() throws Exception {
         MockHttpServletResponse blocked = new MockHttpServletResponse();
         RecordingChain blockedChain = new RecordingChain();
-        run(filter(AuthMode.ENFORCED), request("GET", "/v13/agent/list", issueToken(true)), blocked, blockedChain);
+        run(filter(), request("GET", "/v13/agent/list", issueToken(true)), blocked, blockedChain);
 
         assertFalse(blockedChain.called.get());
         assertEquals(403, blocked.getStatus());
@@ -235,68 +191,48 @@ class JwtAuthFilterTests {
 
         MockHttpServletResponse allowed = new MockHttpServletResponse();
         RecordingChain allowedChain = new RecordingChain();
-        run(filter(AuthMode.ENFORCED), request("POST", "/v1/auth/password", issueToken(true)), allowed, allowedChain);
+        run(filter(), request("POST", "/v1/auth/password", issueToken(true)), allowed, allowedChain);
 
         assertTrue(allowedChain.called.get());
         assertEquals(200, allowed.getStatus());
     }
 
     @Test
-    @DisplayName("enforced:CORS 预检(OPTIONS)不拦 —— 拦了浏览器只报「跨域失败」")
-    void enforcedOptionsPreflight() throws Exception {
+    @DisplayName("强制:CORS 预检(OPTIONS)不拦 —— 拦了浏览器只报「跨域失败」")
+    void OptionsPreflight() throws Exception {
         MockHttpServletResponse response = new MockHttpServletResponse();
         RecordingChain chain = new RecordingChain();
 
-        run(filter(AuthMode.ENFORCED), request("OPTIONS", "/v13/agent/list", null), response, chain);
+        run(filter(), request("OPTIONS", "/v13/agent/list", null), response, chain);
 
         assertTrue(chain.called.get());
         assertEquals(200, response.getStatus());
     }
 
     @Test
-    @DisplayName("enforced:服务间 /internal/** 不要求用户 token")
-    void enforcedInternalPath() throws Exception {
+    @DisplayName("强制:服务间 /internal/** 不要求用户 token")
+    void InternalPath() throws Exception {
         MockHttpServletResponse response = new MockHttpServletResponse();
         RecordingChain chain = new RecordingChain();
 
-        run(filter(AuthMode.ENFORCED), request("POST", "/internal/memory/turn", null), response, chain);
+        run(filter(), request("POST", "/internal/memory/turn", null), response, chain);
 
         assertTrue(chain.called.get());
         assertEquals(200, response.getStatus());
     }
 
     @Test
-    @DisplayName("enforced:吊销存储不可用(Redis 挂)→ 503 + 20099,不放行(fail-closed)")
-    void enforcedRevocationUnavailable() throws Exception {
+    @DisplayName("强制:吊销存储不可用(Redis 挂)→ 503 + 20099,不放行(fail-closed)")
+    void RevocationUnavailable() throws Exception {
         revocationStore.unavailable = true;
         MockHttpServletResponse response = new MockHttpServletResponse();
         RecordingChain chain = new RecordingChain();
 
-        run(filter(AuthMode.ENFORCED), request("GET", "/v13/agent/list", issueToken(false)), response, chain);
+        run(filter(), request("GET", "/v13/agent/list", issueToken(false)), response, chain);
 
         assertFalse(chain.called.get(), "查不到吊销记录时必须拒绝,不能当作没吊销");
         assertEquals(503, response.getStatus());
         assertTrue(response.getContentAsString().contains("\"errorCode\":\"20099\""));
-    }
-
-    @Test
-    @DisplayName("shadow:吊销存储不可用 → 照常放行(迁移期不能因为 Redis 抖一下把线上打挂)")
-    void shadowRevocationUnavailable() throws Exception {
-        revocationStore.unavailable = true;
-        MockHttpServletResponse response = new MockHttpServletResponse();
-        RecordingChain chain = new RecordingChain();
-
-        // shadow 下存储自己会降级(不抛);这里用抛异常的桩模拟「实现没按模式降级」的极端情况,
-        // 过滤器必须兜住:shadow 不拦请求,最多当匿名处理
-        try {
-            run(filter(AuthMode.SHADOW), request("GET", "/v13/agent/list", issueToken(false)), response, chain);
-        } catch (TokenRevocationUnavailableException e) {
-            // 过滤器没接住 → 说明 shadow 也会被 Redis 拖死,这是缺陷
-            org.junit.jupiter.api.Assertions.fail("shadow 模式下吊销存储不可用不该让请求失败");
-        }
-
-        assertTrue(chain.called.get());
-        assertEquals(200, response.getStatus());
     }
 
     @Test
@@ -307,17 +243,16 @@ class JwtAuthFilterTests {
         MockHttpServletResponse response = new MockHttpServletResponse();
         RecordingChain chain = new RecordingChain();
 
-        run(filter(AuthMode.ENFORCED), request, response, chain);
+        run(filter(), request, response, chain);
 
         assertTrue(chain.called.get());
         assertNotNull(chain.userIdInChain.get());
     }
 
     @Test
-    @DisplayName("没配密钥 + enforced:过滤器不解析 token,缺 token 一律 401(不会「假鉴权」放行)")
-    void enforcedWithoutSecretStillBlocks() throws Exception {
+    @DisplayName("没配密钥 + 强制:过滤器不解析 token,缺 token 一律 401(不会「假鉴权」放行)")
+    void WithoutSecretStillBlocks() throws Exception {
         AuthProperties properties = new AuthProperties();
-        properties.setMode(AuthMode.ENFORCED);
         properties.getJwt().setSecret("");
         JwtAuthFilter filter = new JwtAuthFilter(properties, new JwtTokenProvider(properties), revocationStore);
         MockHttpServletResponse response = new MockHttpServletResponse();

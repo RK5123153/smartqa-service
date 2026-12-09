@@ -121,30 +121,24 @@ class JwtTokenProviderTests {
     }
 
     @Test
-    @DisplayName("没配密钥:shadow 模式不解析、签发直接抛;enforced 模式启动就失败")
+    @DisplayName("没配密钥:不解析、签发直接抛、**启动直接失败**(没有 shadow 可以退)")
     void secretMissing() {
-        AuthProperties shadow = properties("", "smartqa", Duration.ofHours(12));
-        JwtTokenProvider provider = new JwtTokenProvider(shadow);
+        AuthProperties noSecret = properties("", "smartqa", Duration.ofHours(12));
+        JwtTokenProvider provider = new JwtTokenProvider(noSecret);
 
         assertFalse(provider.isEnabled());
         assertTrue(provider.parse("whatever").isEmpty());
         assertThrows(IllegalStateException.class, () -> provider.issue("u_1", "user1", null, false));
-        // shadow 模式启动校验只打 WARN,不抛
-        provider.validateOnStartup();
-
-        AuthProperties enforced = properties("", "smartqa", Duration.ofHours(12));
-        enforced.setMode(AuthMode.ENFORCED);
-        assertThrows(IllegalStateException.class,
-                () -> new JwtTokenProvider(enforced).validateOnStartup());
+        // 🔴 2026-12-09 起一律启动失败(以前 shadow 模式只打 WARN)
+        assertThrows(IllegalStateException.class, provider::validateOnStartup);
     }
 
     @Test
-    @DisplayName("密钥短于 32 字符:enforced 模式启动失败(HS256 要 256 位)")
+    @DisplayName("密钥短于 32 字符:启动失败(HS256 要 256 位)")
     void secretTooShort() {
-        AuthProperties enforced = properties("short", "smartqa", Duration.ofHours(12));
-        enforced.setMode(AuthMode.ENFORCED);
+        AuthProperties shortSecret = properties("short", "smartqa", Duration.ofHours(12));
 
         assertThrows(IllegalStateException.class,
-                () -> new JwtTokenProvider(enforced).validateOnStartup());
+                () -> new JwtTokenProvider(shortSecret).validateOnStartup());
     }
 }

@@ -14,20 +14,18 @@ import org.springframework.stereotype.Component;
  *
  * <p>⚠️ <b>密钥绝不许写进配置文件</b>:只走环境变量 {@code SMARTQA_AUTH_JWT_SECRET}
  * ({@code application-common.yml} 里是 {@code ${SMARTQA_AUTH_JWT_SECRET:}},默认值是空)。
- * <ul>
- *   <li>{@code shadow} 模式 + 密钥为空 → 过滤器不解析 token(启动时打一条 WARN),业务照常;</li>
- *   <li>{@code enforced} 模式 + 密钥为空/短于 32 字符 → <b>启动直接失败</b>
- *       (见 {@link JwtTokenProvider} 的启动校验)——「以为在鉴权、其实谁都能进」比没鉴权更危险。</li>
- * </ul>
+ * 密钥为空 / 短于 32 字符 → <b>启动直接失败</b>(见 {@link JwtTokenProvider} 的启动校验)——
+ * 「以为在鉴权、其实谁都能进」比没鉴权更危险。
+ *
+ * <p>🔴 <b>曾经有个 {@code smartqa.auth.mode}(shadow / enforced)分阶段开关,现已删除</b>
+ * (2026-12-09,#25 复验全绿后按约定清理):<b>鉴权一律强制</b> —— 没有「只解析不拦」这条路可退。
+ * 回滚只能靠**换回上一个包/镜像**(见 {@code docs/AUTH-WIRING-GUIDE.md} §7.1)。
  */
 @Getter
 @Setter
 @Component
 @ConfigurationProperties(prefix = "smartqa.auth")
 public class AuthProperties {
-
-    /** 鉴权模式:shadow(只解析不拦) / enforced(真拦)。默认 shadow —— 见 {@link AuthMode} */
-    private AuthMode mode = AuthMode.SHADOW;
 
     /** JWT 相关 */
     private Jwt jwt = new Jwt();
@@ -36,7 +34,7 @@ public class AuthProperties {
     private Login login = new Login();
 
     /**
-     * enforced 模式下<b>不需要登录</b>的路径(Ant 风格)。
+     * <b>不需要登录</b>的路径(Ant 风格)。
      *
      * <p>默认放行:登录接口本身、actuator(健康检查/指标)、服务间内部接口、Spring 的 /error。
      * ⚠️ {@code /internal/**} 由网关 403 挡在公网外,服务间调用不带用户 token —— 别把它从列表里删掉。
@@ -54,11 +52,6 @@ public class AuthProperties {
             "/v1/auth/password",
             "/v1/auth/me",
             "/v1/auth/logout"));
-
-    /** 是不是 enforced(真拦) */
-    public boolean isEnforced() {
-        return mode == AuthMode.ENFORCED;
-    }
 
     /** 密钥配了没有(空串 = 没配) */
     public boolean hasSecret() {

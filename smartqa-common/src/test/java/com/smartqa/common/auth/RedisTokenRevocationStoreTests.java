@@ -40,12 +40,6 @@ class RedisTokenRevocationStoreTests {
         return provider;
     }
 
-    private static AuthProperties properties(AuthMode mode) {
-        AuthProperties properties = new AuthProperties();
-        properties.setMode(mode);
-        return properties;
-    }
-
     private static AuthPrincipal principal() {
         return new AuthPrincipal("u_1", "user1", null, "jti-1",
                 Instant.now().minusSeconds(60), Instant.now().plusSeconds(3600), false);
@@ -59,10 +53,10 @@ class RedisTokenRevocationStoreTests {
     // ──────────── Redis 不可用:enforced 拒绝 / shadow 降级 ────────────
 
     @Test
-    @DisplayName("enforced + 没有 Redis 客户端 → 三个方法都抛(拒绝)")
-    void enforcedWithoutClientThrows() {
+    @DisplayName("没有 Redis 客户端 → 三个方法都抛(拒绝)")
+    void WithoutClientThrows() {
         RedisTokenRevocationStore store =
-                new RedisTokenRevocationStore(provider(null), properties(AuthMode.ENFORCED));
+                new RedisTokenRevocationStore(provider(null));
 
         assertThrows(TokenRevocationUnavailableException.class, () -> store.isRevoked(principal()));
         assertThrows(TokenRevocationUnavailableException.class,
@@ -72,25 +66,14 @@ class RedisTokenRevocationStoreTests {
     }
 
     @Test
-    @DisplayName("enforced + Redis 调用抛异常 → 抛(拒绝)")
-    void enforcedRedisErrorThrows() {
+    @DisplayName("Redis 调用抛异常 → 抛(拒绝)")
+    void RedisErrorThrows() {
         StringRedisTemplate redis = mock(StringRedisTemplate.class);
         when(redis.hasKey(anyString())).thenThrow(new IllegalStateException("connection refused"));
         RedisTokenRevocationStore store =
-                new RedisTokenRevocationStore(provider(redis), properties(AuthMode.ENFORCED));
+                new RedisTokenRevocationStore(provider(redis));
 
         assertThrows(TokenRevocationUnavailableException.class, () -> store.isRevoked(principal()));
-    }
-
-    @Test
-    @DisplayName("shadow + Redis 不可用 → 降级:不抛,当作没吊销")
-    void shadowDegrades() {
-        RedisTokenRevocationStore store =
-                new RedisTokenRevocationStore(provider(null), properties(AuthMode.SHADOW));
-
-        assertFalse(store.isRevoked(principal()));
-        assertDoesNotThrow(() -> store.revokeToken("jti-1", Instant.now().plusSeconds(600)));
-        assertDoesNotThrow(() -> store.revokeAllForUser("u_1", Instant.now(), Duration.ofHours(12)));
     }
 
     // ──────────── 正常路径 ────────────
@@ -105,7 +88,7 @@ class RedisTokenRevocationStoreTests {
         // 单 token 命中
         when(redis.hasKey(anyString())).thenReturn(Boolean.TRUE);
         RedisTokenRevocationStore store =
-                new RedisTokenRevocationStore(provider(redis), properties(AuthMode.ENFORCED));
+                new RedisTokenRevocationStore(provider(redis));
         assertTrue(store.isRevoked(principal()));
 
         // 单 token 没命中,但用户级截止时间(秒)晚于签发时间
@@ -133,7 +116,7 @@ class RedisTokenRevocationStoreTests {
         when(valueOps.get(anyString())).thenReturn(String.valueOf(cutoff.getEpochSecond()));
 
         RedisTokenRevocationStore store =
-                new RedisTokenRevocationStore(provider(redis), properties(AuthMode.ENFORCED));
+                new RedisTokenRevocationStore(provider(redis));
 
         assertTrue(store.isRevoked(principal(cutoff.minusSeconds(1), "jti-old")));
     }
@@ -150,7 +133,7 @@ class RedisTokenRevocationStoreTests {
         when(valueOps.get(anyString())).thenReturn(String.valueOf(cutoff.getEpochSecond()));
 
         RedisTokenRevocationStore store =
-                new RedisTokenRevocationStore(provider(redis), properties(AuthMode.ENFORCED));
+                new RedisTokenRevocationStore(provider(redis));
 
         // 同一秒内签发(JWT iat 被截到秒)—— 必须放行,否则「改密后重新登录」直接失效
         assertFalse(store.isRevoked(principal(Instant.ofEpochSecond(cutoff.getEpochSecond()), "jti-new")));
@@ -168,7 +151,7 @@ class RedisTokenRevocationStoreTests {
         Instant issuedBefore = Instant.parse("2026-12-09T13:22:31.109Z");
 
         RedisTokenRevocationStore store =
-                new RedisTokenRevocationStore(provider(redis), properties(AuthMode.ENFORCED));
+                new RedisTokenRevocationStore(provider(redis));
         store.revokeAllForUser("100002", issuedBefore, Duration.ofHours(12));
 
         verify(valueOps).set(contains("revoked:user:100002"),
@@ -189,7 +172,7 @@ class RedisTokenRevocationStoreTests {
         when(valueOps.get(anyString())).thenReturn(String.valueOf(cutoff.toEpochMilli()));
 
         RedisTokenRevocationStore store =
-                new RedisTokenRevocationStore(provider(redis), properties(AuthMode.ENFORCED));
+                new RedisTokenRevocationStore(provider(redis));
 
         // cutoff 之前签发的 → 仍然吊销(旧记录的语义不能丢)
         assertTrue(store.isRevoked(principal(cutoff.minusSeconds(1), "jti-old")));

@@ -733,24 +733,22 @@ scalar:
 # ══════════════════════════════════════════════════════════════════════
 # 鉴权与身份(com.smartqa.common.auth)—— 所有服务共享同一份口径
 #
-# ⚠️ mode 的两个取值是「分阶段上线」的手段:
-#    shadow   = 只解析 token 填 AuthContext,绝不拦请求(各模块身份接线期间用)
-#    enforced = 缺 token / token 无效 → 401;初始密码没改 → 403
-#    接线完成 + 前端带上 token 之后切 enforced,并删掉 shadow 分支(T23)。
+# ⚠️ 鉴权**一律强制**(2026-12-09 删掉了 shadow/enforced 开关,不留长期开关):
+#    无有效 token 一律 401(permit-paths 除外);吊销存储不可用 → 503(fail-closed)。
+#    回滚只能靠**换回上一个包/镜像**,没有「降级成只解析不拦」这条路。
 #
 # ⚠️ 密钥**只走环境变量**,默认值是空 —— 写进配置文件等于把密钥送人:
 #      export SMARTQA_AUTH_JWT_SECRET='<至少 32 字符的随机串>'
-#    留空时:shadow 模式不解析 token(启动打 WARN);enforced 模式**启动直接失败**。
+#    🔴 留空或短于 32 字符 → **启动直接失败**(没有 shadow 可以退)。
 #    同一把密钥所有服务都要能读到(它们都要验 token);网关不依赖 common,不参与。
 # ══════════════════════════════════════════════════════════════════════
 smartqa:
   auth:
-    mode: ${SMARTQA_AUTH_MODE:shadow}
     jwt:
       secret: ${SMARTQA_AUTH_JWT_SECRET:}
       ttl: ${SMARTQA_AUTH_JWT_TTL:12h}
       issuer: smartqa
-    # enforced 模式下不需要登录的路径(Ant 风格)
+    # 不需要登录的路径(Ant 风格)
     # ⚠️ /internal/** 是服务间调用(网关已在公网侧 403 挡掉),别删
     permit-paths:
       - /v1/auth/login

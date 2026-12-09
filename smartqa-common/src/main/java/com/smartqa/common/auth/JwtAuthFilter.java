@@ -26,15 +26,13 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * 鉴权过滤器 —— 解析 {@code Authorization: Bearer <token>},把身份填进 {@link AuthContext};
  * {@code enforced} 模式下没带 / 无效 / 已吊销的 token 直接 401。
  *
- * <p><b>两种模式</b>({@code smartqa.auth.mode}):
- * <ul>
- *   <li>{@code shadow}(默认,迁移期):<b>只解析不拦截</b> —— 带了 token 就填上下文,没带/解析失败照常放行。
- *       这样各模块可以先把「身份从哪来」改成 {@link AuthContext},前端还没带 token 也不会全线 401。</li>
- *   <li>{@code enforced}:除 {@code smartqa.auth.permit-paths} 外一律要求有效 token;
- *       初始密码没改({@code mcp} 声明)时,除 {@code smartqa.auth.password-change-paths} 外一律 403。</li>
- * </ul>
+ * <p><b>行为(强制鉴权,没有开关)</b>:除 {@code smartqa.auth.permit-paths} 外一律要求有效 token
+ * (缺 token → 401/20090;解析失败 / 已吊销 → 401/20091);
+ * 初始密码没改({@code mcp} 声明)时,除 {@code smartqa.auth.password-change-paths} 外一律 403/20094;
+ * 吊销存储不可用 → 503/20099(<b>fail-closed</b>:查不到吊销记录就拒绝)。
  *
- * <p>⚠️ <b>shadow 是过渡态</b>:接线完成 + 前端带上 token 之后要切 enforced 并<b>删掉 shadow 分支</b>(T23)。
+ * <p>🔴 <b>曾经有 {@code shadow}(只解析不拦)/ {@code enforced} 两种模式,现已删除</b>
+ * (2026-12-09,#25 复验全绿后按约定清理,不留长期开关)。回滚只能靠<b>换回上一个包/镜像</b>。
  *
  * <p>⚠️ <b>为什么过滤器自己写 401/403 响应体</b>:过滤器跑在 DispatcherServlet 之前,
  * 那个唯一的 {@code @RestControllerAdvice} 根本接不到。形状<b>照抄</b>
@@ -89,16 +87,12 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                         tokenPresentButBad = true;
                     }
                 } catch (TokenRevocationUnavailableException e) {
-                    if (properties.isEnforced()) {
-                        // ⚠️ enforced 模式下 Redis 不可用:查不到吊销记录 → 拒绝(fail-closed),回 503。
-                        //    「查不到就当没吊销」等于登出 / 改密在 Redis 抖动期间完全失效。
-                        log.warn("[auth] {} {} -> 503:{}", request.getMethod(), request.getRequestURI(), e.getMessage());
-                        reject(request, response, HttpStatus.SERVICE_UNAVAILABLE,
-                                ResponseCodeEnum.AUTH_SERVICE_UNAVAILABLE);
-                        return;
-                    }
-                    // shadow:不拦请求,身份照填(token 签名已经校验通过)
-                    log.debug("[auth] shadow 模式:吊销存储不可用,按未吊销继续 path={}", path);
+                    // 🔴 吊销存储不可用 → 查不到吊销记录就拒绝(fail-closed),回 503。
+                    //    「查不到就当没吊销」等于登出 / 改密在 Redis 抖动期间完全失效 —— 安全优先于可用性。
+                    log.warn("[auth] {} {} -> 503:{}", request.getMethod(), request.getRequestURI(), e.getMessage());
+                    reject(request, response, HttpStatus.SERVICE_UNAVAILABLE,
+                            ResponseCodeEnum.AUTH_SERVICE_UNAVAILABLE);
+                    return;
                 }
             } else {
                 tokenPresentButBad = true;
@@ -116,7 +110,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                 return;
             }
 
-            if (properties.isEnforced() && !isPermitted(path)) {
+            if (!isPermitted(path)) {
                 if (token == null) {
                     reject(request, response, HttpStatus.UNAUTHORIZED, ResponseCodeEnum.AUTH_REQUIRED);
                     return;
@@ -129,9 +123,6 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                     reject(request, response, HttpStatus.FORBIDDEN, ResponseCodeEnum.AUTH_PASSWORD_MUST_CHANGE);
                     return;
                 }
-            } else if (tokenPresentButBad) {
-                // shadow 模式:不拦,但留个 debug,方便排查「前端明明带了 token 为什么身份是空的」
-                log.debug("[auth] shadow 模式:token 无效,按匿名放行 path={}", path);
             }
 
             filterChain.doFilter(request, response);

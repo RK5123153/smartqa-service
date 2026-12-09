@@ -15,7 +15,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.smartqa.auth.service.LoginAttemptGuard;
-import com.smartqa.common.auth.AuthMode;
 import com.smartqa.common.auth.AuthProperties;
 import com.smartqa.common.enums.ResponseCodeEnum;
 import com.smartqa.common.exception.BizException;
@@ -30,7 +29,7 @@ import org.springframework.data.redis.core.ValueOperations;
  * {@link LoginAttemptGuard} 的单元测试 —— 不起 Spring 上下文,Redis 用 mock。
  *
  * <p>钉死三件事:锁着的账号一律 429(不管密码对不对)、达到上限就上锁、
- * enforced 模式下 Redis 不可用必须拒绝登录(fail-closed)。
+ * 强制模式下 Redis 不可用必须拒绝登录(fail-closed)。
  */
 class LoginAttemptGuardTests {
 
@@ -41,9 +40,8 @@ class LoginAttemptGuardTests {
         return provider;
     }
 
-    private static AuthProperties properties(AuthMode mode) {
+    private static AuthProperties properties() {
         AuthProperties properties = new AuthProperties();
-        properties.setMode(mode);
         properties.getLogin().setMaxAttempts(3);
         properties.getLogin().setWindow(Duration.ofMinutes(15));
         properties.getLogin().setLockDuration(Duration.ofMinutes(15));
@@ -55,7 +53,7 @@ class LoginAttemptGuardTests {
     void locked() {
         StringRedisTemplate redis = mock(StringRedisTemplate.class);
         when(redis.hasKey(contains("login:lock:"))).thenReturn(Boolean.TRUE);
-        LoginAttemptGuard guard = new LoginAttemptGuard(provider(redis), properties(AuthMode.ENFORCED));
+        LoginAttemptGuard guard = new LoginAttemptGuard(provider(redis), properties());
 
         BizException ex = assertThrows(BizException.class, () -> guard.assertNotLocked("Probe"));
 
@@ -68,7 +66,7 @@ class LoginAttemptGuardTests {
     void notLocked() {
         StringRedisTemplate redis = mock(StringRedisTemplate.class);
         when(redis.hasKey(anyString())).thenReturn(Boolean.FALSE);
-        LoginAttemptGuard guard = new LoginAttemptGuard(provider(redis), properties(AuthMode.ENFORCED));
+        LoginAttemptGuard guard = new LoginAttemptGuard(provider(redis), properties());
 
         assertDoesNotThrow(() -> guard.assertNotLocked("probe"));
     }
@@ -81,7 +79,7 @@ class LoginAttemptGuardTests {
         ValueOperations<String, String> valueOps = mock(ValueOperations.class);
         when(redis.opsForValue()).thenReturn(valueOps);
         when(valueOps.increment(anyString())).thenReturn(1L, 2L, 3L);
-        LoginAttemptGuard guard = new LoginAttemptGuard(provider(redis), properties(AuthMode.ENFORCED));
+        LoginAttemptGuard guard = new LoginAttemptGuard(provider(redis), properties());
 
         guard.recordFailure("probe");   // 1
         guard.recordFailure("probe");   // 2
@@ -100,7 +98,7 @@ class LoginAttemptGuardTests {
         ValueOperations<String, String> valueOps = mock(ValueOperations.class);
         when(redis.opsForValue()).thenReturn(valueOps);
         when(valueOps.increment(anyString())).thenReturn(1L);
-        LoginAttemptGuard guard = new LoginAttemptGuard(provider(redis), properties(AuthMode.ENFORCED));
+        LoginAttemptGuard guard = new LoginAttemptGuard(provider(redis), properties());
 
         guard.recordFailure("probe");
 
@@ -111,7 +109,7 @@ class LoginAttemptGuardTests {
     @DisplayName("登录成功清零:两个 key 都删")
     void resetDeletesBothKeys() {
         StringRedisTemplate redis = mock(StringRedisTemplate.class);
-        LoginAttemptGuard guard = new LoginAttemptGuard(provider(redis), properties(AuthMode.ENFORCED));
+        LoginAttemptGuard guard = new LoginAttemptGuard(provider(redis), properties());
 
         guard.reset("Probe");
 
@@ -119,9 +117,9 @@ class LoginAttemptGuardTests {
     }
 
     @Test
-    @DisplayName("enforced + 没有 Redis 客户端 → 拒绝登录(503),不是放行")
-    void enforcedWithoutRedisRejects() {
-        LoginAttemptGuard guard = new LoginAttemptGuard(provider(null), properties(AuthMode.ENFORCED));
+    @DisplayName("没有 Redis 客户端 → 拒绝登录(503),不是放行")
+    void WithoutRedisRejects() {
+        LoginAttemptGuard guard = new LoginAttemptGuard(provider(null), properties());
 
         BizException ex = assertThrows(BizException.class, () -> guard.assertNotLocked("probe"));
         assertEquals(ResponseCodeEnum.AUTH_SERVICE_UNAVAILABLE.getErrorCode(), ex.getErrorCode());
@@ -131,24 +129,14 @@ class LoginAttemptGuardTests {
     }
 
     @Test
-    @DisplayName("enforced + Redis 调用抛异常 → 拒绝登录(503)")
-    void enforcedRedisErrorRejects() {
+    @DisplayName("Redis 调用抛异常 → 拒绝登录(503)")
+    void RedisErrorRejects() {
         StringRedisTemplate redis = mock(StringRedisTemplate.class);
         when(redis.hasKey(anyString())).thenThrow(new IllegalStateException("connection refused"));
-        LoginAttemptGuard guard = new LoginAttemptGuard(provider(redis), properties(AuthMode.ENFORCED));
+        LoginAttemptGuard guard = new LoginAttemptGuard(provider(redis), properties());
 
         BizException ex = assertThrows(BizException.class, () -> guard.assertNotLocked("probe"));
         assertEquals(ResponseCodeEnum.AUTH_SERVICE_UNAVAILABLE.getErrorCode(), ex.getErrorCode());
-    }
-
-    @Test
-    @DisplayName("shadow + Redis 不可用 → 降级放行(迁移期不能把登录打挂)")
-    void shadowDegrades() {
-        LoginAttemptGuard guard = new LoginAttemptGuard(provider(null), properties(AuthMode.SHADOW));
-
-        assertDoesNotThrow(() -> guard.assertNotLocked("probe"));
-        assertDoesNotThrow(() -> guard.recordFailure("probe"));
-        assertDoesNotThrow(() -> guard.reset("probe"));
     }
 
     @Test
@@ -156,7 +144,7 @@ class LoginAttemptGuardTests {
     void resetFailureDoesNotThrow() {
         StringRedisTemplate redis = mock(StringRedisTemplate.class);
         when(redis.delete(anyCollection())).thenThrow(new IllegalStateException("connection refused"));
-        LoginAttemptGuard guard = new LoginAttemptGuard(provider(redis), properties(AuthMode.ENFORCED));
+        LoginAttemptGuard guard = new LoginAttemptGuard(provider(redis), properties());
 
         assertDoesNotThrow(() -> guard.reset("probe"));
     }

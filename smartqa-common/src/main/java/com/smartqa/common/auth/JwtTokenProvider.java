@@ -49,34 +49,23 @@ public class JwtTokenProvider {
     }
 
     /**
-     * 启动期校验 —— enforced 模式下密钥没配好就<b>直接启动失败</b>。
+     * 启动期校验 —— 密钥没配好就<b>直接启动失败</b>。
      *
-     * <p>理由:enforced 模式下如果密钥是空的,过滤器会「谁都不拦」,线上看起来一切正常,
+     * <p>理由:密钥是空的话过滤器会「谁都不拦」,线上看起来一切正常,
      * 实际上任何人都能调所有接口 —— 比明说「没鉴权」危险得多。
-     * shadow 模式则只打一条 WARN(shadow 本来就是不拦,缺密钥只是解析不了 token)。
+     * 🔴 以前 shadow 模式只打 WARN,现在**没有 shadow 了**:一律启动失败。
      */
     @PostConstruct
     public void validateOnStartup() {
         if (!properties.hasSecret()) {
-            if (properties.isEnforced()) {
-                throw new IllegalStateException(
-                        "smartqa.auth.mode=enforced 但 smartqa.auth.jwt.secret 没配"
-                                + "(环境变量 SMARTQA_AUTH_JWT_SECRET)—— 拒绝以「假鉴权」启动");
-            }
-            log.warn("[auth] 没配 smartqa.auth.jwt.secret:token 不会被解析,当前模式={}(不拦请求)",
-                    properties.getMode());
-            return;
+            throw new IllegalStateException(
+                    "smartqa.auth.jwt.secret 没配(环境变量 SMARTQA_AUTH_JWT_SECRET)—— 拒绝以「假鉴权」启动");
         }
         if (secretBytes().length < MIN_SECRET_LENGTH) {
-            String message = "smartqa.auth.jwt.secret 短于 " + MIN_SECRET_LENGTH
-                    + " 字符 —— HS256 要求密钥至少 256 位";
-            if (properties.isEnforced()) {
-                throw new IllegalStateException(message);
-            }
-            log.warn("[auth] {};当前模式={},token 不会被解析", message, properties.getMode());
-            return;
+            throw new IllegalStateException("smartqa.auth.jwt.secret 短于 " + MIN_SECRET_LENGTH
+                    + " 字符 —— HS256 要求密钥至少 256 位");
         }
-        log.info("[auth] 鉴权模式={},token 有效期={}", properties.getMode(), properties.getJwt().getTtl());
+        log.info("[auth] 鉴权已启用(强制),token 有效期={}", properties.getJwt().getTtl());
     }
 
     /** 密钥可用吗(配了且够长)—— 不可用时过滤器不解析 token */
@@ -121,7 +110,7 @@ public class JwtTokenProvider {
     }
 
     /**
-     * 解析并校验 token —— <b>任何一项不过都返回 empty</b>(调用方决定拦不拦:shadow 放行,enforced 401)。
+     * 解析并校验 token —— <b>任何一项不过都返回 empty</b>(过滤器据此回 401/20091)。
      *
      * <p>失败原因只进 debug 日志,不给客户端(免得把「签名对不上」这类细节白送给攻击者)。
      */

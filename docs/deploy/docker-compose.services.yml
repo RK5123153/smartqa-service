@@ -1,0 +1,188 @@
+# =============================================================================
+# 8 个微服务的容器编排(给虚拟机用)
+#
+# 用法:
+#   1) 先 mvn -DskipTests install,把各模块的 *-exec.jar 拷进 ./jars/
+#   2) docker compose -f docker-compose.services.yml up -d
+#
+# ⚠️ **每个服务都必须显式指定 NACOS_DISCOVERY_IP**:
+#   Nacos 探测到的会是容器内网地址(172.x),网关按那个地址回连会失败。
+#   这里统一填宿主机的局域网 IP(容器之间互通靠容器名,不走 Nacos 那条路,
+#   但网关要按注册信息回连,所以注册进去的必须是宿主机可达的地址)。
+#
+# ⚠️ **application-local.yml 不在 jar 里**(pom 里排除了,防止密钥进包)。
+#   所以密钥一律走环境变量;要挂本地覆盖文件的话用 SPRING_CONFIG_ADDITIONAL_LOCATION。
+# =============================================================================
+name: smartqa
+
+x-common-env: &common-env
+  TZ: "Asia/Shanghai"
+  NACOS_ADDR: "192.168.100.101:8848"
+  NACOS_NAMESPACE: "smartqa"
+  NACOS_GROUP: "SMARTQA_GROUP"
+  # ⚠️ 改成宿主机真实 IP
+  NACOS_DISCOVERY_IP: "192.168.100.101"
+  REDIS_HOST: "192.168.100.101"
+  POSTGRES_USERNAME: "postgres"
+  POSTGRES_PASSWORD: "postgres"
+  ROCKETMQ_NAMESRV: "192.168.100.101:9876"
+  ZIPKIN_URL: "http://192.168.100.101:9411/api/v2/spans"
+  # ⚠️ 真实 key 从 .env 读,别写进版本库
+  DASHSCOPE_EMBEDDING_API_KEY: "${DASHSCOPE_EMBEDDING_API_KEY:-}"
+  DASHSCOPE_BASE_URL: "https://dashscope.aliyuncs.com/compatible-mode/v1"
+
+services:
+  # ⚠️ smartqa-auth 不能漏 —— 网关有 /v1/auth/** → lb://smartqa-auth,
+  #    它没起时登录请求是 503(lb 找不到实例)而不是 401。
+  #    密钥走环境变量,绝不写进本文件。
+  auth:
+    image: eclipse-temurin:21-jre
+    container_name: smartqa-auth
+    working_dir: /app
+    command: ["java", "-Xmx256m", "-jar", "/app/auth.jar"]
+    volumes:
+      - ./jars/smartqa-auth-0.0.1-SNAPSHOT-exec.jar:/app/auth.jar:ro
+    environment:
+      <<: *common-env
+      SERVER_PORT: "8088"
+      # ⚠️ JWT 签名密钥:从 .env 或外部注入,别写进版本库
+      # 🔴 2026-12-09 起鉴权一律强制(shadow/enforced 开关已删除):密钥缺失或短于 32 字符 → **启动直接失败**
+      SMARTQA_AUTH_JWT_SECRET: "${SMARTQA_AUTH_JWT_SECRET:?SMARTQA_AUTH_JWT_SECRET 必须设置}"
+      SMARTQA_AUTH_JWT_TTL: "${SMARTQA_AUTH_JWT_TTL:-12h}"
+    ports:
+      - "8088:8088"
+    networks: [services-network]
+
+  retrieval:
+    image: eclipse-temurin:21-jre
+    container_name: smartqa-retrieval
+    working_dir: /app
+    command: ["java", "-Xmx320m", "-jar", "/app/retrieval.jar"]
+    volumes:
+      - ./jars/smartqa-retrieval-0.0.1-SNAPSHOT-exec.jar:/app/retrieval.jar:ro
+    environment:
+      <<: *common-env
+      SERVER_PORT: "8083"
+    ports:
+      - "8083:8083"
+    networks: [services-network]
+
+  catalog:
+    image: eclipse-temurin:21-jre
+    container_name: smartqa-catalog
+    working_dir: /app
+    command: ["java", "-Xmx256m", "-jar", "/app/catalog.jar"]
+    volumes:
+      - ./jars/smartqa-catalog-0.0.1-SNAPSHOT-exec.jar:/app/catalog.jar:ro
+    environment:
+      <<: *common-env
+      SERVER_PORT: "8086"
+    ports:
+      - "8086:8086"
+    networks: [services-network]
+
+  memory:
+    image: eclipse-temurin:21-jre
+    container_name: smartqa-memory
+    working_dir: /app
+    command: ["java", "-Xmx320m", "-jar", "/app/memory.jar"]
+    volumes:
+      - ./jars/smartqa-memory-0.0.1-SNAPSHOT-exec.jar:/app/memory.jar:ro
+    environment:
+      <<: *common-env
+      SERVER_PORT: "8085"
+      CASSANDRA_CONTACT_POINTS: "192.168.100.101"
+      CASSANDRA_PORT: "9042"
+      CASSANDRA_LOCAL_DATACENTER: "datacenter1"
+    ports:
+      - "8085:8085"
+    networks: [services-network]
+
+  chat:
+    image: eclipse-temurin:21-jre
+    container_name: smartqa-chat
+    working_dir: /app
+    command: ["java", "-Xmx400m", "-jar", "/app/chat.jar"]
+    volumes:
+      - ./jars/smartqa-chat-0.0.1-SNAPSHOT-exec.jar:/app/chat.jar:ro
+    environment:
+      <<: *common-env
+      SERVER_PORT: "8082"
+    ports:
+      - "8082:8082"
+    networks: [services-network]
+
+  knowledge:
+    image: eclipse-temurin:21-jre
+    container_name: smartqa-knowledge
+    working_dir: /app
+    command: ["java", "-Xmx320m", "-jar", "/app/knowledge.jar"]
+    volumes:
+      - ./jars/smartqa-knowledge-0.0.1-SNAPSHOT-exec.jar:/app/knowledge.jar:ro
+    environment:
+      <<: *common-env
+      SERVER_PORT: "8084"
+      KNOWLEDGE_ROLE: "api"
+    ports:
+      - "8084:8084"
+    networks: [services-network]
+
+  knowledge-worker:
+    image: eclipse-temurin:21-jre
+    container_name: smartqa-knowledge-worker
+    working_dir: /app
+    # ⚠️ 同一个 jar 换主类:worker 角色负责消费 RocketMQ 消息做向量化
+    command:
+      - java
+      - "-Dloader.main=com.smartqa.knowledge.KnowledgeWorkerApplication"
+      - -Xmx320m
+      - -cp
+      - /app/knowledge.jar
+      - org.springframework.boot.loader.launch.JarLauncher
+    volumes:
+      - ./jars/smartqa-knowledge-0.0.1-SNAPSHOT-exec.jar:/app/knowledge.jar:ro
+    environment:
+      <<: *common-env
+      SERVER_PORT: "8087"
+      KNOWLEDGE_ROLE: "worker"
+    networks: [services-network]
+
+  media:
+    image: eclipse-temurin:21-jre
+    container_name: smartqa-media
+    working_dir: /app
+    command: ["java", "-Xmx320m", "-jar", "/app/media.jar"]
+    volumes:
+      - ./jars/smartqa-media-0.0.1-SNAPSHOT-exec.jar:/app/media.jar:ro
+    environment:
+      <<: *common-env
+      SERVER_PORT: "8089"
+    ports:
+      - "8089:8089"
+    networks: [services-network]
+
+  gateway:
+    image: eclipse-temurin:21-jre
+    container_name: smartqa-gateway
+    working_dir: /app
+    command: ["java", "-Xmx256m", "-jar", "/app/gateway.jar"]
+    volumes:
+      - ./jars/smartqa-gateway-0.0.1-SNAPSHOT-exec.jar:/app/gateway.jar:ro
+    environment:
+      <<: *common-env
+      SERVER_PORT: "8080"
+    ports:
+      - "8080:8080"
+    depends_on:
+      - auth
+      - chat
+      - retrieval
+      - knowledge
+      - memory
+      - catalog
+    networks: [services-network]
+
+networks:
+  services-network:
+    external: true
+    name: docker-services_services-network

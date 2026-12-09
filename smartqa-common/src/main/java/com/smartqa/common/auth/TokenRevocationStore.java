@@ -11,7 +11,7 @@ import java.time.Instant;
  * <ul>
  *   <li><b>enforced → fail-closed</b>:三个方法都抛 {@link TokenRevocationUnavailableException}
  *       (安全优先于可用性:查不到吊销记录就放行,等于登出 / 改密在 Redis 抖动期间完全失效);</li>
- *   <li><b>shadow → fail-open</b>:降级为「不吊销」+ WARN(迁移期不能因为 Redis 抖了一下就把线上打挂)。</li>
+ *   <li>🔴 以前 shadow 模式会 fail-open(降级为「不吊销」),现在<b>没有 shadow 了</b>:一律 fail-closed。</li>
  * </ul>
  */
 public interface TokenRevocationStore {

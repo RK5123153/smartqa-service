@@ -21,7 +21,6 @@ import com.smartqa.auth.service.AuthAuditWriter;
 import com.smartqa.auth.service.AuthService;
 import com.smartqa.auth.service.LoginAttemptGuard;
 import com.smartqa.common.auth.AuthContext;
-import com.smartqa.common.auth.AuthMode;
 import com.smartqa.common.auth.AuthPrincipal;
 import com.smartqa.common.auth.AuthProperties;
 import com.smartqa.common.auth.JwtTokenProvider;
@@ -67,7 +66,6 @@ class AuthServiceTests {
         loginAttemptGuard = mock(LoginAttemptGuard.class);
         auditWriter = mock(AuthAuditWriter.class);
         AuthProperties properties = new AuthProperties();
-        properties.setMode(AuthMode.ENFORCED);
         authService = new AuthService(userMapper, passwordEncoder, tokenProvider,
                 revocationStore, properties, loginAttemptGuard, auditWriter);
     }

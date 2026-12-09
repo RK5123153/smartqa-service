@@ -19,17 +19,13 @@ import org.springframework.stereotype.Component;
  *       改密时写它,一次干掉该用户所有旧 token。</li>
  * </ul>
  *
- * <p>⚠️ <b>Redis 不可用时的行为跟着模式走</b>:
- * <ul>
- *   <li><b>enforced → fail-closed</b>:抛 {@link TokenRevocationUnavailableException},
- *       过滤器回 503、登出 / 改密回 503。理由:查不到吊销记录就放行,等于登出和改密在 Redis 抖动期间
- *       完全失效 —— 捡到旧 token 的人照样能用。此时<b>安全优先于可用性</b>。</li>
- *   <li><b>shadow → fail-open</b>:降级为「不吊销」+ WARN。迁移期不能因为 Redis 抖了一下就把线上打挂。</li>
- * </ul>
- * 两种模式都会打 WARN(限流 30 秒一条),enforced 那条要能被监控抓到。
+ * <p>⚠️ <b>Redis 不可用时一律 fail-closed</b>:抛 {@link TokenRevocationUnavailableException},
+ * 过滤器回 503、登出 / 改密回 503。理由:查不到吊销记录就放行,等于登出和改密在 Redis 抖动期间
+ * 完全失效 —— 捡到旧 token 的人照样能用。此时<b>安全优先于可用性</b>。
+ * 🔴 以前 shadow 模式会降级成「当作没吊销」,现在没有 shadow 了。
  *
- * <p>⚠️ 容器里没有 {@code StringRedisTemplate}(某个模块把 redis starter 排掉了)时同样按上面两种模式处理,
- * 不会让应用启动失败。
+ * <p>⚠️ 容器里没有 {@code StringRedisTemplate}(某个模块把 redis starter 排掉了)时同样抛异常,
+ * 不会让应用启动失败(但请求会 503)。
  */
 @Slf4j
 @Component
@@ -43,14 +39,10 @@ public class RedisTokenRevocationStore implements TokenRevocationStore {
 
     private final ObjectProvider<StringRedisTemplate> redisProvider;
 
-    private final AuthProperties properties;
-
     private final AtomicLong lastWarnAt = new AtomicLong(0L);
 
-    public RedisTokenRevocationStore(ObjectProvider<StringRedisTemplate> redisProvider,
-                                     AuthProperties properties) {
+    public RedisTokenRevocationStore(ObjectProvider<StringRedisTemplate> redisProvider) {
         this.redisProvider = redisProvider;
-        this.properties = properties;
     }
 
     @Override
@@ -58,10 +50,7 @@ public class RedisTokenRevocationStore implements TokenRevocationStore {
         if (jti == null || jti.isBlank()) {
             return;
         }
-        StringRedisTemplate redis = redisOrDegrade("吊销 token");
-        if (redis == null) {
-            return;
-        }
+        StringRedisTemplate redis = requireRedis("吊销 token");
         try {
             long seconds = Duration.between(Instant.now(), expiresAt).getSeconds();
             if (seconds <= 0) {
@@ -79,10 +68,7 @@ public class RedisTokenRevocationStore implements TokenRevocationStore {
         if (userId == null || userId.isBlank()) {
             return;
         }
-        StringRedisTemplate redis = redisOrDegrade("吊销用户全部 token");
-        if (redis == null) {
-            return;
-        }
+        StringRedisTemplate redis = requireRedis("吊销用户全部 token");
         try {
             Duration effectiveTtl = (ttl == null || ttl.isNegative() || ttl.isZero())
                     ? Duration.ofHours(12) : ttl;
@@ -99,11 +85,7 @@ public class RedisTokenRevocationStore implements TokenRevocationStore {
         if (principal == null) {
             return false;
         }
-        StringRedisTemplate redis = redisOrDegrade("校验 token 是否已吊销");
-        if (redis == null) {
-            // shadow 模式的降级:查不到就当没吊销
-            return false;
-        }
+        StringRedisTemplate redis = requireRedis("校验 token 是否已吊销");
         try {
             if (principal.jti() != null && !principal.jti().isBlank()
                     && Boolean.TRUE.equals(redis.hasKey(TOKEN_KEY_PREFIX + principal.jti()))) {
@@ -140,35 +122,30 @@ public class RedisTokenRevocationStore implements TokenRevocationStore {
     }
 
     /**
-     * 拿 Redis 客户端 —— 没有就按模式决定「降级」还是「拒绝」。
+     * 拿 Redis 客户端 —— 没有就<b>拒绝</b>(fail-closed)。
      *
-     * @return 客户端;shadow 模式下降级时返回 {@code null}(调用方必须判空)
-     * @throws TokenRevocationUnavailableException enforced 模式下客户端不存在
+     * @throws TokenRevocationUnavailableException 容器里没有客户端
      */
-    private StringRedisTemplate redisOrDegrade(String what) {
+    private StringRedisTemplate requireRedis(String what) {
         StringRedisTemplate redis = redisProvider.getIfAvailable();
         if (redis != null) {
             return redis;
         }
         String message = "容器里没有 StringRedisTemplate,无法" + what;
-        if (properties.isEnforced()) {
-            log.warn("[auth] {} —— enforced 模式拒绝", message);
-            throw new TokenRevocationUnavailableException(message);
-        }
-        warnThrottled(message + "(shadow 模式降级)");
-        return null;
+        log.warn("[auth] {} —— 拒绝(fail-closed)", message);
+        throw new TokenRevocationUnavailableException(message);
     }
 
     /**
-     * Redis 调用炸了 —— enforced 抛异常(fail-closed),shadow 降级(返回,当作没吊销)。
+     * Redis 调用炸了 —— <b>一律抛异常</b>(fail-closed)。
+     *
+     * <p>🔴 以前 shadow 模式会降级成「当作没吊销」,现在没有 shadow 了:
+     * 查不到吊销记录就拒绝(过滤器回 503),安全优先于可用性。
      */
     private void handleUnavailable(String what, RuntimeException cause) {
         String message = what + "(Redis 不可用?):" + cause.getMessage();
-        if (properties.isEnforced()) {
-            log.warn("[auth] {} —— enforced 模式拒绝", message);
-            throw new TokenRevocationUnavailableException(message, cause);
-        }
-        warnThrottled(message + " —— shadow 模式降级");
+        log.warn("[auth] {} —— 拒绝(fail-closed)", message);
+        throw new TokenRevocationUnavailableException(message, cause);
     }
 
     private void warnThrottled(String message) {

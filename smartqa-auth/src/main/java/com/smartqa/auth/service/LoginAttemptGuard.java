@@ -24,8 +24,9 @@ import org.springframework.stereotype.Component;
  *   <li>登录成功清零计数和锁。</li>
  *   <li>⚠️ <b>已知的代价</b>:攻击者可以故意把某个账号锁住(DoS)。所以锁定窗口默认只给 15 分钟 ——
  *       再长就变成「谁都能让某个用户登不进去」。要更稳得配 IP 维度,本轮没做。</li>
- *   <li>Redis 不可用时跟着模式走:<b>enforced → 拒绝登录(503)</b>,shadow → 降级放行 + WARN。
- *       enforced 下拒绝是刻意的:此时既记不了失败次数也查不了锁,等于防爆破整个失效。</li>
+ *   <li>Redis 不可用时<b>一律拒绝登录(503)</b> —— 此时既记不了失败次数也查不了锁,
+ *       等于防爆破整个失效,所以安全优先于可用性。
+ *       🔴 以前 shadow 模式会降级放行,现在没有 shadow 了。</li>
  * </ul>
  */
 @Slf4j
@@ -52,13 +53,10 @@ public class LoginAttemptGuard {
     /**
      * 已锁定就拒绝 —— 登录入口<b>第一件事</b>就调它(在查库、比对密码之前)。
      *
-     * @throws BizException 已锁 → {@code AUTH_TOO_MANY_ATTEMPTS}(429);enforced + Redis 不可用 → 503
+     * @throws BizException 已锁 → {@code AUTH_TOO_MANY_ATTEMPTS}(429);Redis 不可用 → 503
      */
     public void assertNotLocked(String username) {
-        StringRedisTemplate redis = redisOrDegrade("检查登录锁定状态");
-        if (redis == null) {
-            return;
-        }
+        StringRedisTemplate redis = requireRedis("检查登录锁定状态");
         boolean locked;
         try {
             locked = Boolean.TRUE.equals(redis.hasKey(LOCK_KEY_PREFIX + key(username)));
@@ -75,13 +73,10 @@ public class LoginAttemptGuard {
     /**
      * 记一次失败 —— 达到上限就上锁。
      *
-     * @throws BizException enforced + Redis 不可用 → 503
+     * @throws BizException Redis 不可用 → 503
      */
     public void recordFailure(String username) {
-        StringRedisTemplate redis = redisOrDegrade("记录登录失败次数");
-        if (redis == null) {
-            return;
-        }
+        StringRedisTemplate redis = requireRedis("记录登录失败次数");
         AuthProperties.Login config = properties.getLogin();
         int maxAttempts = config.getMaxAttempts() > 0 ? config.getMaxAttempts() : 5;
         Duration window = positive(config.getWindow(), Duration.ofMinutes(15));
@@ -124,27 +119,29 @@ public class LoginAttemptGuard {
         }
     }
 
-    private StringRedisTemplate redisOrDegrade(String what) {
+    /**
+     * 拿 Redis 客户端 —— 没有就<b>拒绝登录</b>(fail-closed):此时既记不了失败次数也查不了锁,
+     * 等于防爆破整个失效。
+     */
+    private StringRedisTemplate requireRedis(String what) {
         StringRedisTemplate redis = redisProvider.getIfAvailable();
         if (redis != null) {
             return redis;
         }
         String message = "容器里没有 StringRedisTemplate,无法" + what;
-        if (properties.isEnforced()) {
-            log.warn("[auth] {} —— enforced 模式拒绝登录", message);
-            throw new BizException(ResponseCodeEnum.AUTH_SERVICE_UNAVAILABLE);
-        }
-        warnThrottled(message + "(shadow 模式降级放行)");
-        return null;
+        log.warn("[auth] {} —— 拒绝登录(fail-closed)", message);
+        throw new BizException(ResponseCodeEnum.AUTH_SERVICE_UNAVAILABLE);
     }
 
+    /**
+     * Redis 调用炸了 —— <b>一律拒绝登录</b>(fail-closed,回 503)。
+     *
+     * <p>🔴 以前 shadow 模式会降级放行,现在没有 shadow 了。
+     */
     private void handleUnavailable(String what, RuntimeException cause) {
         String message = what + "(Redis 不可用?):" + cause.getMessage();
-        if (properties.isEnforced()) {
-            log.warn("[auth] {} —— enforced 模式拒绝登录", message);
-            throw new BizException(ResponseCodeEnum.AUTH_SERVICE_UNAVAILABLE);
-        }
-        warnThrottled(message + " —— shadow 模式降级");
+        log.warn("[auth] {} —— 拒绝登录(fail-closed)", message);
+        throw new BizException(ResponseCodeEnum.AUTH_SERVICE_UNAVAILABLE);
     }
 
     /** 登录名归一:去空白 + 小写;空串给个固定 key,免得拼出 "smartqa:auth:login:fail:" 这种裸 key */

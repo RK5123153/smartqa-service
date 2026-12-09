@@ -13,9 +13,8 @@
 #     非要写文件的话写在 application-local.yml 里(不进版本库):
 #       smartqa: { auth: { jwt: { secret: "<你的密钥>" } } }
 #
-# ⚠️ 本机联调想真的拦请求(而不是 shadow 只解析不拦):
-#     SMARTQA_AUTH_MODE=enforced
-#     注意:enforced 模式下没配密钥会**启动直接失败**(故意这样,免得「假鉴权」上线)。
+# ⚠️ 鉴权一律强制(2026-12-09 起没有 shadow/enforced 开关了):
+#     没配密钥 / 短于 32 字符 → **启动直接失败**(故意这样,免得「假鉴权」上线)。
 
 spring:
   # 本机想看 SQL 就用 p6spy 代理驱动(URL 要带 jdbc:p6spy: 前缀)
