@@ -982,7 +982,41 @@ auth 没起时，登录请求会得到 503（`lb://` 找不到实例），**不�
 密钥不进脚本 —— `SMARTQA_AUTH_JWT_SECRET` 由调用方注入，compose 里用 `${SMARTQA_AUTH_JWT_SECRET:?...}`，
 没设就**启动失败**，不会静默用空密钥。
 
-⚠️ **没有实际重启验证过**（本轮铁律：不许重启服务）—— 下次标准重启时留意 8088 是否真起来了。
+⚠️ **验证范围要说准**：`start-all.sh` 与 `docker-compose.services.yml` **仍未实跑验证** ——
+qa 复验时用的是另一条路径 `tools/qa/services.ps1`（那个脚本原本也只列了 8 个服务、缺 auth，
+是 qa 自己补的）。**但 8088 本身已实测能起来并正常服务**（2026-12-10 qa 实测：
+9/9 healthy、登录 200、enforced 生效、无 token `POST /v1/members/list` → 401/20090）。
+也就是说：**auth 这条修对了，只是没经由 start-all.sh 这条路验证**。
+
+#### ④ 🔴 **WMI 起的进程共用控制台 → 一次 Ctrl+C 全灭**（qa 2026-12-10 实测踩到）
+
+**现象**：9 个 JVM 被**一次**控制台 Ctrl+C 全部带走（8 个 `t24.err` 末行都是 `^C`）。
+
+**成因**：用 WMI `Win32_Process.Create` + `cmd /c ... java ...` 起进程时，
+所有子进程**落在同一个控制台**里 —— 控制台收到 Ctrl+C 会广播给所有附属进程。
+
+**诊断特征**：`logs/*.err` **末行是 `^C`**。
+这能把它和另外两种死法区分开：
+
+| 死法 | `*.err` 末行 |
+|---|---|
+| **Ctrl+C 带走** | 裸 `^C`，**没有堆栈** |
+| 崩溃（OOM / 启动失败） | 有 Java 堆栈 / `Exception` |
+| 被 `Stop-Process` 杀 | **不留 `^C`**，日志直接截断 |
+
+**修法**：每服务一个独立控制台 —— `cmd /c start "name" cmd /c "..."`。
+⚠️ **`start` 不带 `/b` 才是新控制台**；带了 `/b` 还是落在当前控制台，等于没改。
+
+**⚠️ 同一个坑的另一种失败方式（更隐蔽）**：
+直接写 `cmd /c start $name $launcher` 时，**PowerShell 会把标题的引号吃掉**，
+`start` 于是把 `gateway` 当成**文件名**去执行，报 `The system cannot find the file gateway.`
+—— **9 个服务一个都没起来，但脚本照样打印了 "launched"，看着像成功**。
+qa 改成**先写一个 dispatcher `.cmd` 文件**（里面是带引号的 `start "gateway" "..."`）再执行才正常。
+
+> **这类坑的共同点**：命令行引号 / 控制台语义写错时，**失败方式都很安静** ——
+> 要么「一个都没起但报成功」，要么「起了一大堆但一按 Ctrl+C 全灭」。
+> 判断「真的起来了吗」只看 healthy 计数，**别信脚本自己的 `launched` 输出**。
+
 
 
 
@@ -1078,7 +1112,13 @@ public boolean updateRole(MemberRoleReqVO req) {
 **已修**（team-lead 放行）。**密钥绝不进脚本**：`SMARTQA_AUTH_JWT_SECRET` 由调用方注入，
 compose 里用 `${SMARTQA_AUTH_JWT_SECRET:?...}` —— 没设就**启动失败**，不会静默用空密钥。
 
-⚠️ **没有实际重启验证过**（铁律：不许重启服务）。**下次标准重启时留意 8088 是否真起来了**。
+⚠️ **验证范围要说准**：`start-all.sh` 与 `docker-compose.services.yml` **仍未实跑验证** ——
+qa 复验用的是另一条路径 `tools/qa/services.ps1`（那个脚本原本也只列了 8 个服务、缺 auth，是 qa 自己补的）。
+**但 8088 本身已实测能起来并正常服务**（2026-12-10 qa 实测：9/9 healthy、登录 200、enforced 生效、
+无 token `POST /v1/members/list` → 401/20090）。**auth 这条修对了，只是没经由 start-all.sh 验证。**
+
+⚠️ 另见 §12.2 ④：qa 这次重启还踩到「WMI 起的进程共用控制台 → 一次 Ctrl+C 9 个全灭」，
+诊断特征是 `logs/*.err` 末行 `^C`。
 
 ### 13.7 本轮**未做**项（照实记录，别当成已交付）
 
