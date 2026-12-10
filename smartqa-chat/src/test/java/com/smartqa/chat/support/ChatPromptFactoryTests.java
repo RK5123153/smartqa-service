@@ -86,6 +86,43 @@ class ChatPromptFactoryTests {
         assertTrue(system.contains("Markdown"), "格式规则要保留 —— 前端渲染器依赖它:" + system);
     }
 
+    @Test
+    @DisplayName("有联网搜索上下文时:上下文拼在问题前面,问题仍然在最后")
+    void composesWebSearchContext() {
+        ChatModel model = mockModel();
+        ChatPromptFactory factory = new ChatPromptFactory(new ToolProperties());
+
+        factory.build(ChatClient.builder(model).build(), null, List.of(), null, "这一轮问的", List.of(),
+                "以下是联网搜索结果……\n[1] 标题A")
+                .call().chatResponse();
+
+        ArgumentCaptor<Prompt> captor = ArgumentCaptor.forClass(Prompt.class);
+        verify(model).call(captor.capture());
+        List<Message> sent = captor.getValue().getInstructions();
+
+        assertEquals(2, sent.size());
+        String user = sent.get(1).getText();
+        assertTrue(user.contains("以下是联网搜索结果"), "联网搜索上下文要在:" + user);
+        assertTrue(user.contains("## 用户问题"), "要标出哪句才是用户问的:" + user);
+        assertTrue(user.endsWith("这一轮问的"), "用户提问要在最后:" + user);
+    }
+
+    @Test
+    @DisplayName("没有联网搜索上下文时:提示词原样(不塞空的「## 用户问题」段)")
+    void withoutWebSearchContext() {
+        ChatModel model = mockModel();
+        ChatPromptFactory factory = new ChatPromptFactory(new ToolProperties());
+
+        factory.build(ChatClient.builder(model).build(), null, List.of(), null, "这一轮问的", List.of(), null)
+                .call().chatResponse();
+
+        ArgumentCaptor<Prompt> captor = ArgumentCaptor.forClass(Prompt.class);
+        verify(model).call(captor.capture());
+        String user = captor.getValue().getInstructions().get(1).getText();
+
+        assertEquals("这一轮问的", user);
+    }
+
     /** 一个只会回固定答案的模型 */
     private static ChatModel mockModel() {
         ChatModel model = mock(ChatModel.class);

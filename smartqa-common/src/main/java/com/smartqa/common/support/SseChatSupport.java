@@ -101,8 +101,26 @@ public final class SseChatSupport {
                             int maxAttempts,
                             SseEmitter emitter,
                             TurnHandler handler) {
+        pump(attempts, maxAttempts, emitter, handler, List.of());
+    }
+
+    /**
+     * 订阅模型流并把分片推给浏览器 —— 收尾动作交给一个具名的 {@link TurnHandler},
+     * 外加一份「本次请求自己的联网搜索来源」。
+     *
+     * <p>⚠️ <b>这份来源是哪来的</b>:厂商的联网搜索把来源挂在模型响应里(从响应里捞),
+     * 但<b>降级搜索</b>(SearXNG 自己搜)是在发请求<b>之前</b>搜的,来源不在响应里 ——
+     * 所以要由调用方把它带进来,否则前端的「来源」列表会是空的。
+     *
+     * @param extraSources 本次请求自带的来源(降级搜索用;没有就传空列表)
+     */
+    public static void pump(Supplier<Flux<ChatResponse>> attempts,
+                            int maxAttempts,
+                            SseEmitter emitter,
+                            TurnHandler handler,
+                            List<ChatSource> extraSources) {
         pump(attempts, maxAttempts, emitter, handler::onAnswer,
-                (reason, tries) -> handler.onEmpty(reason, tries), handler::onError);
+                (reason, tries) -> handler.onEmpty(reason, tries), handler::onError, extraSources);
     }
 
     /**
@@ -144,6 +162,21 @@ public final class SseChatSupport {
                             BiConsumer<String, String> onAnswer,
                             BiConsumer<String, Integer> onEmpty,
                             Consumer<Throwable> onError) {
+        pump(attempts, maxAttempts, emitter, onAnswer, onEmpty, onError, List.of());
+    }
+
+    /**
+     * 订阅模型流并把分片推给浏览器 —— 多带一份「本次请求自己的联网搜索来源」。
+     *
+     * @param extraSources 本次请求自带的来源(降级搜索用;没有就传空列表)
+     */
+    public static void pump(Supplier<Flux<ChatResponse>> attempts,
+                            int maxAttempts,
+                            SseEmitter emitter,
+                            BiConsumer<String, String> onAnswer,
+                            BiConsumer<String, Integer> onEmpty,
+                            Consumer<Throwable> onError,
+                            List<ChatSource> extraSources) {
         // ⚠️ 客户端断开 / 整条流超时之后,不要再发起下一次尝试 ——
         //    人都走了,再花一次联网搜索的钱没有意义。
         AtomicBoolean stopped = new AtomicBoolean();
@@ -169,7 +202,7 @@ public final class SseChatSupport {
             emitter.complete();
         });
 
-        subscribeAttempt(attempts, maxAttempts, emitter, onAnswer, onEmpty, onError, stopped, 1);
+        subscribeAttempt(attempts, maxAttempts, emitter, onAnswer, onEmpty, onError, stopped, 1, extraSources);
     }
 
     /**
@@ -195,7 +228,8 @@ public final class SseChatSupport {
                                          BiConsumer<String, Integer> onEmpty,
                                          Consumer<Throwable> onError,
                                          AtomicBoolean stopped,
-                                         int attempt) {
+                                         int attempt,
+                                         List<ChatSource> extraSources) {
         // 只累积正文,用来判断「模型是不是压根没吐正文」
         StringBuilder body = new StringBuilder();
         // ⚠️ 每条流一个提取器:它把 Spring AI 的「累积值」思考链换算成增量,并攒出思考链全文
@@ -203,7 +237,9 @@ public final class SseChatSupport {
         StreamChunkExtractor chunkExtractor = new StreamChunkExtractor();
         // 记下模型的结束原因(max_tokens 截断时能定位问题)
         AtomicReference<String> finishReason = new AtomicReference<>();
-        AtomicReference<List<ChatSource>> sources = new AtomicReference<>(List.of());
+        // ⚠️ 初始值 = 调用方带进来的来源(降级搜索的来源不在模型响应里);
+        //    厂商搜索的来源是后面从响应里捞的,捞到了会覆盖它。
+        AtomicReference<List<ChatSource>> sources = new AtomicReference<>(extraSources);
 
         attempts.get()
                 .doOnNext(cr -> {
@@ -293,7 +329,7 @@ public final class SseChatSupport {
                                 //    (刷新页面回看的思考过程 = 屏幕上的那份)。
                                 sendRetryNotice(emitter, attempt + 1);
                                 subscribeAttempt(attempts, maxAttempts, emitter, onAnswer, onEmpty, onError,
-                                        stopped, attempt + 1);
+                                        stopped, attempt + 1, extraSources);
                                 return;
                             }
 

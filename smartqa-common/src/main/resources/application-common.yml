@@ -437,6 +437,26 @@ app:
     default-city: 北京
     lang: zh
 
+  # ─── SearXNG 降级搜索(自建的联网搜索出口)───
+  # ⚠️ **默认关闭**。开了之后,联网搜索有两条路:
+  #   ① 厂商服务端搜索(MiniMax / 百炼的 web_search)—— 首选;
+  #   ② 本服务自己用 SearXNG 搜 —— 厂商那条走不通时的兜底:
+  #      · 模型/provider 不支持服务端搜索(以前直接 400)
+  #      · 厂商搜索在流里失败(欠费 / 限流)
+  # ⚠️ 降级**不是「静默降级」**:降级通道真的搜了,搜到的就是真结果;
+  #    搜不到照样报错 —— 装作「搜过了」会让用户拿到模型的过时知识还以为那是联网查来的。
+  # ⚠️ SearXNG 的实例必须开了 JSON 输出(settings.yml 里的 search.formats 要有 json),
+  #    否则返回的是 HTML,解析出来是空的(本项目的编排里由 searxng-init 自动生成配置)。
+  searxng:
+    enabled: ${SEARXNG_ENABLED:false}
+    base-url: ${SEARXNG_BASE_URL:http://192.168.100.101:8888}
+    timeout-seconds: 15
+    # 最多取几条进提示词(多了挤占上下文)
+    max-results: 5
+    language: zh-CN
+    # 单条摘要最多保留多少字符
+    max-content-chars: 600
+
   # TTS 语音合成(可选功能:前端默认用浏览器内置 TTS;enabled=false 时 /v1/speeches 返回 501,前端退回浏览器 TTS)
   # ⚠️ 按量计费 —— 每次点「朗读」都会真的调一次 MiniMax;默认关闭(本机要开就在 application-local.yml 里改)。
   # ⚠️ api-key 留空就借 app.models.minimax.api-key 的那个。

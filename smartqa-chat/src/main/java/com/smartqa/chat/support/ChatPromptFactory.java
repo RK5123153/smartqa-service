@@ -44,11 +44,26 @@ public class ChatPromptFactory {
     public ChatClient.ChatClientRequestSpec build(ChatClient client, ChatOptions options,
                                                    List<Message> history, String systemRole,
                                                    String userMessage, List<Object> tools) {
+        return build(client, options, history, systemRole, userMessage, tools, null);
+    }
+
+    /**
+     * 组装一次请求 —— 额外带一段「联网搜索上下文」。
+     *
+     * <p>用于<b>降级搜索</b>:厂商的联网搜索不可用时,由 {@link SearxngWebSearch} 自己搜,
+     * 把搜到的结果拼在本轮提问前面(格式与知识库检索那段一致,见 {@code RagContextBuilder})。
+     *
+     * @param webSearchContext 联网搜索上下文(null / 空 = 本轮没有联网搜索,提示词原样)
+     */
+    public ChatClient.ChatClientRequestSpec build(ChatClient client, ChatOptions options,
+                                                   List<Message> history, String systemRole,
+                                                   String userMessage, List<Object> tools,
+                                                   String webSearchContext) {
         ChatClient.ChatClientRequestSpec spec = client.prompt()
                 .messages(history)
                 // 角色统一走 composeSystem:传了角色就换身份、保留格式规则;没传就用默认身份
                 .system(ChatClientConfig.composeSystem(systemRole))
-                .user(userMessage)
+                .user(composeUserMessage(userMessage, webSearchContext))
                 // 工具调用预算:每次请求一个新的计数(见 ToolCallBudget 的说明)
                 .toolContext(ToolCallBudget.newContext(toolProps.getMaxCallsPerRequest(),
                         toolProps.getMaxToolCallMillis()));
@@ -64,5 +79,18 @@ public class ChatPromptFactory {
             spec.tools(tools.toArray());
         }
         return spec;
+    }
+
+    /**
+     * 拼本轮的用户消息 —— 联网搜索上下文拼在前面,问题在后面。
+     *
+     * <p>⚠️ 格式要和知识库检索那段一致(上下文 → 空行 → 「## 用户问题」→ 问题),
+     * 模型才认得出「上面那几段是给我参考的,下面这句才是用户问的」。
+     */
+    private static String composeUserMessage(String userMessage, String webSearchContext) {
+        if (webSearchContext == null || webSearchContext.isBlank()) {
+            return userMessage;
+        }
+        return webSearchContext + "\n\n## 用户问题\n" + userMessage;
     }
 }

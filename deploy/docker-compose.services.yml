@@ -155,6 +155,12 @@ services:
     environment:
       <<: *common-env
       SERVER_PORT: "8082"
+      # ── SearXNG 降级搜索(联网搜索的备用出口)──
+      # ⚠️ 默认关着(SEARXNG_ENABLED=false):开了之后,凡是厂商的联网搜索走不通的请求
+      #    (模型不支持 / 厂商欠费限流)都会改用 SearXNG 自己搜。
+      # ⚠️ 这两个变量只对 smartqa-chat 有意义(只有它做联网搜索)。
+      SEARXNG_ENABLED: "${SEARXNG_ENABLED:-true}"
+      SEARXNG_BASE_URL: "${SEARXNG_BASE_URL:-http://192.168.100.101:8888}"
     ports:
       - "8082:8082"
     healthcheck: *health
