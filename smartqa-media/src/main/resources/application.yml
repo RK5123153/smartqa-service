@@ -27,6 +27,9 @@ spring:
       host: ${REDIS_HOST:192.168.100.101}
       port: ${REDIS_PORT:6379}
       database: ${REDIS_DATABASE:0}
+      # 🔴 Redis 密码:留空 = 不发 AUTH(Redis 也没密码时保持这样);
+      #    一旦 Redis 设了 requirepass,而这里留空 → 应用侧 NOAUTH 报错。
+      password: ${REDIS_PASSWORD:}
   datasource:
     url: jdbc:p6spy:postgresql://192.168.100.101:5432/pg_catalog
     username: ${POSTGRES_USERNAME:postgres}
@@ -34,7 +37,10 @@ spring:
     driver-class-name: org.postgresql.Driver
 
 server:
-  port: ${SERVER_PORT:8087}
+  # ⚠️ **8089**,不是 8087 —— 8087 是 knowledge-worker 的端口。
+  #    这里曾经写成 8087,于是「按 yml 找端口」会连到 worker 上(它跟 media 是同一个 jar 的两个角色)。
+  #    实际启动端口以 deploy/start-all.sh / compose 的 SERVER_PORT 为准,两者现在一致。
+  port: ${SERVER_PORT:8089}
   shutdown: graceful
 
 management:
@@ -44,7 +50,7 @@ management:
         include: health,info,metrics,prometheus
   tracing:
     sampling:
-      probability: 1.0
+      probability: ${TRACING_SAMPLING_PROBABILITY:1.0}
   zipkin:
     tracing:
       endpoint: ${ZIPKIN_URL:http://192.168.100.101:9411/api/v2/spans}

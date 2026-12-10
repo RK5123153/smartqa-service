@@ -30,6 +30,9 @@ spring:
       host: ${REDIS_HOST:192.168.100.101}
       port: ${REDIS_PORT:6379}
       database: ${REDIS_DATABASE:0}
+      # 🔴 Redis 密码:留空 = 不发 AUTH(Redis 也没密码时保持这样);
+      #    一旦 Redis 设了 requirepass,而这里留空 → 应用侧 NOAUTH 报错。
+      password: ${REDIS_PASSWORD:}
   datasource:
     # ⚠️ t_user 落在 pg_chat(与 t_member / t_organization_member 同库,见 deploy/db/50_auth_user.sql)
     url: jdbc:postgresql://192.168.100.101:5432/pg_chat
@@ -41,8 +44,8 @@ server:
   # 8088:8080 网关 / 8082 chat / 8083 retrieval / 8084 knowledge / 8085 memory /
   #       8086 catalog / 8087 knowledge-worker / 8089 media 之外的空位
   # ⚠️ 上面是**实际启动端口**(deploy/start-all.sh 用 --server.port 覆盖出来的)。
-  #    各模块 application.yml 里的默认值和它不一样(media 的 yml 默认写的是 8087),
-  #    只看 yml 会得出「8089 没人用」的错误结论 —— 判断端口占用以启动参数为准。
+  #    各模块 application.yml 里的默认值与它一致(media 的 yml 默认也已改成 8089),
+  #    判断端口占用以启动参数为准。
   port: ${SERVER_PORT:8088}
   shutdown: graceful
 
@@ -53,7 +56,7 @@ management:
         include: health,info,metrics,prometheus,configprops
   tracing:
     sampling:
-      probability: 1.0
+      probability: ${TRACING_SAMPLING_PROBABILITY:1.0}
   zipkin:
     tracing:
       endpoint: ${ZIPKIN_URL:http://192.168.100.101:9411/api/v2/spans}

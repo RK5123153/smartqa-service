@@ -27,6 +27,9 @@ spring:
       host: ${REDIS_HOST:192.168.100.101}
       port: ${REDIS_PORT:6379}
       database: ${REDIS_DATABASE:0}
+      # 🔴 Redis 密码:留空 = 不发 AUTH(Redis 也没密码时保持这样);
+      #    一旦 Redis 设了 requirepass,而这里留空 → 应用侧 NOAUTH 报错。
+      password: ${REDIS_PASSWORD:}
   datasource:
     url: jdbc:p6spy:postgresql://192.168.100.101:5432/pg_chat
     username: ${POSTGRES_USERNAME:postgres}
@@ -51,7 +54,7 @@ management:
         include: health,info,metrics,prometheus,configprops
   tracing:
     sampling:
-      probability: 1.0
+      probability: ${TRACING_SAMPLING_PROBABILITY:1.0}
   zipkin:
     tracing:
       endpoint: ${ZIPKIN_URL:http://192.168.100.101:9411/api/v2/spans}
