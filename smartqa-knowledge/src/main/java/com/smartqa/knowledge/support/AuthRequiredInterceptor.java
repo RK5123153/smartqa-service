@@ -21,7 +21,7 @@ import org.springframework.web.servlet.HandlerInterceptor;
  *   <li>{@code JwtAuthFilter} 负责<b>解析 token</b>(填 {@link AuthContext}),并在
  *       {@code enforced} 模式下拦无 token 的请求;</li>
  *   <li>本拦截器负责<b>业务层兜底</b>:没身份就不许进业务代码 ——
- *       与模式无关(shadow 下也拦),见 {@code docs/AUTH-WIRING-GUIDE.md} §0.1。</li>
+ *       与模式无关(shadow 下也拦),见 {@code docs/api/AUTH-WIRING-GUIDE.md} §0.1。</li>
  * </ul>
  * 两层都在不是重复:过滤器那层管「token 有效性」,这层管「这个端点要不要身份」。
  *

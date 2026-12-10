@@ -1,13 +1,13 @@
 # Controller 全量清单（扫描生成）
 
-> 由 `docs/_scan_ctrl.py` 扫描源码生成，勿手改。
+> 由 `tools/docgen/_scan_ctrl.py` 扫描源码生成，勿手改。
 > 共 **41** 个 Controller · **238** 个方法级端点（**不含**类级 `@RequestMapping`）。
 >
 > ⚠️ **端点数口径**：只数方法级映射（`@GetMapping` / `@PostMapping` / …）。
 > 类级 `@RequestMapping` 是前缀、**不是端点**，早先被误记成 `ANY /<base>` 条目，
 > 导致每个 Controller 的端点数都 +1 —— 已修。
 >
-> ⚠️ 注释剥离与注解解析见 `docs/_javaparse.py`（字符串字面量里的 `/*` 不算注释；
+> ⚠️ 注释剥离与注解解析见 `tools/docgen/_javaparse.py`（字符串字面量里的 `/*` 不算注释；
 > 注解参数带 `produces` / `consumes` 也能正确解析）。
 
 | # | 模块 | 类 | 类级 @RequestMapping | 端点数 | @Tag |

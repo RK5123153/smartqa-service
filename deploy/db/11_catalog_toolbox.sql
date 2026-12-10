@@ -1,8 +1,8 @@
 -- ============================================================================
--- db/11_catalog_toolbox.sql —— 工具箱 / MCP 服务 / 技能目录 / 引擎配置 / 凭据保管
+-- deploy/db/11_catalog_toolbox.sql —— 工具箱 / MCP 服务 / 技能目录 / 引擎配置 / 凭据保管
 --
 -- 目标库：pg_catalog（smartqa-catalog）
--- 归属：impl-toolbox（契约见 docs/BACKFILL-CONTRACT.md §8.4）
+-- 归属：impl-toolbox（契约见 docs/api/BACKFILL-CONTRACT.md §8.4）
 --
 -- ⚠️ 一个能力一个文件 —— 别往别人的 DDL 文件里追加。
 -- ⚠️ PostgreSQL 语法（不是 MySQL）：bigserial / timestamptz / boolean / jsonb

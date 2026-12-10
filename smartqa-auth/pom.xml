@@ -62,7 +62,7 @@
         <!--
             BCrypt 密码哈希 —— 只引 crypto 这一个包(不带 spring-security-config / web):
             我们只要 BCryptPasswordEncoder,不要 Spring Security 那整套过滤器链
-            (身份校验是 common 里自己写的 JwtAuthFilter,见 docs/AUTH-WIRING-GUIDE.md)。
+            (身份校验是 common 里自己写的 JwtAuthFilter,见 docs/api/AUTH-WIRING-GUIDE.md)。
             ⚠️ 版本由 spring-boot-starter-parent 管(spring-security.version),别写死。
         -->
         <dependency>

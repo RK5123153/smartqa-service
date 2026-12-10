@@ -19,7 +19,7 @@ import org.springframework.stereotype.Component;
  *
  * <p>🔴 <b>曾经有个 {@code smartqa.auth.mode}(shadow / enforced)分阶段开关,现已删除</b>
  * (2026-12-09,#25 复验全绿后按约定清理):<b>鉴权一律强制</b> —— 没有「只解析不拦」这条路可退。
- * 回滚只能靠**换回上一个包/镜像**(见 {@code docs/AUTH-WIRING-GUIDE.md} §7.1)。
+ * 回滚只能靠**换回上一个包/镜像**(见 {@code docs/api/AUTH-WIRING-GUIDE.md} §7.1)。
  */
 @Getter
 @Setter

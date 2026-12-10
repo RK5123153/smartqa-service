@@ -115,7 +115,7 @@ public class AiCustomerServiceFileStorageDO {
     /**
      * 软删时间 —— 和 {@code deleted} 成对。
      *
-     * <p>⚠️ <b>本列依赖 {@code db/30_knowledge_folder.sql} 的 ALTER</b> —— DDL 要先于代码上线。
+     * <p>⚠️ <b>本列依赖 {@code deploy/db/30_knowledge_folder.sql} 的 ALTER</b> —— DDL 要先于代码上线。
      */
     private Instant deletedTime;
 

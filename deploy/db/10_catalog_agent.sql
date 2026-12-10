@@ -5,7 +5,7 @@
 --   t_ai_agent        智能体主表(展示字段 + config jsonb 配置体)
 --   t_user_favorite   全局收藏表(跨资源:会话/智能体/知识库…;本轮只有智能体在用)
 --
--- 依据:docs/BACKFILL-CONTRACT.md §4.4
+-- 依据:docs/api/BACKFILL-CONTRACT.md §4.4
 -- ============================================================
 
 -- ============ t_ai_agent ============

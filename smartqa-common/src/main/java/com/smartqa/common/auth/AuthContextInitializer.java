@@ -18,7 +18,7 @@ public class AuthContextInitializer {
         OrgRoleResolver resolver = resolverProvider.getIfAvailable();
         AuthContext.setRoleResolver(resolver);
         if (resolver == null) {
-            log.info("[auth] 没有 OrgRoleResolver 实现:requireOrgRole(...) 一律拒绝(接线配方见 docs/AUTH-WIRING-GUIDE.md)");
+            log.info("[auth] 没有 OrgRoleResolver 实现:requireOrgRole(...) 一律拒绝(接线配方见 docs/api/AUTH-WIRING-GUIDE.md)");
         } else {
             log.info("[auth] OrgRoleResolver 已接线:{}", resolver.getClass().getName());
         }

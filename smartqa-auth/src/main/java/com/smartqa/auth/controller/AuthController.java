@@ -19,7 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
  * 鉴权接口 —— {@code /v1/auth/**}。
  *
  * <p>⚠️ <b>网关需要加一条 route</b>:{@code /v1/auth/**} → {@code lb://smartqa-auth}
- * (含 {@code /api} 前缀那一对)。网关不归本模块管,配方见 {@code docs/AUTH-WIRING-GUIDE.md}。
+ * (含 {@code /api} 前缀那一对)。网关不归本模块管,配方见 {@code docs/api/AUTH-WIRING-GUIDE.md}。
  *
  * <p>⚠️ <b>这四个接口都不加 {@code @ApiOperationLog}</b>:那个切面会打印完整入参,
  * 登录 / 改密的入参里是<b>明文密码</b> —— 打进日志等于把密码写进磁盘。

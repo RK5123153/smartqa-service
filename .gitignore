@@ -1,25 +1,19 @@
 HELP.md
 target/
-# ⚠️ docs/ 与 db/ 已于 2026-12-06 移出忽略清单 —— 它们是契约与库结构的唯一真相,
+# ⚠️ docs/ 与 deploy/db/ 已于 2026-12-06 移出忽略清单 —— 它们是契约与库结构的唯一真相,
 #    不进版本库等于「换台机器就全丢」:
-#      · docs/BACKFILL-API.md      前端接口清单(脚本生成)
-#      · docs/BACKFILL-CONTRACT.md 完整字段契约 / 错误码段 / 表结构
-#      · docs/API-UNIFICATION.md   路径统一规范 + 47 个 Controller 的 old→new 映射表
-#      · db/*.sql                  DDL —— db/README.md 明确写了「这个目录必须进版本库」
-#    已扫过两个目录:无密钥 / 凭据(命中的只有「凭据表设计」的注释)。
-#    ⚠️ docs/deploy/ 继续忽略 —— 里面的 logs/ 有 3.2MB 运行日志,
-#       且实测含**明文 API 密钥**(签发密钥接口的出参被 ApiOperationLogAspect 整个打进日志)。
-#       别把 docs/deploy/ 加回来。
-# ⚠️ docs/deploy/ 下的**两个部署脚本**已于 2026-12-10 纳入版本库:
-#      · docs/deploy/start-all.sh                9 个 JVM 的启动/停止/自检
-#      · docs/deploy/docker-compose.services.yml 容器编排
-#    之前它们被下面那条 `deploy/` 连带忽略(无前导斜杠 = 任意层级),等于「换台机器就全丢」——
-#    本轮 T26 往里补的 smartqa-auth 差点只留在本地工作区。
-#    🔴 **docs/deploy/logs/ 必须继续忽略**:3.1MB 运行日志,实测含**明文 API 密钥**
+#      · docs/api/BACKFILL-API.md      前端接口清单(脚本生成)
+#      · docs/api/BACKFILL-CONTRACT.md 完整字段契约 / 错误码段 / 表结构
+#      · docs/api/API-UNIFICATION.md   路径统一规范 + 47 个 Controller 的 old→new 映射表
+#      · deploy/db/*.sql               DDL —— deploy/db/README.md 明确写了「这个目录必须进版本库」
+#    已扫过这两个目录:无密钥 / 凭据(命中的只有「凭据表设计」的注释)。
+# ⚠️ 2026-12-10 目录重组:docs/deploy/ → 根目录 deploy/,db/ → deploy/db/。
+#    deploy/ 下的**两个部署脚本**已进版本库:
+#      · deploy/start-all.sh                9 个 JVM 的启动/停止/自检
+#      · deploy/docker-compose.services.yml 容器编排
+#    🔴 **deploy/logs/ 必须继续忽略**:3.1MB 运行日志,实测含**明文 API 密钥**
 #    (签发密钥接口的出参被 ApiOperationLogAspect 整个打进日志)。别把它加回来。
-docs/deploy/logs/
-# 根目录的 deploy/(目前不存在)—— 加前导斜杠,别再连带忽略 docs/deploy/
-/deploy/
+deploy/logs/
 data/
 .ai-memory/
 # Log4j2 的日志落盘目录(见 resources/log4j2.xml 的 LOG_DIR,默认 ./logs)
@@ -63,6 +57,6 @@ build/
 ### VS Code ###
 .vscode/
 
-### Python(文档生成/校验脚本 docs/_*.py 的字节码缓存)###
+### Python(文档生成/校验脚本 tools/docgen/_*.py 的字节码缓存)###
 __pycache__/
 *.pyc

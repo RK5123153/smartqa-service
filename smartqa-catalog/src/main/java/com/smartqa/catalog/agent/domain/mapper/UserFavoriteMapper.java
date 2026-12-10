@@ -19,7 +19,7 @@ import java.util.List;
  *
  * <p>⚠️ <b>用户 ID 是字符串</b>:列是 {@code varchar(64)}(与 {@code t_user.id} 同型),
  * 所以比对一律写成 {@code 列::text = CAST(? AS text)} —— 列还是 bigint 的老库也能跑
- * (迁移见 {@code db/10_catalog_agent.sql} 末尾)。
+ * (迁移见 {@code deploy/db/10_catalog_agent.sql} 末尾)。
  */
 public interface UserFavoriteMapper extends BaseMapper<UserFavoriteDO> {
 

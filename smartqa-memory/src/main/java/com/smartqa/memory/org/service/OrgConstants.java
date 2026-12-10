@@ -9,7 +9,7 @@ import java.util.Set;
  * ({@code internal/types/organization.go:13-18}),<b>不引入第四档</b>。
  *
  * <p>身份一律从 {@code AuthContext} 取,这里<b>不再有「缺省操作者」兜底</b>
- * (见 docs/API-UNIFICATION.md §5:不允许再有「缺省用户兜底成功」的路径)。
+ * (见 docs/api/API-UNIFICATION.md §5:不允许再有「缺省用户兜底成功」的路径)。
  */
 public final class OrgConstants {
 

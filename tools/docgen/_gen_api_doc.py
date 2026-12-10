@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""从源码生成 docs/BACKFILL-API.md（前端接口清单）。
+"""从源码生成 docs/api/BACKFILL-API.md（前端接口清单）。
 
-用法：python docs/_gen_api_doc.py
+用法：python tools/docgen/_gen_api_doc.py
 
 本脚本相对上一版修掉的问题（每一处都是「文档说的和源码不一致」）：
 
@@ -29,7 +29,7 @@
 5. **VO 扫描只覆盖 4 个模块**（catalog / chat / memory / knowledge），漏了 media / retrieval / common。
    common 里有 `BasePageQuery` / `BaseCursorQuery` / `PageResponse` 这些基类，不扫就无从谈继承。
 
-6. **不再覆盖手写章节**。上一版只写 `docs/_api-vo-dict.md`，并在结尾打印「BACKFILL-API.md 由 team-lead
+6. **不再覆盖手写章节**。上一版只写 `docs/api/_api-vo-dict.md`，并在结尾打印「BACKFILL-API.md 由 team-lead
    维护，不要覆盖」。现在生成全部机械部分，并把文件尾部的手写章节（前端须知 / checklist / 待办）
    **原样保留**追加在后面 —— 手写内容脚本生成不出来，删掉就是丢信息。
 """
@@ -42,8 +42,8 @@ import collections
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import _javaparse as jp
-ROOT = pathlib.Path(__file__).resolve().parents[1]
-DOC = ROOT / 'docs/BACKFILL-API.md'
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+DOC = ROOT / 'docs/api/BACKFILL-API.md'
 
 # ══════════════════════════════════════════════════════════════════
 # 0. 常量
@@ -80,7 +80,7 @@ CONTAINERS = {'List', 'Set', 'Map', 'Collection', 'Optional', 'Response', 'PageR
               'HashSet', 'TreeMap', 'TreeSet', 'String', 'Integer', 'Long', 'Boolean',
               'Double', 'Float', 'BigDecimal', 'Object', 'UUID', 'Short', 'Byte', 'Character'}
 
-# 路径统一映射（docs/API-UNIFICATION.md §3）—— 只用于在文档里同时给出新路径
+# 路径统一映射（docs/api/API-UNIFICATION.md §3）—— 只用于在文档里同时给出新路径
 # key = 旧类级 base，value = (新 base, 需要删掉的方法段前缀)
 BASE_MAP = {
     '/internal/catalog': ('/internal/catalog', None),
@@ -139,7 +139,7 @@ BARE_V13 = {
 #    一旦有人加 `@GetMapping("/{chatId}")` 的兄弟方法就变成真歧义）。
 #    而且 `chats` 在这里读作「会话列表」这个子资源，和
 #    `/v1/manual-memories/chats/{chatId}` 保持一致，删掉反而割裂。
-#    （离线校验脚本 docs/_verify_gateway_routes.py 会把这类改写不一致抓出来。）
+#    （离线校验脚本 tools/docgen/_verify_gateway_routes.py 会把这类改写不一致抓出来。）
 R6_KEEP_SEGMENT = {
     ('/v2/ai', 'chats'),
 }
@@ -163,7 +163,7 @@ def _same_word(a, b):
 
 
 def map_path(base, method_path, cls_name):
-    """旧路径 → 新路径（docs/API-UNIFICATION.md §2 的 R5 / R6）。"""
+    """旧路径 → 新路径（docs/api/API-UNIFICATION.md §2 的 R5 / R6）。"""
     # /internal/** 本轮不动 —— 任何 /internal 前缀都原样返回（不只枚举那三个，
     # 因为 T10 之后新增了 InternalAgentController: /internal/catalog/agents）
     if base == '/internal' or base.startswith('/internal/'):
@@ -240,7 +240,7 @@ def map_path(base, method_path, cls_name):
 # ══════════════════════════════════════════════════════════════════
 
 def strip_comments(s):
-    # ⚠️ 委托给 docs/_javaparse.py —— 朴素正则会把字符串字面量里的 /* 当注释开头
+    # ⚠️ 委托给 tools/docgen/_javaparse.py —— 朴素正则会把字符串字面量里的 /* 当注释开头
     #    （@Tag(description="/v1/auth/** …") 会吃掉 public class 和第一个方法）
     import _javaparse as _jp
     return _jp.strip_comments(s)
@@ -432,7 +432,7 @@ controllers.sort(key=lambda c: (c['module'], c['base'], c['cls']))
 # ══════════════════════════════════════════════════════════════════
 
 cerr = {}
-contract_file = ROOT / 'docs/BACKFILL-CONTRACT.md'
+contract_file = ROOT / 'docs/api/BACKFILL-CONTRACT.md'
 if contract_file.exists():
     for line in contract_file.read_text(encoding='utf-8').splitlines():
         if not line.startswith('|'):
@@ -507,10 +507,10 @@ def vo_block(names):
 
 W("# BACKFILL-API —— 后端接口清单（给前端）")
 W("")
-W("> **本文件由 `docs/_gen_api_doc.py` 从源码生成，不要手改机械部分。**")
+W("> **本文件由 `tools/docgen/_gen_api_doc.py` 从源码生成，不要手改机械部分。**")
 W("> 手写章节（§前端须知 / §checklist / §待办）在文件尾部，脚本**原样保留**、不覆盖。")
-W("> **路径统一规范见 `docs/API-UNIFICATION.md`** —— 本表的「新路径」列就是那张映射表的落地结果。")
-W("> **完整字段契约 / 错误码段 / 表结构**见 `docs/BACKFILL-CONTRACT.md`。")
+W("> **路径统一规范见 `docs/api/API-UNIFICATION.md`** —— 本表的「新路径」列就是那张映射表的落地结果。")
+W("> **完整字段契约 / 错误码段 / 表结构**见 `docs/api/BACKFILL-CONTRACT.md`。")
 W("")
 W("| 项 | 数量 |")
 W("|---|---|")
@@ -638,7 +638,7 @@ W("- 对外一律 `/v1/<domain>/<action>`；`<domain>` 小写复数名词、多�
 W("  `<action>` 段维持现有 `list`/`detail`/`create`/`update`/`delete` 风格，**HTTP 动词本轮不变**。")
 W("- 前端**带不带 `/api` 前缀都能通** —— 网关的 `RewritePath` 会剥掉 `/api`。")
 W("- **旧路径（`/v13/**`、`/v2/ai/**`、`/customer-service/**` …）由网关别名兼容一个周期**，")
-W("  前端可以分批切；下线条件见 `docs/API-UNIFICATION.md` §4.3。")
+W("  前端可以分批切；下线条件见 `docs/api/API-UNIFICATION.md` §4.3。")
 W("")
 W("### 0.6 404 判别法（实测有效）")
 W("")
@@ -695,7 +695,7 @@ W("## 已知偏差（脚本实测，勿手改）")
 W("")
 W("> ⚠️ **本节的口径已经变了**：T04~T10 落地后，源码里的 Controller 全部迁到了 `/v1/**`，")
 W("> 所以「上一版文档的旧路径 vs 当前源码」这个 diff **不再可算**（旧路径在源码里已经不存在了）。")
-W("> 旧路径是否仍可达，现在由**网关别名**保证，校验见 `docs/_verify_gateway_routes.py`。")
+W("> 旧路径是否仍可达，现在由**网关别名**保证，校验见 `tools/docgen/_verify_gateway_routes.py`。")
 W("> 历史对照请查 git：`git show efe2e8b:docs/BACKFILL-API.md`（T01 定稿时的版本）。")
 W("")
 W("> 本节由脚本对比「上一版 `BACKFILL-API.md` 的端点表」与「当前源码」得出，")
@@ -732,13 +732,13 @@ W("")
 W("| # | 偏差 | 为什么脚本修不了 | 谁来确认 |")
 W("|---|---|---|---|")
 W("| 1 | 上一版文档「验证：149 个端点全部实测 LIVE」—— **现在源码扫出 %d 个端点** | 「实测 LIVE」是运行时结论，脚本只能看源码 | qa（任务 #13 / #25 重跑快照） |" % sum(len(c['eps']) for c in controllers))
-W("| 2 | 上一版文档「接入要点 · 鉴权」写的是**两套口径**（catalog 走 `X-User-Id` 缺省 `0`、memory 走 body `operatorUserId` 缺省 `default-user`） | 已按 `docs/API-UNIFICATION.md` §5 改写成「身份只从 `AuthContext` 取」，但**改造尚未落地**，文档现在描述的是**目标态** | be-auth（#2）+ 各模块身份接线任务 |")
+W("| 2 | 上一版文档「接入要点 · 鉴权」写的是**两套口径**（catalog 走 `X-User-Id` 缺省 `0`、memory 走 body `operatorUserId` 缺省 `default-user`） | 已按 `docs/api/API-UNIFICATION.md` §5 改写成「身份只从 `AuthContext` 取」，但**改造尚未落地**，文档现在描述的是**目标态** | be-auth（#2）+ 各模块身份接线任务 |")
 W("| 3 | 上一版文档「§0.2 统一 `POST /v13/<资源>/<动作>`」 | 路径统一后全部变成 `/v1/**`，已改写 | — |")
 W("| 4 | `AiCustomerServiceController` 的 18 个端点**分属两个新 domain**（`knowledge-bases` / `files`），类级 `@RequestMapping` 必须拆 | 脚本只能给出目标路径，**怎么拆（方法级注解 vs 拆两个类）由实现者决定** | be-knowledge（#10） |")
 W("| 5 | `SpeechController` 旧 base `/v2/ai` 与 `ChatClientController` **撞前缀但分属两个服务** | 新路径已分开（`/v1/speeches` vs `/v1/chat-clients`），但**网关旧路径别名必须分两条 route 且顺序敏感** | arch-api（#11）+ qa |")
 W("| 6 | `ChatSessionController` 的 `GET|DELETE /v1/chats/{uuid}` 会吃掉 `/v1/chats/completion`、`/v1/chats/list`、`/v1/chats/new` 等字面量路径 | 脚本给不出修复，**必须把路径变量约束成 UUID 正则**（`{uuid:[0-9a-fA-F-]{36}}`） | be-memory-chat（#7）**必做** |")
 W("| 7 | `ControllerPathTests`（`smartqa-chat/src/test`）扫的包是 `com.smartqa.service`，**全仓不存在这个包** → 断言永远通过 | 改包名 / 改成 ArchUnit 是测试改造，超出文档生成范围 | team-lead 派活 |")
-W("| 8 | `/admin/**`（新 `/v1/admins/**`）当前**完全无鉴权**且网关公开路由，`DELETE /admin/chats` 能删光全部会话 | 安全决策不能由脚本做 | **team-lead 拍板**（`docs/API-UNIFICATION.md` §7.3） |")
+W("| 8 | `/admin/**`（新 `/v1/admins/**`）当前**完全无鉴权**且网关公开路由，`DELETE /admin/chats` 能删光全部会话 | 安全决策不能由脚本做 | **team-lead 拍板**（`docs/api/API-UNIFICATION.md` §7.3） |")
 W("| 9 | 上一版文档「前端须知：12 处必须知道的口径」里引用的**全是旧路径** | 路径统一落地后需要整节更新，脚本不做语义改写 | T26 定稿时统一改 |")
 W("| 10 | 上一版文档「十四个未接入设置分区 → 端点」表里的路径全是旧路径 | 同上 | T26 |")
 W("")

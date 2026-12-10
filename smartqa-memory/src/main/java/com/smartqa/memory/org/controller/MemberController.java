@@ -20,7 +20,7 @@ import org.springframework.web.bind.annotation.RestController;
  * 别名改写进来。
  *
  * <p>⚠️ <b>别把本域挂到 {@code /admin/**}</b> —— 网关的 {@code block-admin} route 现在对
- * {@code /admin/**} 和 {@code /v1/admins/**} 一律 403(见 docs/API-UNIFICATION.md §7.3)。
+ * {@code /admin/**} 和 {@code /v1/admins/**} 一律 403(见 docs/api/API-UNIFICATION.md §7.3)。
  */
 @RestController
 @RequestMapping("/v1/members")

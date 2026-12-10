@@ -105,7 +105,7 @@ public enum ResponseCodeEnum implements BaseExceptionInterface {
 
     // ═══════════════════════════════════════════════════════════════
     // ⚠️ 以下 6 个码段是「回填能力」的专属码段,**每段只归一个实现者**。
-    //    段归属(见 docs/BACKFILL-CONTRACT.md):
+    //    段归属(见 docs/api/BACKFILL-CONTRACT.md):
     //      20029-20039 智能体            → impl-agents
     //      20040-20049 产物与文档预览     → impl-artifacts
     //      20050-20059 自动化            → impl-automation

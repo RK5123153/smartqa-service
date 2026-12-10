@@ -89,7 +89,7 @@ public class ApiOperationLogAspect {
      *
      * <p>🔴 <b>脱敏是硬要求</b>:这个切面打的是接口的完整入参 / 出参,而签发密钥接口的出参里是
      * <b>明文 token(只出现这一次)</b>、登录 / 改密的入参里是明文密码 —— 不脱敏就是凭据落盘
-     * (实测已在 {@code docs/deploy} 的日志里扫出过两把明文 API 密钥)。
+     * (实测已在 {@code deploy} 的日志里扫出过两把明文 API 密钥)。
      * 脱敏规则见 {@link LogRedactor};顺序必须是「先脱敏、再截断」,反过来会把密钥截成半截但仍可辨认。
      */
     static String safeToJson(Object obj) {

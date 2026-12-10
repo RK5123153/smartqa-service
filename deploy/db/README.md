@@ -1,7 +1,9 @@
-# db/ —— 数据库结构（DDL）的唯一真相
+# deploy/db/ —— 数据库结构（DDL）的唯一真相
 
-> ⚠️ **这个目录必须进版本库**（`.gitignore` 第 3 行只忽略 `docs/`）。
+> ⚠️ **这个目录必须进版本库。**
 > 库结构的唯一真相在这里 —— 换台机器，靠这些文件就能把库建出来。
+> （历史：早期 `.gitignore` 忽略过整个 `docs/`，DDL 因此落在仓库根 `db/`；
+> 2026-12-10 目录整理后整体迁到 `deploy/db/`。）
 
 ## 命名规则（**一个能力一个文件**，6 个实现者互不撞车）
 
@@ -13,6 +15,8 @@
 | `21_chat_automation.sql` | pg_chat | impl-automation | `t_ai_automation`、`t_ai_automation_run`、`t_ai_automation_grant`、`t_ai_notification` |
 | `30_knowledge_folder.sql` | pg_knowledge | impl-kbfolder | `ALTER TABLE t_ai_customer_service_file_storage ADD COLUMN folder_path`（路径串模型，不新建文件夹表） |
 | `40_memory_org.sql` | pg_chat | impl-org | `t_organization`、`t_tenant`、`t_member`、`t_organization_member`、`t_org_join_request`、`t_org_agent_share`、`t_api_key`、`t_audit_log`、`t_user_setting` |
+| `50_auth_user.sql` | pg_chat | be-auth | `t_user`（登录用户表；id 是 varchar(64)，不是 bigserial） |
+| `60_user_id_unify.sql` | pg_chat | be-auth | 用户 ID 形状统一（bigint → varchar(64)）—— ⚠️ **本轮不执行**，见文件头的前置条件 |
 
 ## 铁律
 
@@ -33,7 +37,7 @@ cd F:/SystemFiles/Desktop/claudeAIGC/smartqa-service
 python - <<'PY'
 import psycopg2, pathlib
 db = 'pg_catalog'                                   # 改成你的库
-sql = pathlib.Path('db/10_catalog_agent.sql').read_text(encoding='utf-8')
+sql = pathlib.Path('deploy/db/10_catalog_agent.sql').read_text(encoding='utf-8')
 c = psycopg2.connect(host='192.168.100.101', port=5432, dbname=db,
                       user='postgres', password='postgres', connect_timeout=5)
 cur = c.cursor()
@@ -57,6 +61,6 @@ print([r[0] for r in cur.fetchall()])"
 
 ## 相关文档
 
-- 契约（接口 / 错误码 / 包名 / 表结构）：`docs/BACKFILL-CONTRACT.md`
-- 建表 SQL 模板：`docs/BACKFILL-DB-CONVENTIONS.md`
-- 代码风格：`docs/BACKFILL-CODE-RULES.md`
+- 契约（接口 / 错误码 / 包名 / 表结构）：`docs/api/BACKFILL-CONTRACT.md`
+- 建表 SQL 模板：`docs/api/BACKFILL-DB-CONVENTIONS.md`
+- 代码风格：`docs/api/BACKFILL-CODE-RULES.md`

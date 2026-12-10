@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""校验 docs/API-UNIFICATION.md 的**派生数据是否真的等于真源**（不碰服务、不重启）。
+"""校验 docs/api/API-UNIFICATION.md 的**派生数据是否真的等于真源**（不碰服务、不重启）。
 
-用法：python docs/_verify_doc_consistency.py
+用法：python tools/docgen/_verify_doc_consistency.py
 
-为什么需要它：§3 现在是 `docs/_gen_unification_tables.py` 生成的派生数据。
+为什么需要它：§3 现在是 `tools/docgen/_gen_unification_tables.py` 生成的派生数据。
 「生成器写对了」和「文档现在是对的」是两件事 —— 生成器可能有 bug、文档可能被手改过、
 源码可能在生成之后又变了。所以这里用**独立的解析路径**再核一遍：
 
@@ -39,8 +39,8 @@ except ImportError:
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import _javaparse as jp
 
-ROOT = pathlib.Path(__file__).resolve().parents[1]
-DOC = ROOT / 'docs/API-UNIFICATION.md'
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+DOC = ROOT / 'docs/api/API-UNIFICATION.md'
 YML = ROOT / 'smartqa-gateway/src/main/resources/application.yml'
 
 errors, warnings = [], []

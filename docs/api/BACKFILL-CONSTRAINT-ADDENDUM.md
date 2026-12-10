@@ -1,7 +1,7 @@
 # BACKFILL-CONSTRAINT-ADDENDUM —— 契约冻结前的补充约束（lead 实测）
 
 > 依据：`scout-backend.md` 第 7/8/9/10 节 + lead 对 `.gitignore`、catalog 模块、包命名的复核。
-> **api-architect 在写 `docs/BACKFILL-CONTRACT.md` 前必须逐条吃进去。**
+> **api-architect 在写 `docs/api/BACKFILL-CONTRACT.md` 前必须逐条吃进去。**
 > 与 `BACKFILL-DB-CONVENTIONS.md`、`BACKFILL-CODE-RULES.md` 同级。
 
 ---
@@ -50,28 +50,31 @@ chat 模块**没有 `domain/`**（无 DO、无 Mapper）。所以**产物库如�
 
 ---
 
-## 3. 数据库落点：**`db/` 目录（不是 `docs/sql/`）**
+## 3. 数据库落点：**`deploy/db/` 目录（不是 `docs/sql/`）**
 
-⚠️ **lead 更正**：`.gitignore` 第 3 行是 `docs/` —— **`docs/` 整个目录不进版本库**。DDL 是「库结构的唯一真相」,必须**进版本库**,否则换台机器建不了表。
+⚠️ **lead 更正**：早期 `.gitignore` 忽略过整个 `docs/` —— **`docs/` 当时不进版本库**。DDL 是「库结构的唯一真相」,必须**进版本库**,否则换台机器建不了表。
 
-**决定**:DDL 落到仓库根的 **`db/`** 目录(未被 gitignore),命名:
+> 📌 **2026-12-10 目录整理**：本条当时的结论是「DDL 放仓库根 `db/`」（因为 `docs/` 被忽略）。
+> 同日目录重组后 DDL 迁到 **`deploy/db/`**，`docs/` 也已进版本库 —— **结论不变，只是位置变了**。
+
+**决定**:DDL 落到 **`deploy/db/`** 目录(未被 gitignore),命名:
 
 ```
-db/10_catalog.sql     ← impl-agents + impl-toolbox 的表
-db/20_chat.sql        ← impl-artifacts + impl-automation 的表
-db/30_knowledge.sql   ← impl-kbfolder 的表(新建表 + ALTER)
-db/40_memory.sql      ← impl-org 的表
-db/50_media.sql       ← 若有
+deploy/db/10_catalog.sql     ← impl-agents + impl-toolbox 的表
+deploy/db/20_chat.sql        ← impl-artifacts + impl-automation 的表
+deploy/db/30_knowledge.sql   ← impl-kbfolder 的表(新建表 + ALTER)
+deploy/db/40_memory.sql      ← impl-org 的表
+deploy/db/50_media.sql       ← 若有
 ```
 
 - **一个模块一个文件** → 同一模块的多个实现者仍可能冲突(impl-agents 和 impl-toolbox 同在 catalog)。**改成一个能力一个文件**更安全:
 ```
-db/10_catalog_agent.sql
-db/11_catalog_toolbox.sql
-db/20_chat_artifact.sql
-db/21_chat_automation.sql
-db/30_knowledge_folder.sql
-db/40_memory_org.sql
+deploy/db/10_catalog_agent.sql
+deploy/db/11_catalog_toolbox.sql
+deploy/db/20_chat_artifact.sql
+deploy/db/21_chat_automation.sql
+deploy/db/30_knowledge_folder.sql
+deploy/db/40_memory_org.sql
 ```
 - 文件里用 `-- ============ <表名> ============` 分段,便于合并。
 

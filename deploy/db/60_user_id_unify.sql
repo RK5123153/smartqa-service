@@ -42,23 +42,23 @@
 
 
 -- ============ pg_chat · t_ai_artifact ============
--- 来源:db/20_chat_artifact.sql:33
+-- 来源:deploy/db/20_chat_artifact.sql:33
 ALTER TABLE t_ai_artifact
     ALTER COLUMN owner_user_id TYPE varchar(64);
 
 -- ============ pg_chat · t_ai_automation ============
--- 来源:db/21_chat_automation.sql:46
+-- 来源:deploy/db/21_chat_automation.sql:46
 ALTER TABLE t_ai_automation
     ALTER COLUMN owner_user_id TYPE varchar(64);
 
 -- ============ pg_chat · t_ai_notification ============
--- 来源:db/21_chat_automation.sql:121
+-- 来源:deploy/db/21_chat_automation.sql:121
 ALTER TABLE t_ai_notification
     ALTER COLUMN owner_user_id TYPE varchar(64);
 
 
 -- ============================================================
--- ⚠️ 待核实 —— 下面这些表**不在 `db/` 里**(早于「一个能力一个文件」约定,
+-- ⚠️ 待核实 —— 下面这些表**不在 `deploy/db/` 里**(早于「一个能力一个文件」约定,
 --    是老项目带过来的),所以本文件**无法从 DDL 核实它们的列类型**。
 --    跑之前必须先用上面那条 information_schema 查询确认它们到底是不是 bigint;
 --    是才取消注释,不是就删掉这一段。**不要凭印象改。**
@@ -81,13 +81,13 @@ ALTER TABLE t_ai_notification
 -- ============================================================
 -- ⚠️ 已经迁完、**不要重复执行**的列(核实自 db/*.sql + commit c26898b):
 --
---   pg_catalog · t_ai_agent.creator_user_id   → 已是 varchar(64)  [db/10_catalog_agent.sql:33]
---   pg_catalog · t_user_favorite.user_id      → 已是 varchar(64)  [db/10_catalog_agent.sql:50]
---   pg_chat    · t_organization.owner_user_id → 已是 varchar(64)  [db/40_memory_org.sql:23]
---   pg_chat    · t_tenant.owner_user_id       → 已是 varchar(64)  [db/40_memory_org.sql:50]
---   pg_chat    · t_member.user_id 等组织域列  → 已是 varchar(64)  [db/40_memory_org.sql]
+--   pg_catalog · t_ai_agent.creator_user_id   → 已是 varchar(64)  [deploy/db/10_catalog_agent.sql:33]
+--   pg_catalog · t_user_favorite.user_id      → 已是 varchar(64)  [deploy/db/10_catalog_agent.sql:50]
+--   pg_chat    · t_organization.owner_user_id → 已是 varchar(64)  [deploy/db/40_memory_org.sql:23]
+--   pg_chat    · t_tenant.owner_user_id       → 已是 varchar(64)  [deploy/db/40_memory_org.sql:50]
+--   pg_chat    · t_member.user_id 等组织域列  → 已是 varchar(64)  [deploy/db/40_memory_org.sql]
 --
--- ⚠️ 注意 db/40_memory_org.sql 里是 `t_member` / `t_organization_member` 两张表,
+-- ⚠️ 注意 deploy/db/40_memory_org.sql 里是 `t_member` / `t_organization_member` 两张表,
 --    而 db/README.md 的表里只写了 `t_member` —— 实际表名以 information_schema 为准。
 -- ============================================================
 

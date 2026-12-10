@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """离线校验网关路由表 —— 不重启服务,纯静态模拟「谓词匹配 + 过滤器改写」。
 
-用法：python docs/_verify_gateway_routes.py
+用法：python tools/docgen/_verify_gateway_routes.py
 
 为什么需要它：网关改动**不许重启验证**(铁律),而路由顺序错了不会报错、
 只会静默打到另一个服务。所以用脚本把「源码里每一个端点的旧路径 / 新路径」
@@ -32,7 +32,7 @@ except Exception:
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import _javaparse as jp
-ROOT = pathlib.Path(__file__).resolve().parents[1]
+ROOT = pathlib.Path(__file__).resolve().parents[2]
 YML = ROOT / 'smartqa-gateway/src/main/resources/application.yml'
 
 try:
@@ -41,7 +41,7 @@ except ImportError:
     print("需要 pyyaml：pip install pyyaml")
     sys.exit(2)
 
-# ── 期望被剥离的身份 header(docs/API-UNIFICATION.md §5.3)──
+# ── 期望被剥离的身份 header(docs/api/API-UNIFICATION.md §5.3)──
 EXPECT_STRIP = {
     'X-User-Id', 'X-User-Name', 'X-Auth-User-Id', 'X-Auth-User', 'X-Auth-Name',
     'X-Auth-Role', 'X-Auth-Org-Id', 'X-Auth-Tenant-Id', 'X-Operator-Id',
@@ -205,14 +205,14 @@ for r in routes:
 # ══════════════════════════════════════════════════════════════
 # 5. 扫源码端点 + 期望映射
 # ══════════════════════════════════════════════════════════════
-sys.path.insert(0, str(ROOT / 'docs'))
+sys.path.insert(0, str(ROOT / 'tools' / 'docgen'))
 import importlib.util
-spec = importlib.util.spec_from_file_location('gen', ROOT / 'docs/_gen_api_doc.py')
+spec = importlib.util.spec_from_file_location('gen', ROOT / 'tools/docgen/_gen_api_doc.py')
 
 # 直接复用 _gen_api_doc.py 里的 map_path,保证「文档里的新路径」和「这里校验的」是同一套逻辑。
 # 只执行到「§3 扫 Controller」之前 —— §0 常量 / §1 工具 / §2 扫 VO 都不写文件,安全;
 # 从 §3 起才会重写 BACKFILL-API.md,必须截断。
-src_text = (ROOT / 'docs/_gen_api_doc.py').read_text(encoding='utf-8')
+src_text = (ROOT / 'tools/docgen/_gen_api_doc.py').read_text(encoding='utf-8')
 MARK = '# 3. 扫 Controller'
 if MARK not in src_text:
     print("找不到 _gen_api_doc.py 的分节标记 %r,无法复用 map_path" % MARK)
@@ -220,13 +220,13 @@ if MARK not in src_text:
 head = src_text.split(MARK)[0]
 # 去掉最后一行残留的分节横线注释,避免语法错误
 head = head.rsplit('# ═', 1)[0]
-ns = {'__file__': str(ROOT / 'docs/_gen_api_doc.py')}
+ns = {'__file__': str(ROOT / 'tools/docgen/_gen_api_doc.py')}
 exec(compile(head, 'gen_head', 'exec'), ns)
 map_path = ns['map_path']
 
 
 def strip_comments(s):
-    # ⚠️ 委托给 docs/_javaparse.py。原先这里写的是朴素正则
+    # ⚠️ 委托给 tools/docgen/_javaparse.py。原先这里写的是朴素正则
     #    `re.sub(r'/\*.*?\*/', '', s, flags=re.S)` —— 它把**字符串字面量里的 `/*`**
     #    也当注释开头：`@Tag(description = "/v1/auth/** —— …")` 会把 `public class`
     #    和第一个方法一起吃掉。后果是 class_decl_pos() 返回 -1 → after=-1 →

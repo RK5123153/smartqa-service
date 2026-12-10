@@ -6,7 +6,7 @@
 --    (X-User-Id 请求头 / body 里的 operatorUserId),任何人都能把自己填成管理员。
 --    t_user 是鉴权的**地基**:登录、BCrypt 密码、JWT 里的 sub 都指向这张表。
 --
--- ⚠️ id 用 varchar(64) 而不是 bigserial(与 db/ 下其它表不同,这是刻意的):
+-- ⚠️ id 用 varchar(64) 而不是 bigserial(与 deploy/db/ 下其它表不同,这是刻意的):
 --    现有数据里的 user_id 本来就是不透明字符串 —— t_member / t_organization_member /
 --    t_organization.owner_user_id 等是 varchar(64)(实测值:'default-user'、
 --    'u_01daf2b30b24'、'curl-user-b'…),而 t_chat.user_id / t_ai_agent.creator_user_id

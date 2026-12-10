@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""重新生成 docs/API-UNIFICATION.md 的 §3（现状表 + 历史 old→new 映射）。
+"""重新生成 docs/api/API-UNIFICATION.md 的 §3（现状表 + 历史 old→new 映射）。
 
-用法：python docs/_gen_unification_tables.py
+用法：python tools/docgen/_gen_unification_tables.py
 
 为什么做成脚本：§3 是**派生数据**，不是手写内容。
-  · 「现状表」的真源是源码 —— 由 docs/_scan_ctrl.py 扫出来；
+  · 「现状表」的真源是源码 —— 由 tools/docgen/_scan_ctrl.py 扫出来；
   · 「历史 old→new 映射」的真源是网关别名 —— 由 application.yml 解析出来。
 手抄一遍就等于多一处会过期的副本，所以这里生成、用时重跑。
 
 ⚠️ 本脚本只替换 §3（从 `## 3.` 到下一个 `## ` 之前），其余章节一个字不动。
-⚠️ 依赖 docs/_controller-inventory.md 是最新的 —— 先跑 `python docs/_scan_ctrl.py`。
+⚠️ 依赖 docs/api/_controller-inventory.md 是最新的 —— 先跑 `python tools/docgen/_scan_ctrl.py`。
 """
 
 import re
@@ -29,9 +29,9 @@ except ImportError:
     print("需要 pyyaml：pip install pyyaml")
     sys.exit(2)
 
-ROOT = pathlib.Path(__file__).resolve().parents[1]
-DOC = ROOT / 'docs/API-UNIFICATION.md'
-INV = ROOT / 'docs/_controller-inventory.md'
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+DOC = ROOT / 'docs/api/API-UNIFICATION.md'
+INV = ROOT / 'docs/api/_controller-inventory.md'
 YML = ROOT / 'smartqa-gateway/src/main/resources/application.yml'
 
 MODULE_TO_SERVICE = {
@@ -50,7 +50,7 @@ for m in re.finditer(r'^\| (\d+) \| ([^|]+)\| ([^|]+)\| `([^`]*)` \| (\d+) \| ([
                      base=m.group(4), n=int(m.group(5)), tag=m.group(6).strip()))
 
 if not rows:
-    print("没从 %s 解析出任何 Controller —— 先跑 python docs/_scan_ctrl.py" % INV)
+    print("没从 %s 解析出任何 Controller —— 先跑 python tools/docgen/_scan_ctrl.py" % INV)
     sys.exit(2)
 
 by_module = collections.OrderedDict()
@@ -101,8 +101,8 @@ W = L.append
 
 W("## 3. 全量清单（**现状表** + **历史 old→new 映射**）")
 W("")
-W("> ⚠️ **本节是派生数据，由 `docs/_gen_unification_tables.py` 生成，不要手改。**")
-W("> 重新生成：`python docs/_scan_ctrl.py && python docs/_gen_unification_tables.py`")
+W("> ⚠️ **本节是派生数据，由 `tools/docgen/_gen_unification_tables.py` 生成，不要手改。**")
+W("> 重新生成：`python tools/docgen/_scan_ctrl.py && python tools/docgen/_gen_unification_tables.py`")
 W(">")
 W("> **为什么拆成两张表**：路径统一**已经落地**，源码里现在只有 `/v1/**` 和 `/internal/**`。")
 W("> 「现状表」回答「现在有什么」；「历史映射」回答「旧调用方打到哪」—— 后者只在")
@@ -120,7 +120,7 @@ W("")
 W("- **端点数只数方法级映射**（`@GetMapping` / `@PostMapping` / …）。类级 `@RequestMapping`")
 W("  是前缀、**不是端点** —— 早先被误记成 `ANY /<base>` 条目，导致每个 Controller 的端点数都 +1，已修。")
 W("- **`/internal/**` 本轮不动**，网关继续 403（`block-internal`）。")
-W("- 完整逐端点明细见 `docs/_controller-inventory.md`（由 `docs/_scan_ctrl.py` 生成）。")
+W("- 完整逐端点明细见 `docs/api/_controller-inventory.md`（由 `tools/docgen/_scan_ctrl.py` 生成）。")
 W("")
 W("### 3.1 现状表 —— 每个 Controller 现在挂在哪")
 W("")
@@ -230,7 +230,7 @@ S10 = []
 A = S10.append
 A("## 10. 各模块名下的 Controller（**现状**）")
 A("")
-A("> ⚠️ **由 `docs/_gen_unification_tables.py` 生成**（Controller 清单来自源码，任务号手工维护）。")
+A("> ⚠️ **由 `tools/docgen/_gen_unification_tables.py` 生成**（Controller 清单来自源码，任务号手工维护）。")
 A(">")
 A("> 路径统一**已落地**，本节不再是「谁要做什么」的动作清单，而是**交接与复验用的归属表**：")
 A("> T26 定稿时按这张表逐个核对各模块实际交付的 base 与端点数。")
@@ -259,10 +259,10 @@ A("")
 # ══════════════════════════════════════════════════════════════
 # 3c. §12 —— 部署事实：服务 / 端口 / domain
 # ══════════════════════════════════════════════════════════════
-# 端口的真源是 docs/deploy/start-all.sh（启动参数），**不是**各模块 yml 的默认值 ——
+# 端口的真源是 deploy/start-all.sh（启动参数），**不是**各模块 yml 的默认值 ——
 # 两者已经不一致（media 的 yml 写 8087，但 8087 实际是 knowledge-worker）。
 # 这里两个都读出来并自动标出差异，避免下一个人照 yml 排查。
-START = ROOT / 'docs/deploy/start-all.sh'
+START = ROOT / 'deploy/start-all.sh'
 start_txt = START.read_text(encoding='utf-8') if START.exists() else ''
 
 start_ports = {}
@@ -297,7 +297,7 @@ S12 = []
 B = S12.append
 B("## 12. 部署事实：服务 / 端口 / domain")
 B("")
-B("> ⚠️ **由 `docs/_gen_unification_tables.py` 从 `docs/deploy/start-all.sh` 生成**。")
+B("> ⚠️ **由 `tools/docgen/_gen_unification_tables.py` 从 `deploy/start-all.sh` 生成**。")
 B("> **端口的真源是启动参数，不是各模块 yml 的默认值** —— 两者已经不一致，见下表「yml 默认」列。")
 B("")
 B("### 12.1 端口总表")

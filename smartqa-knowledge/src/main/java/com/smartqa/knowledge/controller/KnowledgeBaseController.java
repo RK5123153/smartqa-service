@@ -15,7 +15,7 @@ import java.util.List;
 /**
  * 知识库控制器 —— 知识库本身的增删改查(文件相关的在 {@code KnowledgeFileController})。
  *
- * <p>路径规范见 {@code docs/API-UNIFICATION.md} §3.4。
+ * <p>路径规范见 {@code docs/api/API-UNIFICATION.md} §3.4。
  *
  * <p>⚠️ <b>本模块全部端点都要登录</b>:由 {@code AuthRequiredInterceptor} 统一拦
  * (没带 token → 401 / 20090 AUTH_REQUIRED)。

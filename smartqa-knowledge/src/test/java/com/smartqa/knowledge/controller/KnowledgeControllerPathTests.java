@@ -32,7 +32,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class KnowledgeControllerPathTests {
 
-    /** 新路径全集(与 docs/API-UNIFICATION.md §3.4 逐条对应)。 */
+    /** 新路径全集(与 docs/api/API-UNIFICATION.md §3.4 逐条对应)。 */
     private static final Set<String> EXPECTED = Set.of(
             // KnowledgeBaseController —— /v1/knowledge-bases
             "GET /v1/knowledge-bases/list",

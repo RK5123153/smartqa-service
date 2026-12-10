@@ -10,7 +10,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 /**
- * 登录用户 DO —— 对应表 {@code t_user}(见 {@code db/50_auth_user.sql})。
+ * 登录用户 DO —— 对应表 {@code t_user}(见 {@code deploy/db/50_auth_user.sql})。
  *
  * <p>⚠️ <b>{@code id} 是 varchar(64) 且由调用方给</b>({@link IdType#INPUT}),不是自增:
  * 现有数据里的 user_id 本来就是不透明字符串('default-user' / 'u_01daf2b30b24' / '0' …),

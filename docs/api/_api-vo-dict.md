@@ -2,7 +2,7 @@
 
 > **生成方式**：从 18 个新 Controller 的源码抽取 VO 类字段（`@Data` 字段 + `record` 组件），**不是手抄**。
 > **时间字段**序列化后是 ISO-8601 字符串（后端 `java.time.Instant`），如 `2026-12-06T02:29:11Z`。
-> **完整错误码段 / 包路径 / 表结构**见 `docs/BACKFILL-CONTRACT.md`。
+> **完整错误码段 / 包路径 / 表结构**见 `docs/api/BACKFILL-CONTRACT.md`。
 
 ---
 

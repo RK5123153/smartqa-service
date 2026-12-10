@@ -129,7 +129,7 @@ public class AiCustomerServiceMdStorageDO {
      * <p>⚠️ <b>根目录是空串 {@code ""}</b>(不是 {@code "/"}):老数据这一列是 NULL,
      * 语义上等价于根目录,查询时一律 {@code COALESCE(folder_path, '')} 归一。
      *
-     * <p>⚠️ <b>本列依赖 {@code db/30_knowledge_folder.sql} 的 ALTER</b> —— DDL 要先于代码上线。
+     * <p>⚠️ <b>本列依赖 {@code deploy/db/30_knowledge_folder.sql} 的 ALTER</b> —— DDL 要先于代码上线。
      * 平时它是 null,MyBatis-Plus 的 NOT_NULL 策略不会把它塞进 INSERT 片段。
      */
     private String folderPath;

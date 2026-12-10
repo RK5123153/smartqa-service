@@ -53,7 +53,7 @@ class ControllerPathTests {
      * 已批准「两个 Controller 类共用一个 domain」的白名单。
      *
      * <p>{@code /v1/chat} 由 {@code ChatClientController} 与 {@code ChatCompletionController} 共用
-     * (见 {@code docs/API-UNIFICATION.md} §3.2 #13 / #19):两者的方法段完全错开
+     * (见 {@code docs/api/API-UNIFICATION.md} §3.2 #13 / #19):两者的方法段完全错开
      * ({@code GET /generate}、{@code /generateStream}、{@code /tools}、{@code /chats/{chatId}}、
      * {@code POST /feedback} vs {@code POST /completions}),Spring 不会 ambiguous mapping。
      *
@@ -114,7 +114,7 @@ class ControllerPathTests {
 
         assertTrue(offenders.isEmpty(),
                 "这些 domain 被多个 Controller 类同时声明(要么合并成一个类,要么在 "
-                        + "docs/API-UNIFICATION.md 里立项后加进 SHARED_DOMAIN_ALLOWLIST):" + offenders);
+                        + "docs/api/API-UNIFICATION.md 里立项后加进 SHARED_DOMAIN_ALLOWLIST):" + offenders);
         assertTrue(noBase.isEmpty(),
                 "这些 Controller 没有类级 @RequestMapping,domain 无法静态判定(统一后应挂 /v1/<domain>):" + noBase);
     }

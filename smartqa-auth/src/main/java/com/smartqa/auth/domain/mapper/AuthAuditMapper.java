@@ -9,7 +9,7 @@ import org.apache.ibatis.annotations.Param;
  * <p>⚠️ <b>为什么不复用 memory 的 AuditLogMapper / AuditLogService</b>:那会引入
  * smartqa-auth → smartqa-memory 的跨模块依赖(业务模块之间只允许依赖 smartqa-common,
  * ArchUnit 会拦)。所以这里自己写一个只做 INSERT 的 mapper,<b>列名与现有表逐列对齐</b>
- * (见 {@code db/40_memory_org.sql} 的 {@code t_audit_log})。
+ * (见 {@code deploy/db/40_memory_org.sql} 的 {@code t_audit_log})。
  *
  * <p>⚠️ 只 INSERT、不 SELECT、不 UPDATE:审计日志是只追加的,查询归 memory 的审计接口。
  */

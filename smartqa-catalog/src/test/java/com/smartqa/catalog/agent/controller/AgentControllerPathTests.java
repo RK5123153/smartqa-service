@@ -23,7 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * <p>盯的是「搬路径时有没有少搬一个 / 拼错一个」:编译期发现不了这种错,
  * 少搬一个端点要到运行时 404 才暴露出来。
  *
- * <p>契约见 {@code docs/API-UNIFICATION.md} §3.1 第 3 行:
+ * <p>契约见 {@code docs/api/API-UNIFICATION.md} §3.1 第 3 行:
  * {@code /v13/agent/**} → {@code /v1/agents/**},方法段一字不改。
  */
 class AgentControllerPathTests {

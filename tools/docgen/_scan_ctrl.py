@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""扫出全部 Controller 的类级 @RequestMapping 与方法级映射，生成 docs/_controller-inventory.md。
+"""扫出全部 Controller 的类级 @RequestMapping 与方法级映射，生成 docs/api/_controller-inventory.md。
 
-用法：python docs/_scan_ctrl.py
+用法：python tools/docgen/_scan_ctrl.py
 
-⚠️ 本脚本依赖 docs/_javaparse.py —— 注释剥离和注解解析的坑都收在那个模块里，
+⚠️ 本脚本依赖 tools/docgen/_javaparse.py —— 注释剥离和注解解析的坑都收在那个模块里，
    这里不再自己写正则（历史上两个 bug 都出在「自己写正则」上）：
      1. 朴素 `re.sub(r'/\\*.*?\\*/', ...)` 会把**字符串字面量里的 `/*`** 当注释开头
         （`@Tag(description = "/v1/auth/** —— …")` 直接吃掉 `public class` 和第一个方法）；
@@ -25,7 +25,7 @@ try:
 except Exception:
     pass
 
-ROOT = pathlib.Path(__file__).resolve().parents[1]
+ROOT = pathlib.Path(__file__).resolve().parents[2]
 SKIP_DIRS = {'.git', 'target', 'node_modules', '.idea', 'docs'}
 
 out = []
@@ -68,7 +68,7 @@ out.sort(key=lambda x: (x['module'], x['base'] or '', x['cls']))
 lines = []
 lines.append('# Controller 全量清单（扫描生成）')
 lines.append('')
-lines.append('> 由 `docs/_scan_ctrl.py` 扫描源码生成，勿手改。')
+lines.append('> 由 `tools/docgen/_scan_ctrl.py` 扫描源码生成，勿手改。')
 lines.append('> 共 **%d** 个 Controller · **%d** 个方法级端点（**不含**类级 `@RequestMapping`）。'
              % (len(out), sum(len(c['methods']) for c in out)))
 lines.append('>')
@@ -76,7 +76,7 @@ lines.append('> ⚠️ **端点数口径**：只数方法级映射（`@GetMappin
 lines.append('> 类级 `@RequestMapping` 是前缀、**不是端点**，早先被误记成 `ANY /<base>` 条目，')
 lines.append('> 导致每个 Controller 的端点数都 +1 —— 已修。')
 lines.append('>')
-lines.append('> ⚠️ 注释剥离与注解解析见 `docs/_javaparse.py`（字符串字面量里的 `/*` 不算注释；')
+lines.append('> ⚠️ 注释剥离与注解解析见 `tools/docgen/_javaparse.py`（字符串字面量里的 `/*` 不算注释；')
 lines.append('> 注解参数带 `produces` / `consumes` 也能正确解析）。')
 lines.append('')
 lines.append('| # | 模块 | 类 | 类级 @RequestMapping | 端点数 | @Tag |')
@@ -98,7 +98,7 @@ for i, c in enumerate(out, 1):
         lines.append('  - `%s %s`' % (verb, path))
     lines.append('')
 
-dest = ROOT / 'docs' / '_controller-inventory.md'
+dest = ROOT / 'docs' / 'api' / '_controller-inventory.md'
 dest.write_text('\n'.join(lines) + '\n', encoding='utf-8')
 print('TOTAL CONTROLLERS: %d' % len(out))
 print('TOTAL ENDPOINTS  : %d' % sum(len(c['methods']) for c in out))

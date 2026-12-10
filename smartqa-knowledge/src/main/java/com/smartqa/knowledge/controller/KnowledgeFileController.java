@@ -16,7 +16,7 @@ import org.springframework.web.multipart.MultipartFile;
 /**
  * 知识库文件控制器 —— 问答文件的上传、分片、备注与删除。
  *
- * <p>路径规范见 {@code docs/API-UNIFICATION.md} §3.4。预览类的两个端点
+ * <p>路径规范见 {@code docs/api/API-UNIFICATION.md} §3.4。预览类的两个端点
  * ({@code GET /v1/files/{id}/pdf}、{@code GET /v1/files/{id}/preview})在 {@code PreviewController}。
  *
  * <p>⚠️ <b>本模块全部端点都要登录</b>:由 {@code AuthRequiredInterceptor} 统一拦

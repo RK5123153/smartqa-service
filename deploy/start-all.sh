@@ -17,8 +17,8 @@
 set -u
 # ⚠️ pwd -W:Git Bash 默认给的是 /f/... 这种 POSIX 路径,Java(on Windows)认不了,
 #    必须转成 F:/... 这种 Windows 路径
-ROOT="$(cd "$(dirname "$0")/../.." && pwd -W)"
-LOG_DIR="$ROOT/docs/deploy/logs"
+ROOT="$(cd "$(dirname "$0")/.." && pwd -W)"
+LOG_DIR="$ROOT/deploy/logs"
 mkdir -p "$LOG_DIR"
 
 # 服务名 端口 堆上限（含 smartqa-auth 8088 —— 少它登录就不可用）

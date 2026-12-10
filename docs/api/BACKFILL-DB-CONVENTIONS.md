@@ -2,7 +2,7 @@
 
 > **lead 实测产出**（2026-12-06，来源：真实连库查询 + 现有 DO 源码）
 > 用途：6 个并行实现者新建表 / DO / Mapper 时**统一照抄这一份**。
-> 契约（接口路径、错误码、归属包名）见 `docs/BACKFILL-CONTRACT.md`。
+> 契约（接口路径、错误码、归属包名）见 `docs/api/BACKFILL-CONTRACT.md`。
 
 ---
 
@@ -184,18 +184,19 @@ IDX: idx_lead_ddl_probe_list          btree (enabled, deleted, id)
 
 ## 5. DDL 文件落点
 
-> ⚠️ **lead 更正（2026-12-06）**：原写的 `docs/sql/` **作废** —— `.gitignore` 第 3 行是 `docs/`,
+> ⚠️ **lead 更正（2026-12-06）**：原写的 `docs/sql/` **作废** —— 当时 `.gitignore` 忽略整个 `docs/`,
 > 整个目录不进版本库。DDL 是「库结构的唯一真相」,**必须进版本库**。
+> （2026-12-10 目录整理后 `docs/` 已进版本库，DDL 由仓库根 `db/` 迁到 `deploy/db/`。）
 
-- 目录：**仓库根 `db/`**(未被 gitignore)
+- 目录：**`deploy/db/`**(未被 gitignore)
 - 命名：**一个能力一个文件** —— 例
   ```
-  db/10_catalog_agent.sql
-  db/11_catalog_toolbox.sql
-  db/20_chat_artifact.sql
-  db/21_chat_automation.sql
-  db/30_knowledge_folder.sql
-  db/40_memory_org.sql
+  deploy/db/10_catalog_agent.sql
+  deploy/db/11_catalog_toolbox.sql
+  deploy/db/20_chat_artifact.sql
+  deploy/db/21_chat_automation.sql
+  deploy/db/30_knowledge_folder.sql
+  deploy/db/40_memory_org.sql
   ```
 - **一个能力一个文件** = 同一模块的多个实现者也不会撞车
 - 文件内容 = 纯 SQL(`;` 分隔),可直接被上面的脚本执行;多张表用

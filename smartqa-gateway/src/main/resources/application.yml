@@ -4,7 +4,7 @@
 # 职责:① 按路径路由到微服务(服务名从 Nacos 拿) ② 挡住 /internal/**
 #      ③ 剥掉 /api 前缀 ④ 剥掉客户端伪造的身份 header ⑤ 旧路径兼容别名
 #
-# 路径规范与全量 old→new 映射表见 docs/API-UNIFICATION.md。
+# 路径规范与全量 old→new 映射表见 docs/api/API-UNIFICATION.md。
 # ⚠️ 改这张表之前先读那份文档 —— 漏一条别名 = 旧调用方静默 404。
 # ============================================================
 #
@@ -26,7 +26,7 @@
 # ── 关于 default-filters 里的 RemoveRequestHeader ──────────────
 #
 # 身份只来自 JWT。客户端能伪造的身份 header 一律在这里剥掉,业务代码从
-# AuthContext 取身份(见 docs/API-UNIFICATION.md §5)。
+# AuthContext 取身份(见 docs/api/API-UNIFICATION.md §5)。
 #
 # 为什么放 default-filters 而不是每条 route 抄一遍:
 #   · 已核对 Spring Cloud Gateway 5.0.5 的 RouteDefinitionRouteLocator#getFilters
@@ -40,7 +40,7 @@
 # ⚠️ RemoveRequestHeader 只认精确 header 名,**不支持通配**,所以 X-Auth-* 必须逐个枚举。
 # ⚠️ 别剥 X-Request-Id(链路追踪用)。别剥 X-Api-Key / X-Client-Secret / X-Custom
 #    —— 那三个是 smartqa 调第三方 MCP 服务时自己加的**出站** header,不是入站身份。
-# ⚠️ 加新身份 header 时,这里、docs/API-UNIFICATION.md §5.3 两处都要改。
+# ⚠️ 加新身份 header 时,这里、docs/api/API-UNIFICATION.md §5.3 两处都要改。
 # ============================================================
 server:
   port: ${SERVER_PORT:8080}
@@ -172,7 +172,7 @@ spring:
             # ── 记忆服务:会话 / 组织 / 成员 / 空间 / 审计 / 密钥 / 设置 / 运维 ──
             # ⚠️ 排在 v1-chats-completion 之后 —— 那条已经先把 /v1/chats/completion 摘走了。
             # ⚠️ /v1/chats/{uuid}(ChatSessionController)会吃掉字面量路径,
-            #    memory 侧必须把路径变量约束成 UUID 正则(见 docs/API-UNIFICATION.md §7.2)。
+            #    memory 侧必须把路径变量约束成 UUID 正则(见 docs/api/API-UNIFICATION.md §7.2)。
             - id: v1-memory
               uri: lb://smartqa-memory
               predicates:
@@ -182,7 +182,7 @@ spring:
 
             # ══════════════════════════════════════════════════════
             # ③ 旧路径兼容别名 —— 保留一个周期,下线条件见
-            #    docs/API-UNIFICATION.md §4.3(连续两次快照零命中 + 网关日志零请求
+            #    docs/api/API-UNIFICATION.md §4.3(连续两次快照零命中 + 网关日志零请求
             #    + 前端 grep 零结果 + 后端 grep 零结果,四条全满足才能删)
             #
             # ⚠️ 别名只做路径改写,不改 HTTP 动词 / 请求体 / 响应体。

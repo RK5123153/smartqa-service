@@ -14,7 +14,7 @@ import org.springframework.stereotype.Component;
  * <p>⚠️ <b>不再读 {@code X-User-Id} 请求头</b>:那个头是客户端自己声称的身份,网关已经剥掉;
  * 「取不到就当用户 0」更危险 —— {@code 0} 现在是一个真实存在的种子账号。
  * 没登录就是 {@code 401 / 20090 AUTH_REQUIRED}(见 {@link #id()}),
- * 接线配方见 {@code docs/AUTH-WIRING-GUIDE.md} §3.2。
+ * 接线配方见 {@code docs/api/AUTH-WIRING-GUIDE.md} §3.2。
  *
  * @see com.smartqa.catalog.agent.service.AgentService
  */
@@ -54,7 +54,7 @@ public class AgentCurrentUser {
      * 要求已登录 —— 给「静态目录」这类不需要身份的端点用。
      *
      * <p>⚠️ 静态目录也要登录:{@code /internal/**} 之外的对外端点一律要身份
-     * (见 {@code docs/AUTH-WIRING-GUIDE.md} §4)。
+     * (见 {@code docs/api/AUTH-WIRING-GUIDE.md} §4)。
      */
     public void requireAuthenticated() {
         AuthContext.requireUserId();

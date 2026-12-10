@@ -14,9 +14,9 @@
 
 | # | 文档 | 管什么 | 谁写的 |
 |---|---|---|---|
-| 1 | `docs/BACKFILL-CODE-RULES.md` | **代码风格**：六层骨架 / 分页写法 / SQL 写法 / 异常 / 时间字段 / 7 条硬规则 | lead 实测 |
-| 2 | `docs/BACKFILL-DB-CONVENTIONS.md` | **数据库**：5 个 PG 库的拓扑 / 建表 SQL 模板 / DO 模板 / DDL 怎么真正跑上去 | lead 实测 |
-| 3 | `docs/BACKFILL-CONSTRAINT-ADDENDUM.md` | **边界**：ArchUnit 5 条规则原文 / 各模块包结构现状 / `db/` 落点 / 测试的两个坑 | lead 实测 |
+| 1 | `docs/api/BACKFILL-CODE-RULES.md` | **代码风格**：六层骨架 / 分页写法 / SQL 写法 / 异常 / 时间字段 / 7 条硬规则 | lead 实测 |
+| 2 | `docs/api/BACKFILL-DB-CONVENTIONS.md` | **数据库**：5 个 PG 库的拓扑 / 建表 SQL 模板 / DO 模板 / DDL 怎么真正跑上去 | lead 实测 |
+| 3 | `docs/api/BACKFILL-CONSTRAINT-ADDENDUM.md` | **边界**：ArchUnit 5 条规则原文 / 各模块包结构现状 / `deploy/db/` 落点 / 测试的两个坑 | lead 实测 |
 | 4 | `.ai-memory/20261205/scout-frontend.md` **§6** | **接口清单与字段**：153 条，每条带请求/响应字段与来源行号 | frontend-scout |
 
 > ⚠️ **本文件与上面 4 份冲突时，以上面 4 份为准**（它们是实测出来的，本文件是推导出来的）。
@@ -31,7 +31,7 @@
 | `smartqa-common/src/main/java/com/smartqa/common/enums/ResponseCodeEnum.java` | 错误码总目录，改了老码前端提示就飘 |
 | `smartqa-gateway/src/main/resources/application.yml` | 网关路由表，改了顺序 = 全线 404 |
 | 根 `pom.xml` | 依赖树 + 插件版本 |
-| `db/**` 目录下的**别人**的 DDL 文件 | 一个能力一个文件，撞了必冲突 |
+| `deploy/db/**` 目录下的**别人**的 DDL 文件 | 一个能力一个文件，撞了必冲突 |
 | `smartqa-integration-tests/**`（ArchUnit 边界测试） | **门禁资产**，改它来凑通过 = 作弊 |
 
 > 另外这 3 个也归架构师：`smartqa-chat/.../ChatApplication.java`（已由架构师加好 `@MapperScan`）、
@@ -61,12 +61,12 @@
 
 | 实现者 | 业务线 | 网关前缀 | route id | 模块 | 包前缀 | 库 | DDL 文件 | 错误码段 | 接口数 |
 |---|---|---|---|---|---|---|---|---|---|
-| **impl-agents** | 智能体 | `/v13/agent/**` | `agent-config` | smartqa-**catalog** | `com.smartqa.catalog.agent` | **pg_catalog** | `db/10_catalog_agent.sql` | **20029-20039** | 13（P0 10 / P1 3） |
-| **impl-toolbox** | 工具箱 / 引擎配置 / 模型管理 | `/v13/toolbox/**`<br>`/v13/engine/**`<br>`/v13/models/**` | `toolbox-config` | smartqa-**catalog** | `com.smartqa.catalog.toolbox` | **pg_catalog** | `db/11_catalog_toolbox.sql` | **20070-20079** | 60（P0 15 / P1 45） |
-| **impl-artifacts** | 产物库 / 文档预览 / PDF 预览 | `/v13/artifact/**`<br>`/customer-service/file/{id}/pdf`<br>`/customer-service/file/{id}/preview` | `artifact-library` | smartqa-**chat**<br>（预览段落 **knowledge**） | `com.smartqa.chat.artifact`<br>`com.smartqa.knowledge.preview` | **pg_chat**<br>（预览段 **pg_knowledge**） | `db/20_chat_artifact.sql` | **20040-20049** | 7（P0 5 / P1 2） |
-| **impl-automation** | 自动化 / 定时任务 / 通知 | `/v13/automation/**`<br>`/v13/notification/**` | `automation-tasks` | smartqa-**chat** | `com.smartqa.chat.automation` | **pg_chat** | `db/21_chat_automation.sql` | **20050-20059** | 15（P0 11 / P1 4） |
-| **impl-org** | 组织 / 成员 / 空间 / 审计 / 密钥 / 设置 | `/v13/org/**`<br>`/v13/member/**`<br>`/v13/tenant/**`<br>`/v13/audit/**`<br>`/v13/apikey/**`<br>`/v13/settings/**` | `org-members` | smartqa-**memory** | `com.smartqa.memory.org` | **pg_chat** | `db/40_memory_org.sql` | **20060-20069** | 52（P0 34 / P1 8 / 不做 10） |
-| **impl-kbfolder** | 知识库文件夹树 / 任务队列 | `/customer-service/folder/**`<br>`/customer-service/runtime/**` | **不新增**（复用 `customer-service-knowledge`） | smartqa-**knowledge** | `com.smartqa.knowledge.folder`<br>`com.smartqa.knowledge.runtime` | **pg_knowledge** | `db/30_knowledge_folder.sql` | **20080-20089** | 9（P0 4 / P1 5） |
+| **impl-agents** | 智能体 | `/v13/agent/**` | `agent-config` | smartqa-**catalog** | `com.smartqa.catalog.agent` | **pg_catalog** | `deploy/db/10_catalog_agent.sql` | **20029-20039** | 13（P0 10 / P1 3） |
+| **impl-toolbox** | 工具箱 / 引擎配置 / 模型管理 | `/v13/toolbox/**`<br>`/v13/engine/**`<br>`/v13/models/**` | `toolbox-config` | smartqa-**catalog** | `com.smartqa.catalog.toolbox` | **pg_catalog** | `deploy/db/11_catalog_toolbox.sql` | **20070-20079** | 60（P0 15 / P1 45） |
+| **impl-artifacts** | 产物库 / 文档预览 / PDF 预览 | `/v13/artifact/**`<br>`/customer-service/file/{id}/pdf`<br>`/customer-service/file/{id}/preview` | `artifact-library` | smartqa-**chat**<br>（预览段落 **knowledge**） | `com.smartqa.chat.artifact`<br>`com.smartqa.knowledge.preview` | **pg_chat**<br>（预览段 **pg_knowledge**） | `deploy/db/20_chat_artifact.sql` | **20040-20049** | 7（P0 5 / P1 2） |
+| **impl-automation** | 自动化 / 定时任务 / 通知 | `/v13/automation/**`<br>`/v13/notification/**` | `automation-tasks` | smartqa-**chat** | `com.smartqa.chat.automation` | **pg_chat** | `deploy/db/21_chat_automation.sql` | **20050-20059** | 15（P0 11 / P1 4） |
+| **impl-org** | 组织 / 成员 / 空间 / 审计 / 密钥 / 设置 | `/v13/org/**`<br>`/v13/member/**`<br>`/v13/tenant/**`<br>`/v13/audit/**`<br>`/v13/apikey/**`<br>`/v13/settings/**` | `org-members` | smartqa-**memory** | `com.smartqa.memory.org` | **pg_chat** | `deploy/db/40_memory_org.sql` | **20060-20069** | 52（P0 34 / P1 8 / 不做 10） |
+| **impl-kbfolder** | 知识库文件夹树 / 任务队列 | `/customer-service/folder/**`<br>`/customer-service/runtime/**` | **不新增**（复用 `customer-service-knowledge`） | smartqa-**knowledge** | `com.smartqa.knowledge.folder`<br>`com.smartqa.knowledge.runtime` | **pg_knowledge** | `deploy/db/30_knowledge_folder.sql` | **20080-20089** | 9（P0 4 / P1 5） |
 
 ### 1.1 两个「同模块多实现者」的编译冲突提醒
 
@@ -181,7 +181,8 @@
 6. **全仓 0 处 `@Schema`** —— VO 文档用 **Javadoc**。
 7. **PG 可空参数必须 CAST**（`CAST(#{x} AS text) IS NULL OR …`）。
 8. **`@Insert` 里不许写 `RETURNING id`**（MyBatis 映射不可靠，实测返回 -1）；插重用 `ON CONFLICT … DO UPDATE`。
-9. **gitignore 掉的是 `docs/`** —— DDL **必须**放仓库根 `db/`（见 §6.1）。
+9. **DDL 目录不能被 gitignore 掉** —— DDL **必须**放 `deploy/db/`（见 §6.1）。
+   （本条原文写的是「gitignore 掉的是 `docs/`」——那是 2026-12-06 的状态，`docs/` 现已进版本库。）
 
 ### 2.8 「当前操作者是谁」—— **本轮有两套口径，按模块分**（接鉴权层时必改）
 
@@ -310,7 +311,7 @@ curl -s -m 5 -o /dev/null -w "%{http_code}\n" -X POST http://127.0.0.1:8080/api/
 | 项 | 值 |
 |---|---|
 | 模块 / 包 | smartqa-**catalog** / `com.smartqa.catalog.agent`（子包 `controller` `service` `model.vo.agent` `domain.dos` `domain.mapper`） |
-| 库 / DDL | **pg_catalog** / `db/10_catalog_agent.sql` |
+| 库 / DDL | **pg_catalog** / `deploy/db/10_catalog_agent.sql` |
 | 网关 route | `agent-config` → `lb://smartqa-catalog` |
 | 前缀 | `/v13/agent/**` |
 | 错误码段 | **20029-20039**（`AGENT_*` / `AGENT_SHARE_*` / `AGENT_FAVORITE_*`） |
@@ -414,7 +415,7 @@ curl -s -m 5 -o /dev/null -w "%{http_code}\n" -X POST http://127.0.0.1:8080/api/
 > **A-8/A-9 用全局收藏表** `t_user_favorite(resource_type, resource_id)`（lead 拍板 Q6）——
 > 现在只有智能体在用，但表是通用的，将来知识库收藏可以直接复用。
 
-### 4.4 表（`db/10_catalog_agent.sql` · pg_catalog）
+### 4.4 表（`deploy/db/10_catalog_agent.sql` · pg_catalog）
 
 ```sql
 -- ============ t_ai_agent ============
@@ -489,7 +490,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uk_user_favorite ON t_user_favorite (user_id, 
 | 项 | 值 |
 |---|---|
 | 模块 / 包 | smartqa-**chat** / `com.smartqa.chat.artifact`（子包 `controller` `service` `model.vo.artifact` `domain.dos` `domain.mapper`）<br>**+** smartqa-**knowledge** / `com.smartqa.knowledge.preview`（PDF/文档预览段） |
-| 库 / DDL | **pg_chat** / `db/20_chat_artifact.sql`（预览段只读 pg_knowledge，**不建表**） |
+| 库 / DDL | **pg_chat** / `deploy/db/20_chat_artifact.sql`（预览段只读 pg_knowledge，**不建表**） |
 | 网关 route | `artifact-library` → `lb://smartqa-chat`（`/customer-service/file/{id}/pdf\|preview` 已被 `customer-service-knowledge` 覆盖，**不用新 route**） |
 | 前缀 | `/v13/artifact/**` + `/customer-service/file/{id}/pdf` + `/customer-service/file/{id}/preview` |
 | 错误码段 | **20040-20049**（`ARTIFACT_*` / `PREVIEW_*`） |
@@ -554,7 +555,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uk_user_favorite ON t_user_favorite (user_id, 
 > ⚠️ 前端占位页只有 4 个分类 tab（全部/文档/图片/表格），WeKnora 有 7 个 ——
 > **后端按扩展名白名单过滤**，前端后补分类时接口不用改。
 
-### 5.5 表（`db/20_chat_artifact.sql` · pg_chat）
+### 5.5 表（`deploy/db/20_chat_artifact.sql` · pg_chat）
 
 ```sql
 -- ============ t_ai_artifact ============
@@ -606,7 +607,7 @@ CREATE INDEX IF NOT EXISTS idx_ai_artifact_type   ON t_ai_artifact (file_type, d
 | 项 | 值 |
 |---|---|
 | 模块 / 包 | smartqa-**chat** / `com.smartqa.chat.automation`（子包 `controller` `service` `model.vo.automation` `domain.dos` `domain.mapper`） |
-| 库 / DDL | **pg_chat** / `db/21_chat_automation.sql` |
+| 库 / DDL | **pg_chat** / `deploy/db/21_chat_automation.sql` |
 | 网关 route | `automation-tasks` → `lb://smartqa-chat` |
 | 前缀 | `/v13/automation/**` + `/v13/notification/**` |
 | 错误码段 | **20050-20059**（`AUTOMATION_*`） |
@@ -703,7 +704,7 @@ CREATE INDEX IF NOT EXISTS idx_ai_artifact_type   ON t_ai_artifact (file_type, d
 >    实现用 Spring `CronExpression`（零额外依赖）。
 > 2. **`trigger.timezone` 是 IANA 名**（如 `Asia/Shanghai`），**空 = UTC**。
 
-### 6.4 表（`db/21_chat_automation.sql` · pg_chat）
+### 6.4 表（`deploy/db/21_chat_automation.sql` · pg_chat）
 
 ```sql
 -- ============ t_ai_automation ============
@@ -809,7 +810,7 @@ CREATE INDEX IF NOT EXISTS idx_ai_notification_owner ON t_ai_notification (owner
 | 项 | 值 |
 |---|---|
 | 模块 / 包 | smartqa-**memory** / `com.smartqa.memory.org`（子包 `controller` `service` `model.vo.org` `domain.dos` `domain.mapper`） |
-| 库 / DDL | **pg_chat**（memory 模块连的就是 pg_chat） / `db/40_memory_org.sql` |
+| 库 / DDL | **pg_chat**（memory 模块连的就是 pg_chat） / `deploy/db/40_memory_org.sql` |
 | 网关 route | `org-members` → `lb://smartqa-memory` |
 | 前缀 | `/v13/org/**`、`/v13/member/**`、`/v13/tenant/**`、`/v13/audit/**`、`/v13/apikey/**`、`/v13/settings/**` |
 | 错误码段 | **20060-20069**（`ORG_*`） |
@@ -945,7 +946,7 @@ t_organization  (组织)
 > 子路径用 `@GetMapping("/assistant")` —— **不许把 `@RequestMapping` 写成 `/v13/settings` 根再配子路径**（会撞）。
 > ⚠️ **E-12 用 `CursorResponse` 不是 `PageResponse`** —— 审计是游标分页（`afterId`）。
 
-### 7.6 表（`db/40_memory_org.sql` · pg_chat）
+### 7.6 表（`deploy/db/40_memory_org.sql` · pg_chat）
 
 ```sql
 -- ============ t_organization ============
@@ -1140,7 +1141,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uk_user_setting ON t_user_setting (scope_type,
 | 项 | 值 |
 |---|---|
 | 模块 / 包 | smartqa-**catalog** / `com.smartqa.catalog.toolbox`（子包 `controller` `service` `model.vo.toolbox` `domain.dos` `domain.mapper`） |
-| 库 / DDL | **pg_catalog** / `db/11_catalog_toolbox.sql` |
+| 库 / DDL | **pg_catalog** / `deploy/db/11_catalog_toolbox.sql` |
 | 网关 route | `toolbox-config` → `lb://smartqa-catalog` |
 | 前缀 | `/v13/toolbox/**` + `/v13/engine/**` + `/v13/models/**`（写接口） |
 | 错误码段 | **20070-20079**（`TOOLBOX_*` / `ENGINE_*`） |
@@ -1296,7 +1297,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uk_user_setting ON t_user_setting (scope_type,
 
 > `provider` 取值：`brave/bing/google/duckduckgo/tavily/ollama/baidu/searxng/keenable/zhipu/metaso/exa/bocha/serply/deepseek/searchapi`
 
-### 8.4 表（`db/11_catalog_toolbox.sql` · pg_catalog）
+### 8.4 表（`deploy/db/11_catalog_toolbox.sql` · pg_catalog）
 
 ```sql
 -- ============ t_toolbox_mcp_service ============
@@ -1435,7 +1436,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uk_toolbox_credential ON t_toolbox_credential 
 | 项 | 值 |
 |---|---|
 | 模块 / 包 | smartqa-**knowledge** / `com.smartqa.knowledge.folder` + `com.smartqa.knowledge.runtime` |
-| 库 / DDL | **pg_knowledge** / `db/30_knowledge_folder.sql` |
+| 库 / DDL | **pg_knowledge** / `deploy/db/30_knowledge_folder.sql` |
 | 网关 route | **不新增** —— `/customer-service/**` 已整体指向 knowledge（`customer-service-knowledge`） |
 | 前缀 | `/customer-service/folder/**` + `/customer-service/runtime/**` |
 | 错误码段 | **20080-20089**（`FOLDER_*` / `QUEUE_*` / `TASK_*`） |
@@ -1469,7 +1470,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uk_toolbox_credential ON t_toolbox_credential 
 > 队列的真实宿主是 knowledge 的 RocketMQ worker，**跨服务取不到指标**（chat 拿 knowledge 的 MQ 状态 = 违反 ArchUnit 规则 1）。
 > 所以 **QUEUE 段落 knowledge（本模块）**，取不到就返回 `available: false` + 空列表，**不许硬编数字**。
 
-### 9.3 表（`db/30_knowledge_folder.sql` · pg_knowledge）
+### 9.3 表（`deploy/db/30_knowledge_folder.sql` · pg_knowledge）
 
 ```sql
 -- ============ 给已有文件表加 folder_path（路径串模型, 不新建文件夹表）============
@@ -1500,7 +1501,7 @@ CREATE INDEX IF NOT EXISTS idx_cs_file_folder
   也不用改 `KnowledgeApplication`。见 §1.2。
 - **不新建文件夹表**（路径串模型）。
 - 任务队列：**不新建表** —— 从 `t_file_chunk_info` + knowledge 的 MQ 消费者状态聚合。
-  若确实需要持久化队列快照，**可以**在同一个 `db/30_knowledge_folder.sql` 里加一张 `t_runtime_queue_snapshot`（可选，非必须）。
+  若确实需要持久化队列快照，**可以**在同一个 `deploy/db/30_knowledge_folder.sql` 里加一张 `t_runtime_queue_snapshot`（可选，非必须）。
 
 > ⚠️ **实现后回写的 3 处订正（impl-kbfolder 交付时发现，lead 已连库复核认可）**:
 > 1. ⚠️ **契约 §9.3 表订正 —— 真正的文档表是 `t_ai_customer_service_md_storage`**，
@@ -1527,17 +1528,18 @@ CREATE INDEX IF NOT EXISTS idx_cs_file_folder
 
 ### 10.1 文件落点
 
-> ⚠️ **DDL 必须在仓库根的 `db/` 目录** —— `.gitignore` 第 3 行是 `docs/`，
-> **`docs/` 整个目录不进版本库**，DDL 是「库结构的唯一真相」，必须进版本库。
+> ⚠️ **DDL 必须在 `deploy/db/` 目录** —— DDL 是「库结构的唯一真相」，必须进版本库。
+> （本条原文依据的是「`docs/` 整个目录不进版本库」的旧状态；2026-12-10 目录整理后
+> `docs/` 已进版本库，DDL 由仓库根 `db/` 迁到 `deploy/db/`。）
 
 | 实现者 | 文件（**一个能力一个文件，6 个人互不撞车**） | 库 |
 |---|---|---|
-| impl-agents | `db/10_catalog_agent.sql` | pg_catalog |
-| impl-toolbox | `db/11_catalog_toolbox.sql` | pg_catalog |
-| impl-artifacts | `db/20_chat_artifact.sql` | pg_chat |
-| impl-automation | `db/21_chat_automation.sql` | pg_chat |
-| impl-kbfolder | `db/30_knowledge_folder.sql` | pg_knowledge |
-| impl-org | `db/40_memory_org.sql` | pg_chat |
+| impl-agents | `deploy/db/10_catalog_agent.sql` | pg_catalog |
+| impl-toolbox | `deploy/db/11_catalog_toolbox.sql` | pg_catalog |
+| impl-artifacts | `deploy/db/20_chat_artifact.sql` | pg_chat |
+| impl-automation | `deploy/db/21_chat_automation.sql` | pg_chat |
+| impl-kbfolder | `deploy/db/30_knowledge_folder.sql` | pg_knowledge |
+| impl-org | `deploy/db/40_memory_org.sql` | pg_chat |
 
 > ⚠️ **文件内容 = 纯 SQL**（`;` 分隔），多张表用 `-- ============ <表名> ============` 分段。
 > ⚠️ **不要往别人的文件里加表**，也不要把两个文件合并。
@@ -1549,7 +1551,7 @@ cd F:/SystemFiles/Desktop/claudeAIGC/smartqa-service
 python - <<'PY'
 import psycopg2, pathlib
 db = 'pg_catalog'                                   # ← 改成你的库
-sql = pathlib.Path('db/10_catalog_agent.sql').read_text(encoding='utf-8')
+sql = pathlib.Path('deploy/db/10_catalog_agent.sql').read_text(encoding='utf-8')
 c = psycopg2.connect(host='192.168.100.101', port=5432, dbname=db,
                       user='postgres', password='postgres', connect_timeout=5)
 cur = c.cursor()

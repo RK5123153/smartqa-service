@@ -91,7 +91,7 @@
 - 目前**没有任何注册端点**，种子脚本也只保留既有 id、不生成新 id。
 
 **已落地的缓解（本轮过渡态 = 方案 B）**：
-1. **新账号一律发数字 id** —— `db/50_auth_user.sql` 加了发号器 `seq_user_id`（从 100001 起，避开既有 0/1），种子脚本加 `--create-user`：
+1. **新账号一律发数字 id** —— `deploy/db/50_auth_user.sql` 加了发号器 `seq_user_id`（从 100001 起，避开既有 0/1），种子脚本加 `--create-user`：
    ```bash
    python smartqa-auth/seed/seed_users.py --create-user t24-verify --display-name "T24 联调账号"
    # → id=100002（数字），登录名就是传入的 t24-verify，初始密码同种子，must_change_password=true
@@ -399,7 +399,7 @@ qa 查库（只读）确认：`t_member` **活成员行 0**（全表 1 行且已
    java -jar smartqa-auth/target/smartqa-auth-0.0.1-SNAPSHOT-exec.jar ^
         --spring.config.additional-location=file:smartqa-auth/src/main/resources/
    ```
-   ✅ `docs/deploy/start-all.sh` 与 `docker-compose.services.yml` **已含 auth**（8088；密钥两个来源:环境变量 / 源码树 `application-local.yml`,**两个都没有**或短于 32 字符才启动失败）。
+   ✅ `deploy/start-all.sh` 与 `docker-compose.services.yml` **已含 auth**（8088；密钥两个来源:环境变量 / 源码树 `application-local.yml`,**两个都没有**或短于 32 字符才启动失败）。
 2. 确认注册进 Nacos：网关 `GET /v1/auth/login` 从 **503 → 405**（GET 不支持）= 通了。
 3. 7 个服务统一设 `SMARTQA_AUTH_JWT_SECRET`（**必须是同一把**），**然后重启**。
    🔴 **两个来源都没有**（环境变量 + 源码树 `application-local.yml`）/ 短于 32 字符 → **启动直接失败**（故意的，避免「假鉴权」上线）；**没有 shadow 可以退**。
@@ -460,7 +460,7 @@ qa 查库（只读）确认：`t_member` **活成员行 0**（全表 1 行且已
 
 | 项 | 位置 |
 |---|---|
-| 表结构 | `db/50_auth_user.sql`（库 `pg_chat`，表 `t_user`）—— 已在真库执行 |
+| 表结构 | `deploy/db/50_auth_user.sql`（库 `pg_chat`，表 `t_user`）—— 已在真库执行 |
 | 种子脚本 | `smartqa-auth/seed/seed_users.py`（幂等；`--dry-run` 可预览）—— 已执行，8 个账号 |
 | 新模块 | `smartqa-auth`（`/v1/auth/login|me|logout|password`，端口 8088，根 pom 已加 module） |
 | common | `com.smartqa.common.auth.*`（AuthProperties / JwtTokenProvider / JwtAuthFilter / AuthContext / OrgRoleResolver / TokenRevocationStore / RedisTokenRevocationStore / AuthContextInitializer） |

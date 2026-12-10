@@ -1,9 +1,9 @@
 # BACKFILL-API —— 后端接口清单（给前端）
 
-> **本文件由 `docs/_gen_api_doc.py` 从源码生成，不要手改机械部分。**
+> **本文件由 `tools/docgen/_gen_api_doc.py` 从源码生成，不要手改机械部分。**
 > 手写章节（§前端须知 / §checklist / §待办）在文件尾部，脚本**原样保留**、不覆盖。
-> **路径统一规范见 `docs/API-UNIFICATION.md`** —— 本表的「新路径」列就是那张映射表的落地结果。
-> **完整字段契约 / 错误码段 / 表结构**见 `docs/BACKFILL-CONTRACT.md`。
+> **路径统一规范见 `docs/api/API-UNIFICATION.md`** —— 本表的「新路径」列就是那张映射表的落地结果。
+> **完整字段契约 / 错误码段 / 表结构**见 `docs/api/BACKFILL-CONTRACT.md`。
 
 | 项 | 数量 |
 |---|---|
@@ -115,7 +115,7 @@
   `<action>` 段维持现有 `list`/`detail`/`create`/`update`/`delete` 风格，**HTTP 动词本轮不变**。
 - 前端**带不带 `/api` 前缀都能通** —— 网关的 `RewritePath` 会剥掉 `/api`。
 - **旧路径（`/v13/**`、`/v2/ai/**`、`/customer-service/**` …）由网关别名兼容一个周期**，
-  前端可以分批切；下线条件见 `docs/API-UNIFICATION.md` §4.3。
+  前端可以分批切；下线条件见 `docs/api/API-UNIFICATION.md` §4.3。
 
 ### 0.6 404 判别法（实测有效）
 
@@ -192,7 +192,7 @@
 | # | 方法 | 旧路径 | 新路径 | 说明 | 入参 | 响应 | 错误码 |
 |---|---|---|---|---|---|---|---|
 | 1 | `GET` | `/internal/catalog/models` | `/internal/catalog/models` | — | — | `CatalogModelsResponse` | — |
-| 2 | `GET` | `/internal/catalog/agents/{id}` | `/internal/catalog/agents/{id}` | — | query：`{id}` | `AgentDetailVO` | — |
+| 2 | `GET` | `/internal/catalog/agents/{id}` | `/internal/catalog/agents/{id}` | — | query：`userId`、`{id}` | `AgentDetailVO` | — |
 
 ### VO 字典
 
@@ -3260,7 +3260,7 @@
 
 > ⚠️ **本节的口径已经变了**：T04~T10 落地后，源码里的 Controller 全部迁到了 `/v1/**`，
 > 所以「上一版文档的旧路径 vs 当前源码」这个 diff **不再可算**（旧路径在源码里已经不存在了）。
-> 旧路径是否仍可达，现在由**网关别名**保证，校验见 `docs/_verify_gateway_routes.py`。
+> 旧路径是否仍可达，现在由**网关别名**保证，校验见 `tools/docgen/_verify_gateway_routes.py`。
 > 历史对照请查 git：`git show efe2e8b:docs/BACKFILL-API.md`（T01 定稿时的版本）。
 
 > 本节由脚本对比「上一版 `BACKFILL-API.md` 的端点表」与「当前源码」得出，
@@ -3521,13 +3521,13 @@
 | # | 偏差 | 为什么脚本修不了 | 谁来确认 |
 |---|---|---|---|
 | 1 | 上一版文档「验证：149 个端点全部实测 LIVE」—— **现在源码扫出 238 个端点** | 「实测 LIVE」是运行时结论，脚本只能看源码 | qa（任务 #13 / #25 重跑快照） |
-| 2 | 上一版文档「接入要点 · 鉴权」写的是**两套口径**（catalog 走 `X-User-Id` 缺省 `0`、memory 走 body `operatorUserId` 缺省 `default-user`） | 已按 `docs/API-UNIFICATION.md` §5 改写成「身份只从 `AuthContext` 取」，但**改造尚未落地**，文档现在描述的是**目标态** | be-auth（#2）+ 各模块身份接线任务 |
+| 2 | 上一版文档「接入要点 · 鉴权」写的是**两套口径**（catalog 走 `X-User-Id` 缺省 `0`、memory 走 body `operatorUserId` 缺省 `default-user`） | 已按 `docs/api/API-UNIFICATION.md` §5 改写成「身份只从 `AuthContext` 取」，但**改造尚未落地**，文档现在描述的是**目标态** | be-auth（#2）+ 各模块身份接线任务 |
 | 3 | 上一版文档「§0.2 统一 `POST /v13/<资源>/<动作>`」 | 路径统一后全部变成 `/v1/**`，已改写 | — |
 | 4 | `AiCustomerServiceController` 的 18 个端点**分属两个新 domain**（`knowledge-bases` / `files`），类级 `@RequestMapping` 必须拆 | 脚本只能给出目标路径，**怎么拆（方法级注解 vs 拆两个类）由实现者决定** | be-knowledge（#10） |
 | 5 | `SpeechController` 旧 base `/v2/ai` 与 `ChatClientController` **撞前缀但分属两个服务** | 新路径已分开（`/v1/speeches` vs `/v1/chat-clients`），但**网关旧路径别名必须分两条 route 且顺序敏感** | arch-api（#11）+ qa |
 | 6 | `ChatSessionController` 的 `GET|DELETE /v1/chats/{uuid}` 会吃掉 `/v1/chats/completion`、`/v1/chats/list`、`/v1/chats/new` 等字面量路径 | 脚本给不出修复，**必须把路径变量约束成 UUID 正则**（`{uuid:[0-9a-fA-F-]{36}}`） | be-memory-chat（#7）**必做** |
 | 7 | `ControllerPathTests`（`smartqa-chat/src/test`）扫的包是 `com.smartqa.service`，**全仓不存在这个包** → 断言永远通过 | 改包名 / 改成 ArchUnit 是测试改造，超出文档生成范围 | team-lead 派活 |
-| 8 | `/admin/**`（新 `/v1/admins/**`）当前**完全无鉴权**且网关公开路由，`DELETE /admin/chats` 能删光全部会话 | 安全决策不能由脚本做 | **team-lead 拍板**（`docs/API-UNIFICATION.md` §7.3） |
+| 8 | `/admin/**`（新 `/v1/admins/**`）当前**完全无鉴权**且网关公开路由，`DELETE /admin/chats` 能删光全部会话 | 安全决策不能由脚本做 | **team-lead 拍板**（`docs/api/API-UNIFICATION.md` §7.3） |
 | 9 | 上一版文档「前端须知：12 处必须知道的口径」里引用的**全是旧路径** | 路径统一落地后需要整节更新，脚本不做语义改写 | T26 定稿时统一改 |
 | 10 | 上一版文档「十四个未接入设置分区 → 端点」表里的路径全是旧路径 | 同上 | T26 |
 
@@ -3543,7 +3543,7 @@
 
 | # | 能力 | 口径 | 出处 |
 |---|---|---|---|
-| 1 | 智能体 | `AgentVO.disabledByMe` 落在 `t_ai_agent.disabled_by_me`（**A-7「对本人停用」**的落点，**≠ 全局 `enabled`**） | `db/10_catalog_agent.sql` |
+| 1 | 智能体 | `AgentVO.disabledByMe` 落在 `t_ai_agent.disabled_by_me`（**A-7「对本人停用」**的落点，**≠ 全局 `enabled`**） | `deploy/db/10_catalog_agent.sql` |
 | 2 | 智能体 | `AgentConfigVO` 比契约 §4.2 **多 4 个可选字段** `mcpSelectionMode` / `mcpServices` / `skillsSelectionMode` / `selectedSkills`（`AgentVO` 的四个徽章要它们）+ `starterQuestions`（A-13 用）。**都是新增，前端照契约抄字段不受影响** | `AgentConfigVO` |
 | 3 | 智能体 | ⚠️ **`lastUsedAt` 列在，但目前没有任何代码写它** —— 智能体实际运行在 chat 服务，catalog 收不到「用过」信号。**「最近使用」tab 现在会一直是空的**，等 chat 侧接上写入才有数据 | `t_ai_agent.last_used_at` |
 | 4 | 自动化 | ⚠️ **cron 一律 6 段（秒起）** `秒 分 时 日 月 周`，例 `0 0 9 * * MON-FRI`。**`@daily` 这类 descriptor 不支持**（非法 → `20054`）。**与 WeKnora 的 5 段不兼容** —— 表单默认给 6 段模板 | Spring `CronExpression`（零依赖） |
@@ -3553,7 +3553,7 @@
 | 8 | 产物 | `index` 是**对外协议名**；数据库列叫 `artifact_idx`、DO 字段叫 `artifactIdx`。**前端只用 `index`** | `t_ai_artifact` |
 | 9 | 产物 | ⚠️ **PDF 的 `content` 是 `null`，不是报错**；`docx/xlsx/pptx`/图片 → `20046`（**能下载，不能在线看**） | `ArtifactController` |
 | 10 | 产物 | **列表不返 URL** —— 下载走独立端点，**下载时服务端重新校验归属**。`sourcePath` 是存储相对路径，不是可访问 URL | |
-| 11 | 文件夹 | ⚠️ **路径串模型，不是文件夹表**：根目录 = **空串**（**不是 `/`**），`NULL` ≡ 根目录，无前导斜杠；层级 ≤16 / 单段 ≤128 / 总长 ≤1024，超了抛 `20085`（**不截断**）。**没有「新建空文件夹」这个能力**（路径串模型表达不了，WeKnora 也没有） | `db/30_knowledge_folder.sql` |
+| 11 | 文件夹 | ⚠️ **路径串模型，不是文件夹表**：根目录 = **空串**（**不是 `/`**），`NULL` ≡ 根目录，无前导斜杠；层级 ≤16 / 单段 ≤128 / 总长 ≤1024，超了抛 `20085`（**不截断**）。**没有「新建空文件夹」这个能力**（路径串模型表达不了，WeKnora 也没有） | `deploy/db/30_knowledge_folder.sql` |
 | 12 | 文件夹 | `POST /customer-service/folder/rename` 比契约多一个**可选 `newPath`** —— 只带 `path`+`newName` 是原地改末段，带 `newPath` 才能「换父目录」。`POST /customer-service/folder/delete` = 把该文件夹（含子树）里的文件**全部挪到根目录**，**不删文件**（根目录删不了 → `20084`） | |
 
 ### 另外 4 条通用口径

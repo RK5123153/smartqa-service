@@ -18,7 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
  * 管理类端点 —— dev/ops 用,<b>不走公网入口</b>。
  *
  * <p>⚠️ 网关对 {@code /v1/admins/**} 一律回 403(和 {@code /internal/**} 同规格,
- * 见 {@code docs/API-UNIFICATION.md} §7.3)—— 运维需要时<b>直连 memory 8085</b>。
+ * 见 {@code docs/api/API-UNIFICATION.md} §7.3)—— 运维需要时<b>直连 memory 8085</b>。
  */
 @RestController
 @RequestMapping("/v1/admins")

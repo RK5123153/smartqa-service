@@ -1,6 +1,6 @@
 -- ============================================================
 -- 自动化 / 定时任务 / 站内通知  —— smartqa-chat · pg_chat
--- 归属:impl-automation      契约:docs/BACKFILL-CONTRACT.md §6
+-- 归属:impl-automation      契约:docs/api/BACKFILL-CONTRACT.md §6
 --
 -- ⚠️ 本文件是「库结构的唯一真相」——项目没有 Flyway/Liquibase,
 --    换台机器要靠这个文件把表建出来。

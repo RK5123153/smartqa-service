@@ -21,7 +21,7 @@ import org.springframework.web.servlet.HandlerInterceptor;
  *   <li>{@code JwtAuthFilter} 负责<b>解析 token</b>(填 {@link AuthContext}),并在
  *       {@code enforced} 模式下拦无 token 的请求;</li>
  *   <li>本拦截器负责<b>业务层兜底</b>:没身份就不许进业务代码 ——
- *       与模式无关(shadow 下也拦),见 {@code docs/AUTH-WIRING-GUIDE.md} §0.1。</li>
+ *       与模式无关(shadow 下也拦),见 {@code docs/api/AUTH-WIRING-GUIDE.md} §0.1。</li>
  * </ul>
  *
  * <p>⚠️ <b>本模块没有任何「归属」字段</b>:生成产物落在磁盘上(见

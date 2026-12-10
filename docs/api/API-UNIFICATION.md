@@ -6,7 +6,7 @@
 > **范围**：smartqa-service 全部 **47 个 Controller**（清单与扫描脚本见 §3.0）。
 > **不改**：HTTP 动词语义、请求体 / 响应体字段、错误码、`/internal/**`。
 >
-> **生成时间**：2026-12-06 · **扫描脚本**：`docs/_scan_ctrl.py` → `docs/_controller-inventory.md`
+> **生成时间**：2026-12-06 · **扫描脚本**：`tools/docgen/_scan_ctrl.py` → `docs/api/_controller-inventory.md`
 >
 > ⚠️ **46 → 47**：本文件初稿按 46 个 Controller 写（与任务书一致）。扫描期间 be-auth 落地了
 > `smartqa-auth` 模块（任务 #2），带来第 47 个 —— `AuthController`，base **`/v1/auth`**。
@@ -81,8 +81,8 @@
 
 ## 3. 全量清单（**现状表** + **历史 old→new 映射**）
 
-> ⚠️ **本节是派生数据，由 `docs/_gen_unification_tables.py` 生成，不要手改。**
-> 重新生成：`python docs/_scan_ctrl.py && python docs/_gen_unification_tables.py`
+> ⚠️ **本节是派生数据，由 `tools/docgen/_gen_unification_tables.py` 生成，不要手改。**
+> 重新生成：`python tools/docgen/_scan_ctrl.py && python tools/docgen/_gen_unification_tables.py`
 >
 > **为什么拆成两张表**：路径统一**已经落地**，源码里现在只有 `/v1/**` 和 `/internal/**`。
 > 「现状表」回答「现在有什么」；「历史映射」回答「旧调用方打到哪」—— 后者只在
@@ -99,7 +99,7 @@
 - **端点数只数方法级映射**（`@GetMapping` / `@PostMapping` / …）。类级 `@RequestMapping`
   是前缀、**不是端点** —— 早先被误记成 `ANY /<base>` 条目，导致每个 Controller 的端点数都 +1，已修。
 - **`/internal/**` 本轮不动**，网关继续 403（`block-internal`）。
-- 完整逐端点明细见 `docs/_controller-inventory.md`（由 `docs/_scan_ctrl.py` 生成）。
+- 完整逐端点明细见 `docs/api/_controller-inventory.md`（由 `tools/docgen/_scan_ctrl.py` 生成）。
 
 ### 3.1 现状表 —— 每个 Controller 现在挂在哪
 
@@ -376,7 +376,7 @@ grep -rnoE "\"/(v13|v2|v3|v4|v7|v8|v9|v10|v11|v12)/[A-Za-z0-9_{}/*.-]*\""   --in
    观察一个周期。**只看 `legacy-*` 路由的命中记录** —— 新路径（`v1-*`）命中多少都不用管。
    > ⚠️ 生产别长期开：每请求一行，日志会被刷爆。**观察完记得改回 `INFO`。**
 
-2. **临时加一条只计数不改写的 route**（需要改 yml，改完要重跑 `docs/_verify_gateway_routes.py`）
+2. **临时加一条只计数不改写的 route**（需要改 yml，改完要重跑 `tools/docgen/_verify_gateway_routes.py`）
    在所有 `legacy-*` 之前插一条只 `SetStatus=404` 的探针 route 记录命中数 ——
    **本轮不做**，因为它会让旧路径直接不可用，等于提前下线。
 
@@ -427,12 +427,12 @@ grep -rnoE "\"/(v13|v2|v3|v4|v7|v8|v9|v10|v11|v12)/[A-Za-z0-9_{}/*.-]*\""   --in
 删别名不是只删 yml —— 这几处要一起改，否则文档和代码立刻对不上：
 
 1. `smartqa-gateway/src/main/resources/application.yml` —— 删对应 `legacy-*` route；
-2. **重跑** `python docs/_verify_gateway_routes.py` —— 它会按源码端点逐个校验，
+2. **重跑** `python tools/docgen/_verify_gateway_routes.py` —— 它会按源码端点逐个校验，
    **删错一条就会红**（旧路径没有别名 = 报错）；
-3. **重跑** `python docs/_scan_ctrl.py && python docs/_gen_unification_tables.py` ——
+3. **重跑** `python tools/docgen/_scan_ctrl.py && python tools/docgen/_gen_unification_tables.py` ——
    §3.4 的别名表是从 yml 生成的，不重跑就残留；
-4. **重跑** `python docs/_verify_doc_consistency.py` —— 它会比对 §3.4 与网关 yml；
-5. `docs/API-UNIFICATION.md` §4.1「保留一个周期」的措辞改成「已下线」。
+4. **重跑** `python tools/docgen/_verify_doc_consistency.py` —— 它会比对 §3.4 与网关 yml；
+5. `docs/api/API-UNIFICATION.md` §4.1「保留一个周期」的措辞改成「已下线」。
 
 ## 5. 身份规则
 
@@ -494,11 +494,11 @@ X-Role
 
 | # | 变更 | 影响面 | 谁负责 |
 |---|---|---|---|
-| **I1** | catalog 的 `AgentCurrentUser` 从「读 `X-User-Id` 头」改成「读 `AuthContext`」 | 网关剥离后，**没带 JWT 的请求会从「以 user 0 身份成功」变成 401 + `20090`**。`AuthContext.requireUserId()` 没 principal 就抛（口径见 `docs/AUTH-WIRING-GUIDE.md` §0.1） | be-catalog-agent（任务 #17） |
+| **I1** | catalog 的 `AgentCurrentUser` 从「读 `X-User-Id` 头」改成「读 `AuthContext`」 | 网关剥离后，**没带 JWT 的请求会从「以 user 0 身份成功」变成 401 + `20090`**。`AuthContext.requireUserId()` 没 principal 就抛（口径见 `docs/api/AUTH-WIRING-GUIDE.md` §0.1） | be-catalog-agent（任务 #17） |
 | **I2** | memory 组织域忽略请求体 `operatorUserId` | 以前 `operatorUserId: "别人的id"` 能冒充别人操作；现在一律按 JWT 里的身份 | be-memory-org（任务 #19） |
 | **I3** | chat 产物 / 自动化 / 通知、knowledge 文件夹 / 队列 / 预览**从「无身份」变成「必须有身份 + 按归属过滤」** | 以前能看全部数据，现在只能看自己的。**前端要处理 401** | be-chat-auto（#21）、be-knowledge（#23） |
 | **I4** | ~~`/admin/**` 变成「需要运维身份」~~ → **改为网关直接 403**（见 I5） | — | — |
-| **I6** | **用户 ID 形状不统一**：7 个历史账号里 6 个是非数字 id（`default-user` / `curl-user-*` / `stranger-x` / `u_01daf2b30b24`），被历史行真实引用、**改不了**。bigint 列上 `requireUserIdAsLong()` 遇到非数字 id 抛 `PARAM_NOT_VALID`(10001) → **这 6 个账号在 bigint 列的功能上回 400**。**过渡期这是已知且可接受的行为**，前端要能提示。终态统一 varchar(64)，见 `db/60_user_id_unify.sql`（**本轮不执行**）与 `docs/AUTH-WIRING-GUIDE.md` §2.1.1 | bigint 列：`t_ai_artifact` / `t_ai_automation` / `t_ai_notification` 的 `owner_user_id`（pg_chat），以及**不在 `db/` 里、需先核实**的 `t_chat.user_id`、`t_ai_customer_service_{file,md}_storage.user_id`。**catalog 那两个已迁 varchar**（`c26898b`） | be-auth（DDL 已备）+ 各模块 owner（改 DO 字段类型）+ qa（排停服窗口） |
+| **I6** | **用户 ID 形状不统一**：7 个历史账号里 6 个是非数字 id（`default-user` / `curl-user-*` / `stranger-x` / `u_01daf2b30b24`），被历史行真实引用、**改不了**。bigint 列上 `requireUserIdAsLong()` 遇到非数字 id 抛 `PARAM_NOT_VALID`(10001) → **这 6 个账号在 bigint 列的功能上回 400**。**过渡期这是已知且可接受的行为**，前端要能提示。终态统一 varchar(64)，见 `deploy/db/60_user_id_unify.sql`（**本轮不执行**）与 `docs/api/AUTH-WIRING-GUIDE.md` §2.1.1 | bigint 列：`t_ai_artifact` / `t_ai_automation` / `t_ai_notification` 的 `owner_user_id`（pg_chat），以及**不在 `deploy/db/` 里、需先核实**的 `t_chat.user_id`、`t_ai_customer_service_{file,md}_storage.user_id`。**catalog 那两个已迁 varchar**（`c26898b`） | be-auth（DDL 已备）+ 各模块 owner（改 DO 字段类型）+ qa（排停服窗口） |
 | **I5** | **`/admin/**` 与 `/v1/admins/**` 从「公开可调」变成「网关一律 403」**（team-lead 2026-12-06 裁决） | 已核实**前端零调用 `/admin`**（全仓只有组织角色注释里的 "admin" 字样），后端也只有文档引用 —— **零影响**。`AdminController` 代码**保留不删**，运维需要时**直连 memory 8085** | arch-api（#11 网关）+ qa（#13 验证 403） |
 
 **统一验收口径**：改造后，任何**不带合法 JWT** 的对外请求都必须回 **401 + `20090 AUTH_REQUIRED`**，
@@ -572,7 +572,7 @@ X-Role
 
 **无 token**：13 个 agent 端点全部 **401 + `20090 AUTH_REQUIRED`**
 —— `AuthContext.requireUserId()` 没 principal 就抛（**鉴权已无 shadow/enforced 开关，一律强制**）
-（口径见 `docs/AUTH-WIRING-GUIDE.md` §0.1）。
+（口径见 `docs/api/AUTH-WIRING-GUIDE.md` §0.1）。
 
 ### 6.3 已分配的 20090-20099（be-auth，本轮新增）
 
@@ -642,7 +642,7 @@ X-Role
 - **零影响已核实**：前端全仓**零调用** `/admin`（只有组织角色注释里的 "admin" 字样），后端也只有文档引用。
 - **这是行为变更**，已登记为 §5.4 的 **I5**。
 - 网关侧实现：`block-admin` route（`uri: no://op` + `SetStatus=403`），**紧跟 `block-internal`**。
-  离线校验脚本 `docs/_verify_gateway_routes.py` 会断言：
+  离线校验脚本 `tools/docgen/_verify_gateway_routes.py` 会断言：
   ① `block-admin` 存在且排在第 2 位；② 任何业务 route 都不再公开匹配 `/admin*` 或 `/v1/admins*`；
   ③ `/admin/chats`、`/v1/admins/chats` 等新旧路径都命中 `block-admin`。
 
@@ -749,7 +749,7 @@ git show HEAD:.../AgentService.java | grep -n -A8 "private boolean visibleToCurr
 
 **落地后已做的**：
 - §3.0.1 内部端点 **6 → 7**（`/internal/catalog` 从 1 条变 2 条）、对外 **232 → 231**；
-- `docs/_controller-inventory.md` 已重跑（41 类 / 238 端点）。
+- `docs/api/_controller-inventory.md` 已重跑（41 类 / 238 端点）。
 
 ### 7.7 ⚠️ `SettingsController` 的「根路径与子路径共存」要保留
 
@@ -843,7 +843,7 @@ git show HEAD:.../AgentService.java | grep -n -A8 "private boolean visibleToCurr
 
 ## 10. 各模块名下的 Controller（**现状**）
 
-> ⚠️ **由 `docs/_gen_unification_tables.py` 生成**（Controller 清单来自源码，任务号手工维护）。
+> ⚠️ **由 `tools/docgen/_gen_unification_tables.py` 生成**（Controller 清单来自源码，任务号手工维护）。
 >
 > 路径统一**已落地**，本节不再是「谁要做什么」的动作清单，而是**交接与复验用的归属表**：
 > T26 定稿时按这张表逐个核对各模块实际交付的 base 与端点数。
@@ -927,7 +927,7 @@ git show HEAD:.../AgentService.java | grep -n -A8 "private boolean visibleToCurr
 
 ## 12. 部署事实：服务 / 端口 / domain
 
-> ⚠️ **由 `docs/_gen_unification_tables.py` 从 `docs/deploy/start-all.sh` 生成**。
+> ⚠️ **由 `tools/docgen/_gen_unification_tables.py` 从 `deploy/start-all.sh` 生成**。
 > **端口的真源是启动参数，不是各模块 yml 的默认值** —— 两者已经不一致，见下表「yml 默认」列。
 
 ### 12.1 端口总表
@@ -1103,8 +1103,8 @@ public boolean updateRole(MemberRoleReqVO req) {
 
 | 文件 | 修之前 | 修之后 |
 |---|---|---|
-| `docs/deploy/start-all.sh` | `SERVICES` 没有 auth；`stop_all()` 与自检循环是 `…8087 8089`，**不含 8088** | `SERVICES` 加 `smartqa-auth 8088 256m`；两个循环都加 `8088` |
-| `docs/deploy/docker-compose.services.yml` | 没有 auth | 新增 `auth` service（8088）；`gateway.depends_on` 加 `auth` |
+| `deploy/start-all.sh` | `SERVICES` 没有 auth；`stop_all()` 与自检循环是 `…8087 8089`，**不含 8088** | `SERVICES` 加 `smartqa-auth 8088 256m`；两个循环都加 `8088` |
+| `deploy/docker-compose.services.yml` | 没有 auth | 新增 `auth` service（8088）；`gateway.depends_on` 加 `auth` |
 
 **原后果**：8088 靠 be-auth 手工起；机器重启后不起 → `/v1/auth/**` 全部 **503
 （`lb://` 找不到实例，不是 401）** → 登录不可用，而**自检不会报**（循环里没有 8088）。
@@ -1137,13 +1137,13 @@ qa 复验用的是另一条路径 `tools/qa/services.ps1`（那个脚本原本�
 
 本文件在 **#25 最终复验全绿（7/7）** 后定稿：
 
-- §3 / §10 / §12 由 `docs/_gen_unification_tables.py` 生成，**与源码和网关 yml 逐条核过**；
+- §3 / §10 / §12 由 `tools/docgen/_gen_unification_tables.py` 生成，**与源码和网关 yml 逐条核过**；
 - §4.3 / §13 为手写，内容来自源码核实 + qa 实测；
-- 三个校验脚本全绿：`docs/_verify_doc_consistency.py`、`docs/_verify_gateway_routes.py`、
-  `docs/_scan_ctrl.py`（41 类 / 238 端点）。
+- 三个校验脚本全绿：`tools/docgen/_verify_doc_consistency.py`、`tools/docgen/_verify_gateway_routes.py`、
+  `tools/docgen/_scan_ctrl.py`（41 类 / 238 端点）。
 
 **下轮改动前先重跑**：
 ```bash
-python docs/_scan_ctrl.py && python docs/_gen_unification_tables.py
-python docs/_verify_doc_consistency.py && python docs/_verify_gateway_routes.py
+python tools/docgen/_scan_ctrl.py && python tools/docgen/_gen_unification_tables.py
+python tools/docgen/_verify_doc_consistency.py && python tools/docgen/_verify_gateway_routes.py
 ```

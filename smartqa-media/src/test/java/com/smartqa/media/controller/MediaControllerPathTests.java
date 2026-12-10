@@ -30,7 +30,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class MediaControllerPathTests {
 
-    /** 新路径全集(与 docs/API-UNIFICATION.md §3.5 逐条对应)。 */
+    /** 新路径全集(与 docs/api/API-UNIFICATION.md §3.5 逐条对应)。 */
     private static final Set<String> EXPECTED = Set.of(
             // Text2ImgController —— /v1/images(image 段与 domain 同词 → 删)
             "GET /v1/images/text2img",

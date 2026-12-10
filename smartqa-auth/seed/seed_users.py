@@ -49,7 +49,7 @@ PG_PORT = int(os.environ.get("PG_PORT", "5432"))
 PG_USER = os.environ.get("PG_USER", "postgres")
 PG_PASSWORD = os.environ.get("PG_PASSWORD", "postgres")
 
-# t_user 落在 pg_chat(与 t_member / t_organization_member 同库,见 db/50_auth_user.sql)
+# t_user 落在 pg_chat(与 t_member / t_organization_member 同库,见 deploy/db/50_auth_user.sql)
 AUTH_DB = "pg_chat"
 
 # 初始密码:环境变量优先;默认值仅供本机联调
@@ -198,7 +198,7 @@ def create_one(username, display_name, initial_password, password_hash):
         conn.rollback()
         conn.close()
         print(f"[create] 库结构没准备好:{exc}\n"
-              f"        先把 db/50_auth_user.sql 应用上去(含 seq_user_id 发号器)。", file=sys.stderr)
+              f"        先把 deploy/db/50_auth_user.sql 应用上去(含 seq_user_id 发号器)。", file=sys.stderr)
         return 1
     conn.close()
 

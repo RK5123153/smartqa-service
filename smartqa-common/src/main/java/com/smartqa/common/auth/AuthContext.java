@@ -10,7 +10,7 @@ import lombok.extern.slf4j.Slf4j;
  *
  * <p>由 {@link JwtAuthFilter} 在每个请求进来时填好、请求结束时清掉。
  * 各模块把「从 {@code X-User-Id} 请求头 / body 里的 {@code operatorUserId} 取身份」
- * 全部换成这里的方法(接线配方见 {@code docs/AUTH-WIRING-GUIDE.md})。
+ * 全部换成这里的方法(接线配方见 {@code docs/api/AUTH-WIRING-GUIDE.md})。
  *
  * <p>⚠️ <b>为什么用 ThreadLocal 而不是 request attribute</b>:业务代码在 service / mapper 层
  * 也要能拿到身份,层层往下传参数太脏。代价是<b>跨线程拿不到</b> ——

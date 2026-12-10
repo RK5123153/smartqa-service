@@ -12,7 +12,7 @@ import java.util.regex.Pattern;
  *
  * <p>🔴 <b>为什么要有它</b>:{@code ApiOperationLogAspect} 会把接口的<b>入参和出参整个打进日志</b>,
  * 而签发密钥接口的出参里是<b>明文 token(只出现这一次)</b>、登录接口的入参里是明文密码 ——
- * 不脱敏就等于把凭据写进磁盘。实测已经在 {@code docs/deploy} 的日志里扫出过两把明文 API 密钥。
+ * 不脱敏就等于把凭据写进磁盘。实测已经在 {@code deploy} 的日志里扫出过两把明文 API 密钥。
  *
  * <p>两种判定(<b>都要</b>,互补):
  * <ol>

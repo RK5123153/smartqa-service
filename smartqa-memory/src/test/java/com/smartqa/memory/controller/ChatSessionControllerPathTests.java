@@ -49,7 +49,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *   <li><b>入参/出参形状有没有变</b> —— 前端已经按现在的形状接完了,形状一变就白接。</li>
  * </ol>
  *
- * <p>契约见 {@code docs/API-UNIFICATION.md} §3.3。
+ * <p>契约见 {@code docs/api/API-UNIFICATION.md} §3.3。
  */
 class ChatSessionControllerPathTests {
 

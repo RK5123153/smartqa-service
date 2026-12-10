@@ -16,7 +16,7 @@ import java.util.List;
  * 组织控制器 —— {@code /v1/organizations/**}(契约 D-1 … D-21、A-14 … A-16)。
  *
  * <p>网关 route {@code v1-memory} → {@code lb://smartqa-memory};旧前缀由网关的 legacy
- * 别名改写进来(映射表与下线条件见 docs/API-UNIFICATION.md §3.3 / §4.3)。
+ * 别名改写进来(映射表与下线条件见 docs/api/API-UNIFICATION.md §3.3 / §4.3)。
  *
  * <p>🔴 <b>身份一律从 {@code AuthContext} 取</b> —— 请求体里的 {@code operatorUserId}
  * 保留字段只为兼容,<b>不再作为身份依据</b>(读它当身份等于允许自报身份)。
