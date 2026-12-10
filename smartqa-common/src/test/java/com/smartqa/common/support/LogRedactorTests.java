@@ -25,8 +25,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class LogRedactorTests {
 
-    /** 实测在 docs/deploy 日志里扫出来的真密钥形态(已作废,仅用于回归) */
-    private static final String LEAKED_KEY = "sk-63vzYWHAKe92hMDWMFW45Xes3uJPs8c7kUxeVgf1Zzo";
+    /**
+     * 密钥形态样本 —— 原先是实测从 deploy 日志里扫出来的真 key，2026-12-10 换成等长的假串。
+     *
+     * <p>🔴 **不要还原成真 key**：本仓库是 public，真 key 进了版本库就等于永久公开。
+     * 脱敏只认「形态」({@code sk-} + ≥16 位)，与具体字符无关 —— 假串照样覆盖同一条代码路径。
+     */
+    private static final String LEAKED_KEY = "sk-fakeAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 
     private static final String JWT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1XzEifQ.c2lnbmF0dXJl";
 
