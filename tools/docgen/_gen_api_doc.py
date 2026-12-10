@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""从源码生成 docs/api/BACKFILL-API.md（前端接口清单）。
+"""从源码生成 docs/api/endpoints.md（端点清单 + 字段字典）。
 
 用法：python tools/docgen/_gen_api_doc.py
 
@@ -43,7 +43,7 @@ import collections
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import _javaparse as jp
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-DOC = ROOT / 'docs/api/BACKFILL-API.md'
+DOC = ROOT / 'docs/api/endpoints.md'
 
 # ══════════════════════════════════════════════════════════════════
 # 0. 常量
@@ -432,7 +432,7 @@ controllers.sort(key=lambda c: (c['module'], c['base'], c['cls']))
 # ══════════════════════════════════════════════════════════════════
 
 cerr = {}
-contract_file = ROOT / 'docs/api/BACKFILL-CONTRACT.md'
+contract_file = ROOT / 'docs/api/contract.md'
 if contract_file.exists():
     for line in contract_file.read_text(encoding='utf-8').splitlines():
         if not line.startswith('|'):
@@ -505,27 +505,24 @@ def vo_block(names):
     return out
 
 
-W("# BACKFILL-API —— 后端接口清单（给前端）")
+W("# 接口清单（端点 + 字段）")
 W("")
 W("> **本文件由 `tools/docgen/_gen_api_doc.py` 从源码生成，不要手改机械部分。**")
-W("> 手写章节（§前端须知 / §checklist / §待办）在文件尾部，脚本**原样保留**、不覆盖。")
-W("> **路径统一规范见 `docs/api/API-UNIFICATION.md`** —— 本表的「新路径」列就是那张映射表的落地结果。")
-W("> **完整字段契约 / 错误码段 / 表结构**见 `docs/api/BACKFILL-CONTRACT.md`。")
+W("> 手写章节（前端须知）在文件尾部，脚本**原样保留**、不覆盖。")
+W("> **路径统一规范见 `docs/api/paths.md`** —— 本表的「新路径」列就是那张映射表的落地结果。")
+W("> **字段口径 / 错误码**见 `docs/api/contract.md`；**鉴权**见 `docs/api/auth.md`。")
 W("")
 W("| 项 | 数量 |")
 W("|---|---|")
 W("| Controller | %d |" % len(controllers))
 W("| **源码端点总数** | **%d** |" % sum(len(c['eps']) for c in controllers))
-W("| ├ 对外端点（本轮统一路径的对象） | %d |" % sum(
+W("| ├ 对外端点（网关可路由） | %d |" % sum(
     1 for c in controllers for e in c['eps'] if not e['old'].startswith('/internal/')))
 W("| └ 内部端点 `/internal/**`（不动，网关 403） | %d |" % sum(
     1 for c in controllers for e in c['eps'] if e['old'].startswith('/internal/')))
 W("| VO 类（含继承字段） | %d |" % len(VO))
 W("")
-W("> ⚠️ **上一版文档的「149 个端点」是「回填能力」的口径，不是全仓口径** —— 它是上表「对外端点」的**子集**。")
-W("> 源码里另有 %d 个对外端点（`/v2`~`/v12/ai`、`/ai`、`/chat`、`/admin`、`/mcp/ai`、`/customer-service/**` 等）"
-  % (sum(1 for c in controllers for e in c['eps'] if not e['old'].startswith('/internal/')) - 149))
-W("> **从来没进过任何接口文档**。本文件现在按全仓生成，diff 见文末「已知偏差」。")
+W("> 端点数只数**方法级映射**（`@GetMapping` / `@PostMapping` / …）；类级 `@RequestMapping` 是前缀，不是端点。")
 W("")
 W("---")
 W("")
@@ -638,7 +635,7 @@ W("- 对外一律 `/v1/<domain>/<action>`；`<domain>` 小写复数名词、多�
 W("  `<action>` 段维持现有 `list`/`detail`/`create`/`update`/`delete` 风格，**HTTP 动词本轮不变**。")
 W("- 前端**带不带 `/api` 前缀都能通** —— 网关的 `RewritePath` 会剥掉 `/api`。")
 W("- **旧路径（`/v13/**`、`/v2/ai/**`、`/customer-service/**` …）由网关别名兼容一个周期**，")
-W("  前端可以分批切；下线条件见 `docs/api/API-UNIFICATION.md` §4.3。")
+W("  前端可以分批切；下线条件见 `docs/api/paths.md` §3.3。")
 W("")
 W("### 0.6 404 判别法（实测有效）")
 W("")
@@ -690,72 +687,23 @@ for c in controllers:
     W("---")
     W("")
 
-# ── 已知偏差 ──
-W("## 已知偏差（脚本实测，勿手改）")
-W("")
-W("> ⚠️ **本节的口径已经变了**：T04~T10 落地后，源码里的 Controller 全部迁到了 `/v1/**`，")
-W("> 所以「上一版文档的旧路径 vs 当前源码」这个 diff **不再可算**（旧路径在源码里已经不存在了）。")
-W("> 旧路径是否仍可达，现在由**网关别名**保证，校验见 `tools/docgen/_verify_gateway_routes.py`。")
-W("> 历史对照请查 git：`git show efe2e8b:docs/BACKFILL-API.md`（T01 定稿时的版本）。")
-W("")
-W("> 本节由脚本对比「上一版 `BACKFILL-API.md` 的端点表」与「当前源码」得出，")
-W("> 每一行都可以用 `grep` 复核。**能修的已经在上面修掉了**（时间格式、分页基类、嵌套 VO、")
-W("> 返回类型泛型解析），**剩下的是脚本修不了、必须人工确认的**。")
-W("")
-W("### 文档里有、源码里没有（幽灵端点 %d 条）" % len(ghost))
-W("")
-if ghost:
-    W("> 上一版文档列了这些端点，但**当前源码里扫不到**。可能是文档写错、可能是端点已被删、")
-    W("> 也可能是路径改过。**逐条确认后再决定改文档还是恢复端点。**")
-    W("")
-    W("| 方法 | 文档里的路径 | 文档里的说明 |")
-    W("|---|---|---|")
-    for v, p in ghost:
-        W("| `%s` | `%s` | %s |" % (v, p, old_doc_rows.get((v, p), "—") or "—"))
-else:
-    W("（无）")
-W("")
-W("### 源码里有、文档里没记（漏记端点 %d 条）" % len(missing))
-W("")
-if missing:
-    W("> 源码里存在但上一版文档**完全没提**的端点 —— 前端按旧文档写就会漏掉这些能力。")
-    W("")
-    W("| 方法 | 路径 |")
-    W("|---|---|")
-    for v, p in missing:
-        W("| `%s` | `%s` |" % (v, p))
-else:
-    W("（无）")
-W("")
-W("### 脚本修不了、必须人工确认的偏差")
-W("")
-W("| # | 偏差 | 为什么脚本修不了 | 谁来确认 |")
-W("|---|---|---|---|")
-W("| 1 | 上一版文档「验证：149 个端点全部实测 LIVE」—— **现在源码扫出 %d 个端点** | 「实测 LIVE」是运行时结论，脚本只能看源码 | qa（任务 #13 / #25 重跑快照） |" % sum(len(c['eps']) for c in controllers))
-W("| 2 | 上一版文档「接入要点 · 鉴权」写的是**两套口径**（catalog 走 `X-User-Id` 缺省 `0`、memory 走 body `operatorUserId` 缺省 `default-user`） | 已按 `docs/api/API-UNIFICATION.md` §5 改写成「身份只从 `AuthContext` 取」，但**改造尚未落地**，文档现在描述的是**目标态** | be-auth（#2）+ 各模块身份接线任务 |")
-W("| 3 | 上一版文档「§0.2 统一 `POST /v13/<资源>/<动作>`」 | 路径统一后全部变成 `/v1/**`，已改写 | — |")
-W("| 4 | `AiCustomerServiceController` 的 18 个端点**分属两个新 domain**（`knowledge-bases` / `files`），类级 `@RequestMapping` 必须拆 | 脚本只能给出目标路径，**怎么拆（方法级注解 vs 拆两个类）由实现者决定** | be-knowledge（#10） |")
-W("| 5 | `SpeechController` 旧 base `/v2/ai` 与 `ChatClientController` **撞前缀但分属两个服务** | 新路径已分开（`/v1/speeches` vs `/v1/chat-clients`），但**网关旧路径别名必须分两条 route 且顺序敏感** | arch-api（#11）+ qa |")
-W("| 6 | `ChatSessionController` 的 `GET|DELETE /v1/chats/{uuid}` 会吃掉 `/v1/chats/completion`、`/v1/chats/list`、`/v1/chats/new` 等字面量路径 | 脚本给不出修复，**必须把路径变量约束成 UUID 正则**（`{uuid:[0-9a-fA-F-]{36}}`） | be-memory-chat（#7）**必做** |")
-W("| 7 | `ControllerPathTests`（`smartqa-chat/src/test`）扫的包是 `com.smartqa.service`，**全仓不存在这个包** → 断言永远通过 | 改包名 / 改成 ArchUnit 是测试改造，超出文档生成范围 | team-lead 派活 |")
-W("| 8 | `/admin/**`（新 `/v1/admins/**`）当前**完全无鉴权**且网关公开路由，`DELETE /admin/chats` 能删光全部会话 | 安全决策不能由脚本做 | **team-lead 拍板**（`docs/api/API-UNIFICATION.md` §7.3） |")
-W("| 9 | 上一版文档「前端须知：12 处必须知道的口径」里引用的**全是旧路径** | 路径统一落地后需要整节更新，脚本不做语义改写 | T26 定稿时统一改 |")
-W("| 10 | 上一版文档「十四个未接入设置分区 → 端点」表里的路径全是旧路径 | 同上 | T26 |")
-W("")
 
-# ── 保留手写章节 ──
+# ── 保留手写章节（只留「前端须知」）──
 if DOC.exists():
     old = DOC.read_text(encoding='utf-8')
-    marker = '## 前端须知'
-    idx = old.find(marker)
+    idx = old.find('## 前端须知')
     if idx > 0:
+        # 只取「前端须知」这一节 —— 后面的 checklist / 待办是当时的施工清单，对读者没用
+        tail = old[idx:]
+        nxt = re.search(r'^## ', tail[len('## 前端须知'):], re.M)
+        if nxt:
+            tail = tail[:len('## 前端须知') + nxt.start()]
         W("---")
         W("")
-        W("<!-- 以下为手写章节，由 _gen_api_doc.py 从上一版 BACKFILL-API.md 原样保留，脚本不生成也不改写。 -->")
-        W("<!-- ⚠️ 本节引用的路径全部是**旧路径**（/v13/**、/v2/ai/**、/customer-service/** …）。")
-        W("     路径统一落地后由 T26 统一更新；在此之前请以本文档上方各 Controller 的「新路径」列为准。 -->")
+        W("<!-- 以下为手写章节，由 _gen_api_doc.py 从上一版 endpoints.md 原样保留，脚本不生成也不改写。 -->")
         W("")
-        L.extend(old[idx:].splitlines())
+        L.extend(tail.rstrip().splitlines())
+
 
 DOC.write_text("\n".join(L) + "\n", encoding='utf-8')
 

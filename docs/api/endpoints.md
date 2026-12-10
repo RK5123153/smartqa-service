@@ -1,21 +1,19 @@
-# BACKFILL-API —— 后端接口清单（给前端）
+# 接口清单（端点 + 字段）
 
 > **本文件由 `tools/docgen/_gen_api_doc.py` 从源码生成，不要手改机械部分。**
-> 手写章节（§前端须知 / §checklist / §待办）在文件尾部，脚本**原样保留**、不覆盖。
-> **路径统一规范见 `docs/api/API-UNIFICATION.md`** —— 本表的「新路径」列就是那张映射表的落地结果。
-> **完整字段契约 / 错误码段 / 表结构**见 `docs/api/BACKFILL-CONTRACT.md`。
+> 手写章节（前端须知）在文件尾部，脚本**原样保留**、不覆盖。
+> **路径统一规范见 `docs/api/paths.md`** —— 本表的「新路径」列就是那张映射表的落地结果。
+> **字段口径 / 错误码**见 `docs/api/contract.md`；**鉴权**见 `docs/api/auth.md`。
 
 | 项 | 数量 |
 |---|---|
 | Controller | 41 |
 | **源码端点总数** | **238** |
-| ├ 对外端点（本轮统一路径的对象） | 231 |
+| ├ 对外端点（网关可路由） | 231 |
 | └ 内部端点 `/internal/**`（不动，网关 403） | 7 |
 | VO 类（含继承字段） | 214 |
 
-> ⚠️ **上一版文档的「149 个端点」是「回填能力」的口径，不是全仓口径** —— 它是上表「对外端点」的**子集**。
-> 源码里另有 82 个对外端点（`/v2`~`/v12/ai`、`/ai`、`/chat`、`/admin`、`/mcp/ai`、`/customer-service/**` 等）
-> **从来没进过任何接口文档**。本文件现在按全仓生成，diff 见文末「已知偏差」。
+> 端点数只数**方法级映射**（`@GetMapping` / `@PostMapping` / …）；类级 `@RequestMapping` 是前缀，不是端点。
 
 ---
 
@@ -115,7 +113,7 @@
   `<action>` 段维持现有 `list`/`detail`/`create`/`update`/`delete` 风格，**HTTP 动词本轮不变**。
 - 前端**带不带 `/api` 前缀都能通** —— 网关的 `RewritePath` 会剥掉 `/api`。
 - **旧路径（`/v13/**`、`/v2/ai/**`、`/customer-service/**` …）由网关别名兼容一个周期**，
-  前端可以分批切；下线条件见 `docs/api/API-UNIFICATION.md` §4.3。
+  前端可以分批切；下线条件见 `docs/api/paths.md` §3.3。
 
 ### 0.6 404 判别法（实测有效）
 
@@ -3256,290 +3254,13 @@
 
 ---
 
-## 已知偏差（脚本实测，勿手改）
-
-> ⚠️ **本节的口径已经变了**：T04~T10 落地后，源码里的 Controller 全部迁到了 `/v1/**`，
-> 所以「上一版文档的旧路径 vs 当前源码」这个 diff **不再可算**（旧路径在源码里已经不存在了）。
-> 旧路径是否仍可达，现在由**网关别名**保证，校验见 `tools/docgen/_verify_gateway_routes.py`。
-> 历史对照请查 git：`git show efe2e8b:docs/BACKFILL-API.md`（T01 定稿时的版本）。
-
-> 本节由脚本对比「上一版 `BACKFILL-API.md` 的端点表」与「当前源码」得出，
-> 每一行都可以用 `grep` 复核。**能修的已经在上面修掉了**（时间格式、分页基类、嵌套 VO、
-> 返回类型泛型解析），**剩下的是脚本修不了、必须人工确认的**。
-
-### 文档里有、源码里没有（幽灵端点 0 条）
-
-（无）
-
-### 源码里有、文档里没记（漏记端点 238 条）
-
-> 源码里存在但上一版文档**完全没提**的端点 —— 前端按旧文档写就会漏掉这些能力。
-
-| 方法 | 路径 |
-|---|---|
-| `DELETE` | `/internal/retrieval/projection/{mdStorageId}` |
-| `DELETE` | `/v1/admins/chats` |
-| `DELETE` | `/v1/admins/chats/{chatId}` |
-| `DELETE` | `/v1/chats/{uuid:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}}` |
-| `DELETE` | `/v1/chats/{uuid}/last-turn` |
-| `DELETE` | `/v1/manual-memories/chats/{chatId}` |
-| `GET` | `/internal/catalog/agents/{id}` |
-| `GET` | `/internal/catalog/models` |
-| `GET` | `/internal/memory/{chatId}/history` |
-| `GET` | `/v1/admins/chats` |
-| `GET` | `/v1/admins/chats/{chatId}/memory` |
-| `GET` | `/v1/agents/placeholders` |
-| `GET` | `/v1/agents/tools` |
-| `GET` | `/v1/agents/type-presets` |
-| `GET` | `/v1/artifacts/categories` |
-| `GET` | `/v1/artifacts/content` |
-| `GET` | `/v1/artifacts/download` |
-| `GET` | `/v1/audios/text2audio` |
-| `GET` | `/v1/audios/voices` |
-| `GET` | `/v1/audios/{name}` |
-| `GET` | `/v1/auth/me` |
-| `GET` | `/v1/automations/options` |
-| `GET` | `/v1/browsers/status` |
-| `GET` | `/v1/chat-models/generate` |
-| `GET` | `/v1/chat-models/generateStream` |
-| `GET` | `/v1/chat/chats/{chatId}` |
-| `GET` | `/v1/chat/generate` |
-| `GET` | `/v1/chat/generateStream` |
-| `GET` | `/v1/chat/tools` |
-| `GET` | `/v1/chats/{uuid:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}}` |
-| `GET` | `/v1/engines/ollama/download/progress` |
-| `GET` | `/v1/engines/ollama/status` |
-| `GET` | `/v1/engines/parser/config` |
-| `GET` | `/v1/engines/parser/list` |
-| `GET` | `/v1/engines/sandbox/config/inventory` |
-| `GET` | `/v1/engines/storage/types` |
-| `GET` | `/v1/engines/vector-store/types` |
-| `GET` | `/v1/engines/web-search/types` |
-| `GET` | `/v1/files/{id}/content` |
-| `GET` | `/v1/files/{id}/pdf` |
-| `GET` | `/v1/files/{id}/preview` |
-| `GET` | `/v1/files/{id}/status` |
-| `GET` | `/v1/folders/tree` |
-| `GET` | `/v1/images/text2img` |
-| `GET` | `/v1/images/{name}` |
-| `GET` | `/v1/knowledge-bases/list` |
-| `GET` | `/v1/manual-memories/chats` |
-| `GET` | `/v1/manual-memories/chats/{chatId}` |
-| `GET` | `/v1/manual-memories/generate` |
-| `GET` | `/v1/manual-memories/generateStream` |
-| `GET` | `/v1/mcp-chats/generate` |
-| `GET` | `/v1/mcp-chats/generateStream` |
-| `GET` | `/v1/models` |
-| `GET` | `/v1/multimodal-chats/generate` |
-| `GET` | `/v1/multimodal-chats/generateStream` |
-| `GET` | `/v1/notifications/list` |
-| `GET` | `/v1/organizations/preview` |
-| `GET` | `/v1/prompt-templates/generateStream` |
-| `GET` | `/v1/prompt-templates/template` |
-| `GET` | `/v1/prompt-templates/templates` |
-| `GET` | `/v1/prompts` |
-| `GET` | `/v1/prompts/generate` |
-| `GET` | `/v1/prompts/generateStream` |
-| `GET` | `/v1/prompts/roles` |
-| `GET` | `/v1/queues/list` |
-| `GET` | `/v1/settings` |
-| `GET` | `/v1/settings/assistant` |
-| `GET` | `/v1/settings/memory` |
-| `GET` | `/v1/skills/file/content` |
-| `GET` | `/v1/structured-outputs/actor/films` |
-| `GET` | `/v1/structured-outputs/book-info` |
-| `GET` | `/v1/structured-outputs/city-list` |
-| `GET` | `/v1/structured-outputs/language-info` |
-| `GET` | `/v1/tenants/info` |
-| `GET` | `/v1/tools/catalog` |
-| `GET` | `/v1/tools/selection` |
-| `GET` | `/v1/videos/file/{name}` |
-| `GET` | `/v1/videos/task/{taskId}` |
-| `GET` | `/v1/videos/text2video` |
-| `GET` | `/v1/videos/text2video/stream` |
-| `POST` | `/internal/memory/turn` |
-| `POST` | `/internal/retrieval/projection` |
-| `POST` | `/internal/retrieval/search` |
-| `POST` | `/v1/admins/chats/migrate-from-files` |
-| `POST` | `/v1/agents/copy` |
-| `POST` | `/v1/agents/create` |
-| `POST` | `/v1/agents/delete` |
-| `POST` | `/v1/agents/detail` |
-| `POST` | `/v1/agents/favorite/list` |
-| `POST` | `/v1/agents/favorite/toggle` |
-| `POST` | `/v1/agents/list` |
-| `POST` | `/v1/agents/suggested-questions` |
-| `POST` | `/v1/agents/toggle` |
-| `POST` | `/v1/agents/update` |
-| `POST` | `/v1/api-keys/create` |
-| `POST` | `/v1/api-keys/delete` |
-| `POST` | `/v1/api-keys/list` |
-| `POST` | `/v1/api-keys/update` |
-| `POST` | `/v1/artifacts/delete` |
-| `POST` | `/v1/artifacts/list` |
-| `POST` | `/v1/audios/text2audio` |
-| `POST` | `/v1/audit-logs/list` |
-| `POST` | `/v1/auth/login` |
-| `POST` | `/v1/auth/logout` |
-| `POST` | `/v1/auth/password` |
-| `POST` | `/v1/automations/create` |
-| `POST` | `/v1/automations/delete` |
-| `POST` | `/v1/automations/detail` |
-| `POST` | `/v1/automations/grant/create` |
-| `POST` | `/v1/automations/grant/delete` |
-| `POST` | `/v1/automations/grant/list` |
-| `POST` | `/v1/automations/list` |
-| `POST` | `/v1/automations/pause` |
-| `POST` | `/v1/automations/resume` |
-| `POST` | `/v1/automations/run` |
-| `POST` | `/v1/automations/run/cancel` |
-| `POST` | `/v1/automations/runs/list` |
-| `POST` | `/v1/automations/update` |
-| `POST` | `/v1/automations/validate-trigger` |
-| `POST` | `/v1/chat/completions` |
-| `POST` | `/v1/chat/feedback` |
-| `POST` | `/v1/chats/delete` |
-| `POST` | `/v1/chats/list` |
-| `POST` | `/v1/chats/message/list` |
-| `POST` | `/v1/chats/new` |
-| `POST` | `/v1/chats/summary/rename` |
-| `POST` | `/v1/customer-services/chat` |
-| `POST` | `/v1/customer-services/md/search` |
-| `POST` | `/v1/engines/ollama/download/task/list` |
-| `POST` | `/v1/engines/ollama/model/check` |
-| `POST` | `/v1/engines/ollama/model/download` |
-| `POST` | `/v1/engines/ollama/model/list` |
-| `POST` | `/v1/engines/parser/check` |
-| `POST` | `/v1/engines/parser/config/update` |
-| `POST` | `/v1/engines/parser/reconnect` |
-| `POST` | `/v1/engines/sandbox/check` |
-| `POST` | `/v1/engines/sandbox/config/create` |
-| `POST` | `/v1/engines/sandbox/config/delete` |
-| `POST` | `/v1/engines/sandbox/config/list` |
-| `POST` | `/v1/engines/sandbox/config/update` |
-| `POST` | `/v1/engines/sandbox/template/query` |
-| `POST` | `/v1/engines/storage/create` |
-| `POST` | `/v1/engines/storage/delete` |
-| `POST` | `/v1/engines/storage/list` |
-| `POST` | `/v1/engines/storage/set-default` |
-| `POST` | `/v1/engines/storage/test` |
-| `POST` | `/v1/engines/storage/update` |
-| `POST` | `/v1/engines/vector-store/create` |
-| `POST` | `/v1/engines/vector-store/delete` |
-| `POST` | `/v1/engines/vector-store/list` |
-| `POST` | `/v1/engines/vector-store/test` |
-| `POST` | `/v1/engines/vector-store/update` |
-| `POST` | `/v1/engines/web-search/create` |
-| `POST` | `/v1/engines/web-search/delete` |
-| `POST` | `/v1/engines/web-search/list` |
-| `POST` | `/v1/engines/web-search/patch` |
-| `POST` | `/v1/engines/web-search/test` |
-| `POST` | `/v1/engines/web-search/update` |
-| `POST` | `/v1/files/check` |
-| `POST` | `/v1/files/delete` |
-| `POST` | `/v1/files/delete-upload` |
-| `POST` | `/v1/files/list` |
-| `POST` | `/v1/files/md/upload` |
-| `POST` | `/v1/files/merge-chunk` |
-| `POST` | `/v1/files/re-vectorize` |
-| `POST` | `/v1/files/remark` |
-| `POST` | `/v1/files/upload-chunk` |
-| `POST` | `/v1/folders/delete` |
-| `POST` | `/v1/folders/file/list` |
-| `POST` | `/v1/folders/move` |
-| `POST` | `/v1/folders/rename` |
-| `POST` | `/v1/images/text2img` |
-| `POST` | `/v1/knowledge-bases/create` |
-| `POST` | `/v1/knowledge-bases/delete` |
-| `POST` | `/v1/knowledge-bases/detail` |
-| `POST` | `/v1/knowledge-bases/list-all` |
-| `POST` | `/v1/knowledge-bases/update` |
-| `POST` | `/v1/mcp-services/create` |
-| `POST` | `/v1/mcp-services/credential/delete` |
-| `POST` | `/v1/mcp-services/credential/update` |
-| `POST` | `/v1/mcp-services/delete` |
-| `POST` | `/v1/mcp-services/detail` |
-| `POST` | `/v1/mcp-services/list` |
-| `POST` | `/v1/mcp-services/test` |
-| `POST` | `/v1/mcp-services/tool/list` |
-| `POST` | `/v1/mcp-services/update` |
-| `POST` | `/v1/members/delete` |
-| `POST` | `/v1/members/invite` |
-| `POST` | `/v1/members/leave` |
-| `POST` | `/v1/members/list` |
-| `POST` | `/v1/members/update-role` |
-| `POST` | `/v1/models/create` |
-| `POST` | `/v1/models/credential/status` |
-| `POST` | `/v1/models/credential/update` |
-| `POST` | `/v1/models/delete` |
-| `POST` | `/v1/models/update` |
-| `POST` | `/v1/multimodal-chats/generateStream` |
-| `POST` | `/v1/notifications/delete` |
-| `POST` | `/v1/notifications/read` |
-| `POST` | `/v1/organizations/agent-share/create` |
-| `POST` | `/v1/organizations/agent-share/delete` |
-| `POST` | `/v1/organizations/agent-share/list` |
-| `POST` | `/v1/organizations/create` |
-| `POST` | `/v1/organizations/delete` |
-| `POST` | `/v1/organizations/detail` |
-| `POST` | `/v1/organizations/invite-code` |
-| `POST` | `/v1/organizations/join` |
-| `POST` | `/v1/organizations/join-by-id` |
-| `POST` | `/v1/organizations/join-request/list` |
-| `POST` | `/v1/organizations/join-request/review` |
-| `POST` | `/v1/organizations/leave` |
-| `POST` | `/v1/organizations/list` |
-| `POST` | `/v1/organizations/member/delete` |
-| `POST` | `/v1/organizations/member/invite` |
-| `POST` | `/v1/organizations/member/list` |
-| `POST` | `/v1/organizations/member/update-role` |
-| `POST` | `/v1/organizations/request-upgrade` |
-| `POST` | `/v1/organizations/search` |
-| `POST` | `/v1/organizations/tenant-search` |
-| `POST` | `/v1/organizations/update` |
-| `POST` | `/v1/prompt-templates/generate` |
-| `POST` | `/v1/queues/task/action` |
-| `POST` | `/v1/queues/task/list` |
-| `POST` | `/v1/queues/task/purge-archived` |
-| `POST` | `/v1/settings/assistant/update` |
-| `POST` | `/v1/settings/memory/enabled` |
-| `POST` | `/v1/settings/memory/update` |
-| `POST` | `/v1/settings/update` |
-| `POST` | `/v1/skills/catalog/delete` |
-| `POST` | `/v1/skills/catalog/install` |
-| `POST` | `/v1/skills/catalog/list` |
-| `POST` | `/v1/skills/catalog/register` |
-| `POST` | `/v1/skills/file/list` |
-| `POST` | `/v1/skills/list` |
-| `POST` | `/v1/speeches` |
-| `POST` | `/v1/tenants/update` |
-| `POST` | `/v1/tools/selection` |
-| `POST` | `/v1/videos/text2video` |
-
-### 脚本修不了、必须人工确认的偏差
-
-| # | 偏差 | 为什么脚本修不了 | 谁来确认 |
-|---|---|---|---|
-| 1 | 上一版文档「验证：149 个端点全部实测 LIVE」—— **现在源码扫出 238 个端点** | 「实测 LIVE」是运行时结论，脚本只能看源码 | qa（任务 #13 / #25 重跑快照） |
-| 2 | 上一版文档「接入要点 · 鉴权」写的是**两套口径**（catalog 走 `X-User-Id` 缺省 `0`、memory 走 body `operatorUserId` 缺省 `default-user`） | 已按 `docs/api/API-UNIFICATION.md` §5 改写成「身份只从 `AuthContext` 取」，但**改造尚未落地**，文档现在描述的是**目标态** | be-auth（#2）+ 各模块身份接线任务 |
-| 3 | 上一版文档「§0.2 统一 `POST /v13/<资源>/<动作>`」 | 路径统一后全部变成 `/v1/**`，已改写 | — |
-| 4 | `AiCustomerServiceController` 的 18 个端点**分属两个新 domain**（`knowledge-bases` / `files`），类级 `@RequestMapping` 必须拆 | 脚本只能给出目标路径，**怎么拆（方法级注解 vs 拆两个类）由实现者决定** | be-knowledge（#10） |
-| 5 | `SpeechController` 旧 base `/v2/ai` 与 `ChatClientController` **撞前缀但分属两个服务** | 新路径已分开（`/v1/speeches` vs `/v1/chat-clients`），但**网关旧路径别名必须分两条 route 且顺序敏感** | arch-api（#11）+ qa |
-| 6 | `ChatSessionController` 的 `GET|DELETE /v1/chats/{uuid}` 会吃掉 `/v1/chats/completion`、`/v1/chats/list`、`/v1/chats/new` 等字面量路径 | 脚本给不出修复，**必须把路径变量约束成 UUID 正则**（`{uuid:[0-9a-fA-F-]{36}}`） | be-memory-chat（#7）**必做** |
-| 7 | `ControllerPathTests`（`smartqa-chat/src/test`）扫的包是 `com.smartqa.service`，**全仓不存在这个包** → 断言永远通过 | 改包名 / 改成 ArchUnit 是测试改造，超出文档生成范围 | team-lead 派活 |
-| 8 | `/admin/**`（新 `/v1/admins/**`）当前**完全无鉴权**且网关公开路由，`DELETE /admin/chats` 能删光全部会话 | 安全决策不能由脚本做 | **team-lead 拍板**（`docs/api/API-UNIFICATION.md` §7.3） |
-| 9 | 上一版文档「前端须知：12 处必须知道的口径」里引用的**全是旧路径** | 路径统一落地后需要整节更新，脚本不做语义改写 | T26 定稿时统一改 |
-| 10 | 上一版文档「十四个未接入设置分区 → 端点」表里的路径全是旧路径 | 同上 | T26 |
-
 ---
 
-<!-- 以下为手写章节，由 _gen_api_doc.py 从上一版 BACKFILL-API.md 原样保留，脚本不生成也不改写。 -->
-<!-- ⚠️ 本节引用的路径全部是**旧路径**（/v13/**、/v2/ai/**、/customer-service/** …）。
-     路径统一落地后由 T26 统一更新；在此之前请以本文档上方各 Controller 的「新路径」列为准。 -->
+<!-- 以下为手写章节，由 _gen_api_doc.py 从上一版 endpoints.md 原样保留，脚本不生成也不改写。 -->
 
 ## 前端须知：12 处**必须知道**的口径（照着写就不会对不上）
 
-> 这一节是**实现者实测后回写的**，有的是实现时才发现的细节，比契约文档更贴近真实代码。
+> 这一节是**实测后回写的**，有的是实现时才发现的细节，比契约文档更贴近真实代码。
 
 | # | 能力 | 口径 | 出处 |
 |---|---|---|---|
@@ -3548,76 +3269,19 @@
 | 3 | 智能体 | ⚠️ **`lastUsedAt` 列在，但目前没有任何代码写它** —— 智能体实际运行在 chat 服务，catalog 收不到「用过」信号。**「最近使用」tab 现在会一直是空的**，等 chat 侧接上写入才有数据 | `t_ai_agent.last_used_at` |
 | 4 | 自动化 | ⚠️ **cron 一律 6 段（秒起）** `秒 分 时 日 月 周`，例 `0 0 9 * * MON-FRI`。**`@daily` 这类 descriptor 不支持**（非法 → `20054`）。**与 WeKnora 的 5 段不兼容** —— 表单默认给 6 段模板 | Spring `CronExpression`（零依赖） |
 | 5 | 自动化 | `trigger.timezone` 是 **IANA 名**（如 `Asia/Shanghai`），**空 = UTC** | |
-| 6 | 自动化 | ⚠️ **`GET /v13/notification/list` 的 `data` 是一个对象** `{items[], pending, unread, readCount, nextCursor}`，**不是裸数组** —— 拆信封那段要单独处理这一条 | `NotificationController` |
+| 6 | 自动化 | ⚠️ **`GET /v1/notifications/list` 的 `data` 是一个对象** `{items[], pending, unread, readCount, nextCursor}`，**不是裸数组** —— 拆信封那段要单独处理这一条 | `NotificationController` |
 | 7 | 产物 | ⚠️ **`fileType` 同名两义，两个 VO 不要混用**：<br>· `ArtifactVO.fileType`（**列表项**）= **扩展名**（`pdf`/`docx`/`png`…）→ 支撑分类 tab 和 `fileTypes` 过滤<br>· `FileContentVO.fileType`（**B-4 / B-7 预览载荷**）= **预览类型**（`markdown`/`pdf`/`text`）→ 决定怎么渲染<br>后者是**前端已有的 A 类类型**（`api.d.ts:414-421`），**一个字不许改** | `ArtifactVO` / `FileContentVO` |
 | 8 | 产物 | `index` 是**对外协议名**；数据库列叫 `artifact_idx`、DO 字段叫 `artifactIdx`。**前端只用 `index`** | `t_ai_artifact` |
 | 9 | 产物 | ⚠️ **PDF 的 `content` 是 `null`，不是报错**；`docx/xlsx/pptx`/图片 → `20046`（**能下载，不能在线看**） | `ArtifactController` |
 | 10 | 产物 | **列表不返 URL** —— 下载走独立端点，**下载时服务端重新校验归属**。`sourcePath` 是存储相对路径，不是可访问 URL | |
 | 11 | 文件夹 | ⚠️ **路径串模型，不是文件夹表**：根目录 = **空串**（**不是 `/`**），`NULL` ≡ 根目录，无前导斜杠；层级 ≤16 / 单段 ≤128 / 总长 ≤1024，超了抛 `20085`（**不截断**）。**没有「新建空文件夹」这个能力**（路径串模型表达不了，WeKnora 也没有） | `deploy/db/30_knowledge_folder.sql` |
-| 12 | 文件夹 | `POST /customer-service/folder/rename` 比契约多一个**可选 `newPath`** —— 只带 `path`+`newName` 是原地改末段，带 `newPath` 才能「换父目录」。`POST /customer-service/folder/delete` = 把该文件夹（含子树）里的文件**全部挪到根目录**，**不删文件**（根目录删不了 → `20084`） | |
+| 12 | 文件夹 | `POST /v1/folders/rename` 多一个**可选 `newPath`** —— 只带 `path`+`newName` 是原地改末段，带 `newPath` 才能「换父目录」。`POST /v1/folders/delete` = 把该文件夹（含子树）里的文件**全部挪到根目录**，**不删文件**（根目录删不了 → `20084`） | |
 
 ### 另外 4 条通用口径
 
-- **组织角色只有 `admin` / `editor` / `viewer` 三档**（lead 拍板）。前端 scout 原稿里的 `owner/admin/contributor/viewer` **已作废**。**不能移除最后一个 `admin`**（`20067`）。
+- **组织角色只有 `admin` / `editor` / `viewer` 三档**（统一约定）。四档（`owner/admin/contributor/viewer`）的说法**已作废**。**不能移除最后一个 `admin`**（`20067`）。
 - **审计日志**用**游标分页**：请求 `afterId` + `limit`，响应顶层 `size` / `hasMore` / `nextCursor`；**`nextCursor` 为 `0` 表示没有更老的行**。
 - **API 密钥**：列表只给**掩码**（`sk-h…b68d`）；**明文 `token` 只在创建那一次响应里返回**，之后永远拿不回。
 - **MCP / 模型 / 引擎凭据**：出参只有 `{ configured: boolean }`，**明文永不回下发**（写入走独立的 credential 子资源）。
 
 ---
-
-## 前端接入 checklist（展开）
-
-### 五个占位页
-
-| 页面 | 前端要改的点 | 端点 |
-|---|---|---|
-| `agents/AgentList.vue` | 加 `#default` 插槽放卡片网格；4 个 tab 接 `scope`；搜索接 `keyword`；「新建」去掉 `disabled` | §智能体 13 条 |
-| `artifacts/ArtifactLibrary.vue` | 加列表插槽；分类 tab 接 `fileTypes`（**扩展名数组**）；搜索接 `keyword`；下载 / 删除 / 预览 | §产物库 5 条 |
-| `automation/AutomationList.vue` | 加列表插槽；两个 tab 接 `enabled`；搜索接 `keyword`；运行 / 编辑 / 删除 / 暂停 | §自动化与通知 |
-| `organization/OrganizationList.vue` | 加列表插槽；3 个 tab 接 `scope`；搜索接 `keyword`；卡片菜单 | §组织/成员 41 条 |
-| `toolbox/Toolbox.vue` | 3 个 tab 各自渲染面板；角标计数接技能目录 / MCP 列表 / 浏览器状态 | §工具箱 63 条 |
-
-### 产物分类 tab → 扩展名数组（**后端按扩展名白名单过滤**，前端照抄）
-
-| 类别 | 扩展名 |
-|---|---|
-| document | `pdf` `doc` `docx` `md` `txt` `rtf` `odt` |
-| spreadsheet | `xlsx` `xls` `csv` `tsv` `ods` |
-| presentation | `pptx` `ppt` `key` `odp` |
-| image | `png` `jpg` `jpeg` `gif` `svg` `webp` `bmp` `avif` `tif` `tiff` `heic` `heif` `apng` |
-| web | `html` `htm` |
-| data | `json` `xml` `yaml` `yml` `zip` |
-
-### 十四个未接入设置分区 → 端点
-
-| 分区 key | 端点 | 能力 |
-|---|---|---|
-| `assistant` 助手偏好 | `GET/POST /v13/settings/assistant[/update]` | 组织成员与设置 |
-| `mymemory` 我的记忆 | `GET/POST /v13/settings/memory[/update|enabled]`（**只有配置**，条目 CRUD 本期不做） | 组织成员与设置 |
-| `tenant` 空间信息 | `GET /v13/tenant/info`、`POST /v13/tenant/update` | 组织成员与设置 |
-| `members` 成员管理 | `/v13/member/list|invite|update-role|delete|leave` | 组织成员与设置 |
-| `ollama` Ollama | `/v13/engine/ollama/**` | 工具箱与引擎配置 |
-| `vectorstore` 向量库引擎 | `/v13/engine/vector-store/**` | 工具箱与引擎配置 |
-| `parser` 解析引擎 | `/v13/engine/parser/**` | 工具箱与引擎配置 |
-| `storage` 存储后端 | `/v13/engine/storage/**` | 工具箱与引擎配置 |
-| `sandbox` 沙箱 | `/v13/engine/sandbox/**` | 工具箱与引擎配置 |
-| `websearch` 联网搜索 | `/v13/engine/web-search/**` | 工具箱与引擎配置 |
-| `runtime-queues` 任务队列 | `/customer-service/runtime/**` | 任务队列 |
-| `platform-api-keys` 平台 API 密钥 | `/v13/apikey/list|create|update|delete` | 组织成员与设置 |
-| `system-audit-log` 审计日志 | `POST /v13/audit/list`（**游标分页**） | 组织成员与设置 |
-| `integrations` 发布集成 | ❌ **本期不做** | — |
-
-### 三个「不要自己发挥」的地方
-
-1. **别把分页信息塞进 `data`** —— `data` 是数组，`total`/`size`/`current`/`pages` 在信封顶层（前端已有 `unwrapEnvelopeWithMeta` 能直接用）。
-2. **别自己拼错误体** —— 后端失败返回 Spring 形状 `{timestamp,status,error,message,path,errorCode}`，前端读 `message`。
-3. **别在 `src/types/` 里找这 5 个领域的类型** —— 前端**一个都没有**（`src/types/` 只覆盖 chat/knowledge/catalog/media/SSE），字段以**本文档的 VO 字典**为准。
-
----
-
-## 前端待办（本轮未做）
-
-5 个占位页 + 14 个设置分区的前端接入是**下一轮**任务。前端 scout 已给出逐页 checklist：
-
-- 占位页要加 `#default` 插槽、去掉控件的 `disabled`、侧边栏去掉 `pending: true`
-- 5 个占位页**前端目前连列表结构都没有**（只有 `<EmptyState>`），接上后要从零写列表区 —— 后端响应字段已按「直接支撑列定义」设计

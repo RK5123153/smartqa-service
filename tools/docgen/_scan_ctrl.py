@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""扫出全部 Controller 的类级 @RequestMapping 与方法级映射，生成 docs/api/_controller-inventory.md。
+"""扫出全部 Controller 的类级 @RequestMapping 与方法级映射，生成 tools/docgen/_controller-inventory.md（脚本中间产物，不是读者的文档）。
 
 用法：python tools/docgen/_scan_ctrl.py
 
@@ -98,7 +98,7 @@ for i, c in enumerate(out, 1):
         lines.append('  - `%s %s`' % (verb, path))
     lines.append('')
 
-dest = ROOT / 'docs' / 'api' / '_controller-inventory.md'
+dest = ROOT / 'tools' / 'docgen' / '_controller-inventory.md'
 dest.write_text('\n'.join(lines) + '\n', encoding='utf-8')
 print('TOTAL CONTROLLERS: %d' % len(out))
 print('TOTAL ENDPOINTS  : %d' % sum(len(c['methods']) for c in out))

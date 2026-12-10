@@ -1,44 +1,70 @@
 # docs/ —— 项目文档
 
-## 目录约定
+> 按「**你是谁、现在要干什么**」组织。挑一份读就行，不用通读。
+
+## 文档地图
+
+### 了解项目
+
+| 文档 | 内容 |
+|---|---|
+| [`architecture/README.md`](architecture/README.md) | 软件架构：模块划分、依赖边界、关键设计决策（带架构图） |
+| [`architecture/services.md`](architecture/services.md) | 服务 / 端口 / 中间件 / 运维坑 |
+| [`business/`](business/README.md) | 业务流程：知识入库 / 检索问答 / 登录鉴权 / 记忆归档（一流程一篇，带流程图） |
+
+### 用起来
+
+| 文档 | 内容 |
+|---|---|
+| [`usage/README.md`](usage/README.md) | 用法索引 |
+| [`usage/getting-started.md`](usage/getting-started.md) | 环境要求、密钥怎么配、打包、建库、起服务 |
+| [`usage/calling-api.md`](usage/calling-api.md) | 怎么调接口（登录 / SSE / 在线文档 / 工具开关） |
+| [`usage/troubleshooting.md`](usage/troubleshooting.md) | 常见问题速查 |
+| [`../deploy/README.md`](../deploy/README.md) | 虚拟机部署：中间件编排、建库、验证、故障排查 |
+
+### 接口文档
+
+见 [`api/README.md`](api/README.md)。
+
+### 改代码
+
+见 [`development/README.md`](development/README.md)。
+
+---
+
+## 约定
 
 | 位置 | 放什么 | 不放什么 |
 |---|---|---|
-| `docs/`（顶层） | 项目介绍类文档：架构说明、模块职责、上手指南 | 接口清单、DDL、部署脚本、可执行脚本 |
-| `docs/api/` | 接口 / 契约类文档：端点清单、字段契约、错误码、路径规范 | 部署产物 |
+| `docs/`（顶层） | 项目介绍类文档：架构、流程、上手指南 | 接口契约、部署脚本、可执行脚本 |
+| `docs/architecture/` | 架构与运行形态 | 部署步骤 |
+| `docs/business/` | 一条流程一篇 | 接口字段 |
+| `docs/usage/` | 怎么用、怎么调、怎么排查 | 接口清单 |
+| `docs/api/` | 接口 / 契约类文档：端点清单、路径规范、字段口径、鉴权 | 部署产物 |
+| `docs/development/` | 改代码的约定：代码风格、数据库约定、架构边界 | 部署产物 |
 | `deploy/` | 部署相关：DDL、启停脚本、容器编排 | 项目介绍 |
-| `tools/` | 可执行脚本：验证工具（`qa/`）、文档生成与校验（`docgen/`） | 文档正文 |
+| `tools/` | 可执行脚本：验证工具、文档生成与校验 | 文档正文 |
 
 ⚠️ **判断依据是「这份东西是给人读的说明，还是机器读/跑的东西」**：
 说明 → `docs/`；接口契约 → `docs/api/`；脚本 → `tools/`；部署产物 → `deploy/`。
 
-## 当前内容
-
-`docs/api/` 下 7 份手写文档 + 2 份脚本生成物：
-
-| 文件 | 内容 |
-|---|---|
-| [`api/BACKFILL-API.md`](api/BACKFILL-API.md) | 后端接口清单（给前端）—— 机械部分由脚本生成 |
-| [`api/BACKFILL-CONTRACT.md`](api/BACKFILL-CONTRACT.md) | 完整契约：字段 / 错误码段 / 包路径 / 表结构（唯一真相） |
-| [`api/API-UNIFICATION.md`](api/API-UNIFICATION.md) | 路径统一规范 + 47 个 Controller 的 old→new 映射表 |
-| [`api/AUTH-WIRING-GUIDE.md`](api/AUTH-WIRING-GUIDE.md) | 各模块身份接线配方 |
-| [`api/BACKFILL-CODE-RULES.md`](api/BACKFILL-CODE-RULES.md) | 新增后端能力的代码约定（硬规则） |
-| [`api/BACKFILL-DB-CONVENTIONS.md`](api/BACKFILL-DB-CONVENTIONS.md) | 建表 SQL 模板 / DO 模板 / DDL 怎么真正跑上去 |
-| [`api/BACKFILL-CONSTRAINT-ADDENDUM.md`](api/BACKFILL-CONSTRAINT-ADDENDUM.md) | 契约冻结前的边界约束（ArchUnit 规则原文 / 包结构现状） |
-| `api/_api-vo-dict.md` | **生成物** —— 请求 / 响应字段速查（VO 字典） |
-| `api/_controller-inventory.md` | **生成物** —— Controller 全量清单与逐端点明细 |
+---
 
 ## 生成物不要手改
 
-以 `_` 开头的两份由 `tools/docgen/` 的脚本产出，改完源码后重跑：
+`api/endpoints.md` 由 `tools/docgen/_gen_api_doc.py` 从源码生成，
+`api/paths.md` 的 §2 与 `architecture/services.md` 的「服务与端口」由
+`tools/docgen/_gen_unification_tables.py` 生成。
+
+改完源码后重跑：
 
 ```bash
-python tools/docgen/_scan_ctrl.py            # 源码 → _controller-inventory.md
-python tools/docgen/_gen_api_doc.py          # 源码 → BACKFILL-API.md（机械部分）
-python tools/docgen/_gen_unification_tables.py   # → API-UNIFICATION.md §3 / §10 / §12
+python tools/docgen/_scan_ctrl.py              # 扫 Controller → tools/docgen/_controller-inventory.md
+python tools/docgen/_gen_api_doc.py            # 源码 → api/endpoints.md
+python tools/docgen/_gen_unification_tables.py # 源码 + 网关 yml → api/paths.md / architecture/services.md
 ```
 
-改完可以跑两个校验脚本确认「文档 == 真源」：
+改完可以跑校验脚本确认「文档 == 真源」：
 
 ```bash
 python tools/docgen/_verify_doc_consistency.py

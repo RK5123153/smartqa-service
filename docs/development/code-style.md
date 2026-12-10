@@ -1,7 +1,6 @@
-# BACKFILL-CODE-RULES —— 新增后端能力的代码约定（硬规则）
+# 代码约定（硬规则）
 
-> **lead 实测产出**（2026-12-06）。依据：`.ai-memory/20261205/scout-backend.md` 第 1–4 节 + 实码复核。
-> 配套读 `docs/api/BACKFILL-DB-CONVENTIONS.md`（数据库侧）。
+> 配套读 [`database.md`](database.md)（数据库侧）。
 > 违反下面任何一条 = 代码风格跑偏，评审会被打回。
 
 ---

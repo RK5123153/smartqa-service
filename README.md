@@ -36,10 +36,18 @@ Zipkin · DashScope（百炼）
 smartqa-service/
 ├── README.md                    ← 本文件：项目介绍
 ├── docs/                        ← 项目文档
-│   └── api/                     ← 接口 / 契约文档（前后端都看这里）
+│   ├── README.md                ← 文档地图（按读者类型分）
+│   ├── architecture/            ← 架构 / 服务与端口
+│   ├── business/                ← 业务流程（一流程一篇，带流程图）
+│   ├── usage/                   ← 怎么跑 / 怎么调 / 怎么排查
+│   ├── api/                     ← 接口文档
+│   └── development/             ← 改代码的约定
 ├── deploy/                      ← 部署相关
+│   ├── README.md                ← 虚拟机部署文档（中间件判定 + 步骤 + 优化清单）
 │   ├── db/                      ← DDL：库结构的唯一真相
+│   ├── conf/                    ← 容器外的配置（nginx / prometheus / grafana）
 │   ├── start-all.sh             ← 本机一键启停 9 个 JVM
+│   ├── compose.middleware.yml   ← 中间件编排（中间件 + 自动初始化任务）
 │   └── docker-compose.services.yml
 ├── tools/
 │   ├── qa/                      ← 验证工具：端点快照 / 报告 / CORS 探测
@@ -62,18 +70,23 @@ bash deploy/start-all.sh stop      # 全停
 ```
 
 网关入口：**http://127.0.0.1:8080**（带不带 `/api` 前缀都能通）。
-密钥（`SMARTQA_AUTH_JWT_SECRET`）由调用方注入，仓库里不放值。
+密钥（`SMARTQA_AUTH_JWT_SECRET`、`DASHSCOPE_EMBEDDING_API_KEY`）由调用方注入，仓库里不放值。
+更细的步骤见 [`docs/usage/getting-started.md`](docs/usage/getting-started.md)。
 
 ## 文档索引
 
 | 想看什么 | 去哪 |
 |---|---|
-| 接口清单（前端接入用） | [`docs/api/BACKFILL-API.md`](docs/api/BACKFILL-API.md) |
-| 路径规范 + 全量 old→new 映射 | [`docs/api/API-UNIFICATION.md`](docs/api/API-UNIFICATION.md) |
-| 完整契约（字段 / 错误码 / 表结构） | [`docs/api/BACKFILL-CONTRACT.md`](docs/api/BACKFILL-CONTRACT.md) |
-| 鉴权接线配方 | [`docs/api/AUTH-WIRING-GUIDE.md`](docs/api/AUTH-WIRING-GUIDE.md) |
+| **这个项目长什么样** | [`docs/architecture/`](docs/architecture/README.md)（架构）<br>[`docs/business/`](docs/business/README.md)（业务流程） |
+| **怎么跑起来 / 怎么调接口 / 卡住了** | [`docs/usage/`](docs/usage/README.md) |
+| 接口清单（前端接入用） | [`docs/api/endpoints.md`](docs/api/endpoints.md) |
+| 路径规范 + old→new 映射 | [`docs/api/paths.md`](docs/api/paths.md) |
+| 字段口径 / 错误码 | [`docs/api/contract.md`](docs/api/contract.md) |
+| 鉴权与身份 | [`docs/api/auth.md`](docs/api/auth.md) |
+| 改代码前要知道的约定 | [`docs/development/`](docs/development/README.md) |
 | 建库（DDL / 连库 / 验表） | [`deploy/db/README.md`](deploy/db/README.md) |
-| 容器编排 | [`deploy/docker-compose.services.yml`](deploy/docker-compose.services.yml) |
+| 虚拟机部署（中间件判定 / 步骤 / 坑） | [`deploy/README.md`](deploy/README.md) |
+| 容器编排 | [`deploy/compose.middleware.yml`](deploy/compose.middleware.yml)（中间件）<br>[`deploy/docker-compose.services.yml`](deploy/docker-compose.services.yml)（微服务） |
 
-`docs/api/` 下以 `_` 开头的两份（`_api-vo-dict.md`、`_controller-inventory.md`）是**脚本生成物**，
-改代码后用 `tools/docgen/` 里的脚本重跑，不要手改。
+`docs/api/endpoints.md`、`docs/api/paths.md` 的 §2、`docs/architecture/services.md` 的「服务与端口」
+是**脚本生成物**，改代码后用 `tools/docgen/` 里的脚本重跑，不要手改。

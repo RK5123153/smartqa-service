@@ -1,8 +1,7 @@
-# BACKFILL-DB-CONVENTIONS —— 新增后端能力的数据库约定
+# 数据库约定
 
-> **lead 实测产出**（2026-12-06，来源：真实连库查询 + 现有 DO 源码）
-> 用途：6 个并行实现者新建表 / DO / Mapper 时**统一照抄这一份**。
-> 契约（接口路径、错误码、归属包名）见 `docs/api/BACKFILL-CONTRACT.md`。
+> 用途：6 个并行开发者新建表 / DO / Mapper 时**统一照抄这一份**。
+> 契约（接口路径、错误码、归属包名）见 [`../api/contract.md`](../api/contract.md)。
 
 ---
 
@@ -12,7 +11,7 @@
 |---|---|---|
 | 1 | **数据库是 PostgreSQL，不是 MySQL** | DDL 用 PG 语法：`bigserial` / `timestamptz` / `boolean` / `jsonb`。**不要写** `AUTO_INCREMENT`、`ENGINE=InnoDB`、`COMMENT '...'` 内联注释 |
 | 2 | **时间字段 Java 侧用 `Instant`，不是 `LocalDateTime`** | 列是 `timestamptz`，pgjdbc 拒绝转 `LocalDateTime`（见 `AiCsKnowledgeBaseDO` 的类注释） |
-| 3 | **仓库里没有任何 `.sql` 文件**，也没有 Flyway/Liquibase | 新 DDL 落到 `docs/sql/` 下的独立文件；**要手工执行**，没建表 → 接口直接 500 |
+| 3 | **没有 Flyway/Liquibase** | DDL 落到 [`../../deploy/db/`](../../deploy/db/README.md) 下的独立 `.sql` 文件；**要手工执行**，没建表 → 接口直接 500 |
 
 ---
 
@@ -134,7 +133,7 @@ cd F:/SystemFiles/Desktop/claudeAIGC/smartqa-service
 python - <<'PY'
 import psycopg2, pathlib
 db = 'pg_catalog'                                   # 改成你的库
-sql = pathlib.Path('docs/sql/V1__backfill_agent.sql').read_text(encoding='utf-8')
+sql = pathlib.Path('deploy/db/V1__backfill_agent.sql').read_text(encoding='utf-8')
 c = psycopg2.connect(host='192.168.100.101', port=5432, dbname=db,
                       user='postgres', password='postgres', connect_timeout=5)
 cur = c.cursor()
@@ -157,7 +156,7 @@ print([r[0] for r in cur.fetchall()])"
 **每张新表建完都要跑一次上面这个检查，把真实输出贴进你的交付报告。**
 没建表 = 接口 500 = 任务没完成。
 
-### ✅ 这套写法已被 lead 实测跑通（2026-12-06）
+### ✅ 这套写法已被 实测跑通（2026-12-06）
 
 用**上面这个模板**在 `pg_catalog` 建了一张探针表再删掉,实测产出:
 
@@ -171,7 +170,7 @@ deleted     boolean                   NO   false
 deleted_time timestamp with time zone YES
 create_time timestamp with time zone NO   CURRENT_TIMESTAMP
 update_time timestamp with time zone NO   CURRENT_TIMESTAMP
-IDX: t_lead_ddl_probe_pkey            UNIQUE (id)
+IDX: t_ddl_probe_pkey            UNIQUE (id)
 IDX: uk_lead_ddl_probe_code           UNIQUE (code)
 IDX: idx_lead_ddl_probe_list          btree (enabled, deleted, id)
 ```
@@ -184,7 +183,7 @@ IDX: idx_lead_ddl_probe_list          btree (enabled, deleted, id)
 
 ## 5. DDL 文件落点
 
-> ⚠️ **lead 更正（2026-12-06）**：原写的 `docs/sql/` **作废** —— 当时 `.gitignore` 忽略整个 `docs/`,
+> ⚠️ **更正（2026-12-06）**：原写的 `deploy/db/` **作废** —— 当时 `.gitignore` 忽略整个 `docs/`,
 > 整个目录不进版本库。DDL 是「库结构的唯一真相」,**必须进版本库**。
 > （2026-12-10 目录整理后 `docs/` 已进版本库，DDL 由仓库根 `db/` 迁到 `deploy/db/`。）
 
@@ -198,7 +197,7 @@ IDX: idx_lead_ddl_probe_list          btree (enabled, deleted, id)
   deploy/db/30_knowledge_folder.sql
   deploy/db/40_memory_org.sql
   ```
-- **一个能力一个文件** = 同一模块的多个实现者也不会撞车
+- **一个能力一个文件** = 同一模块的多个开发者也不会撞车
 - 文件内容 = 纯 SQL(`;` 分隔),可直接被上面的脚本执行;多张表用
   `-- ============ <表名> ============` 分段
 

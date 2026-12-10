@@ -41,7 +41,7 @@ except ImportError:
     print("需要 pyyaml：pip install pyyaml")
     sys.exit(2)
 
-# ── 期望被剥离的身份 header(docs/api/API-UNIFICATION.md §5.3)──
+# ── 期望被剥离的身份 header(docs/api/auth.md §2.3)──
 EXPECT_STRIP = {
     'X-User-Id', 'X-User-Name', 'X-Auth-User-Id', 'X-Auth-User', 'X-Auth-Name',
     'X-Auth-Role', 'X-Auth-Org-Id', 'X-Auth-Tenant-Id', 'X-Operator-Id',
@@ -211,7 +211,7 @@ spec = importlib.util.spec_from_file_location('gen', ROOT / 'tools/docgen/_gen_a
 
 # 直接复用 _gen_api_doc.py 里的 map_path,保证「文档里的新路径」和「这里校验的」是同一套逻辑。
 # 只执行到「§3 扫 Controller」之前 —— §0 常量 / §1 工具 / §2 扫 VO 都不写文件,安全;
-# 从 §3 起才会重写 BACKFILL-API.md,必须截断。
+# 从 §3 起才会重写 endpoints.md,必须截断。
 src_text = (ROOT / 'tools/docgen/_gen_api_doc.py').read_text(encoding='utf-8')
 MARK = '# 3. 扫 Controller'
 if MARK not in src_text:
