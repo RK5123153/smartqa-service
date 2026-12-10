@@ -1,9 +1,10 @@
 # =============================================================================
-# 8 个微服务的容器编排(给虚拟机用)
+# 9 个微服务进程的容器编排(给虚拟机用)
 #
 # 用法:
 #   1) 先 mvn -DskipTests install,把各模块的 *-exec.jar 拷进 ./jars/
-#   2) docker compose -f docker-compose.services.yml up -d
+#   2) 在同目录放一个 .env(密钥),见 deploy/README.md §3.5
+#   3) docker compose -f docker-compose.services.yml up -d
 #
 # ⚠️ **每个服务都必须显式指定 NACOS_DISCOVERY_IP**:
 #   Nacos 探测到的会是容器内网地址(172.x),网关按那个地址回连会失败。
@@ -12,8 +13,26 @@
 #
 # ⚠️ **application-local.yml 不在 jar 里**(pom 里排除了,防止密钥进包)。
 #   所以密钥一律走环境变量;要挂本地覆盖文件的话用 SPRING_CONFIG_ADDITIONAL_LOCATION。
+#
+# ⚠️ **/app/data 是共享卷,不是各服务私有**:
+#   knowledge 的 api 角色把上传的文件写进 ./data/customer-service/,
+#   worker 角色从**同一个相对路径**读它(MdVectorizeService#readDocuments
+#   → MarkdownFileStore#resolve)。两个角色是两个容器,**文件系统不通就永远读不到**
+#   —— 向量化必失败。所以这 5 个服务挂的是同一个宿主机目录。
+#   chat / memory / media 也用 ./data 下的不同子目录(feedback、chat-memory、media)。
 # =============================================================================
 name: smartqa
+
+# 健康检查:镜像里没有 curl / wget,用 bash 的 /dev/tcp 探端口。
+# ⚠️ 只探端口不探 /actuator/health —— 探 HTTP 一旦响应格式变了就误判 unhealthy,
+#    而 depends_on: service_healthy 会因此把整条启动链卡死。
+#    端口是 Spring 在启动末尾才绑的,端口通 ≈ 应用基本就绪。
+x-health: &health
+  test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/$${SERVER_PORT}' || exit 1"]
+  interval: 15s
+  timeout: 5s
+  retries: 10
+  start_period: 90s
 
 x-common-env: &common-env
   TZ: "Asia/Shanghai"
@@ -23,10 +42,23 @@ x-common-env: &common-env
   # ⚠️ 改成宿主机真实 IP
   NACOS_DISCOVERY_IP: "192.168.100.101"
   REDIS_HOST: "192.168.100.101"
+  # ⚠️ Redis 密码:留空 = 不发 AUTH(Redis 也没密码时保持这样)。
+  #    中间件那边一旦开了 requirepass,这里必须给同一个值,否则应用侧 NOAUTH。
+  REDIS_PASSWORD: "${REDIS_PASSWORD:-}"
   POSTGRES_USERNAME: "postgres"
-  POSTGRES_PASSWORD: "postgres"
+  # ⚠️ 读 .env,别写死:中间件那边的库密码改了,这里不改就连不上。
+  #    .env 里没有就退回 postgres(与中间件的默认值一致)。
+  POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-postgres}"
   ROCKETMQ_NAMESRV: "192.168.100.101:9876"
+  # ⚠️ 同样是从 .env 读:ES 地址以前只靠 yml 里的默认值(写死 192.168.100.101),
+  #    换机器时漏改就静默连到别人的 ES。这里显式注入,值仍可被 .env 覆盖。
+  ELASTICSEARCH_URIS: "${ELASTICSEARCH_URIS:-http://192.168.100.101:9200}"
   ZIPKIN_URL: "http://192.168.100.101:9411/api/v2/spans"
+  # ⚠️ 采样率:1.0 = 全采样。开发期便于看链路,生产建议 0.1。
+  TRACING_SAMPLING_PROBABILITY: "${TRACING_SAMPLING_PROBABILITY:-1.0}"
+  # ⚠️ 落盘根目录:聊天记忆 / 点赞点踩 走 ${DATA_DIR},生成物(图片/音频/视频)走 ./data/media。
+  #    容器里 /app 是临时层,不挂卷 = 重建即丢。
+  DATA_DIR: "/app/data"
   # ⚠️ 真实 key 从 .env 读,别写进版本库
   DASHSCOPE_EMBEDDING_API_KEY: "${DASHSCOPE_EMBEDDING_API_KEY:-}"
   DASHSCOPE_BASE_URL: "https://dashscope.aliyuncs.com/compatible-mode/v1"
@@ -39,9 +71,10 @@ services:
     image: eclipse-temurin:21-jre
     container_name: smartqa-auth
     working_dir: /app
-    command: ["java", "-Xmx256m", "-jar", "/app/auth.jar"]
+    command: ["java", "-DLOG_DIR=/app/logs", "-Xmx256m", "-jar", "/app/auth.jar"]
     volumes:
       - ./jars/smartqa-auth-0.0.1-SNAPSHOT-exec.jar:/app/auth.jar:ro
+      - ./logs/auth:/app/logs
     environment:
       <<: *common-env
       SERVER_PORT: "8088"
@@ -55,43 +88,50 @@ services:
       SMARTQA_AUTH_JWT_TTL: "${SMARTQA_AUTH_JWT_TTL:-12h}"
     ports:
       - "8088:8088"
+    healthcheck: *health
     networks: [services-network]
 
   retrieval:
     image: eclipse-temurin:21-jre
     container_name: smartqa-retrieval
     working_dir: /app
-    command: ["java", "-Xmx320m", "-jar", "/app/retrieval.jar"]
+    command: ["java", "-DLOG_DIR=/app/logs", "-Xmx320m", "-jar", "/app/retrieval.jar"]
     volumes:
       - ./jars/smartqa-retrieval-0.0.1-SNAPSHOT-exec.jar:/app/retrieval.jar:ro
+      - ./logs/retrieval:/app/logs
     environment:
       <<: *common-env
       SERVER_PORT: "8083"
     ports:
       - "8083:8083"
+    healthcheck: *health
     networks: [services-network]
 
   catalog:
     image: eclipse-temurin:21-jre
     container_name: smartqa-catalog
     working_dir: /app
-    command: ["java", "-Xmx256m", "-jar", "/app/catalog.jar"]
+    command: ["java", "-DLOG_DIR=/app/logs", "-Xmx256m", "-jar", "/app/catalog.jar"]
     volumes:
       - ./jars/smartqa-catalog-0.0.1-SNAPSHOT-exec.jar:/app/catalog.jar:ro
+      - ./logs/catalog:/app/logs
     environment:
       <<: *common-env
       SERVER_PORT: "8086"
     ports:
       - "8086:8086"
+    healthcheck: *health
     networks: [services-network]
 
   memory:
     image: eclipse-temurin:21-jre
     container_name: smartqa-memory
     working_dir: /app
-    command: ["java", "-Xmx320m", "-jar", "/app/memory.jar"]
+    command: ["java", "-DLOG_DIR=/app/logs", "-Xmx320m", "-jar", "/app/memory.jar"]
     volumes:
       - ./jars/smartqa-memory-0.0.1-SNAPSHOT-exec.jar:/app/memory.jar:ro
+      - ./logs/memory:/app/logs
+      - ./data:/app/data
     environment:
       <<: *common-env
       SERVER_PORT: "8085"
@@ -100,35 +140,43 @@ services:
       CASSANDRA_LOCAL_DATACENTER: "datacenter1"
     ports:
       - "8085:8085"
+    healthcheck: *health
     networks: [services-network]
 
   chat:
     image: eclipse-temurin:21-jre
     container_name: smartqa-chat
     working_dir: /app
-    command: ["java", "-Xmx400m", "-jar", "/app/chat.jar"]
+    command: ["java", "-DLOG_DIR=/app/logs", "-Xmx400m", "-jar", "/app/chat.jar"]
     volumes:
       - ./jars/smartqa-chat-0.0.1-SNAPSHOT-exec.jar:/app/chat.jar:ro
+      - ./logs/chat:/app/logs
+      - ./data:/app/data
     environment:
       <<: *common-env
       SERVER_PORT: "8082"
     ports:
       - "8082:8082"
+    healthcheck: *health
     networks: [services-network]
 
   knowledge:
     image: eclipse-temurin:21-jre
     container_name: smartqa-knowledge
     working_dir: /app
-    command: ["java", "-Xmx320m", "-jar", "/app/knowledge.jar"]
+    command: ["java", "-DLOG_DIR=/app/logs", "-Xmx320m", "-jar", "/app/knowledge.jar"]
     volumes:
       - ./jars/smartqa-knowledge-0.0.1-SNAPSHOT-exec.jar:/app/knowledge.jar:ro
+      - ./logs/knowledge:/app/logs
+      # ⚠️ 与 knowledge-worker 共用同一个宿主机目录 —— 见文件头的说明
+      - ./data:/app/data
     environment:
       <<: *common-env
       SERVER_PORT: "8084"
       KNOWLEDGE_ROLE: "api"
     ports:
       - "8084:8084"
+    healthcheck: *health
     networks: [services-network]
 
   knowledge-worker:
@@ -138,52 +186,74 @@ services:
     # ⚠️ 同一个 jar 换主类:worker 角色负责消费 RocketMQ 消息做向量化
     command:
       - java
-      - "-Dloader.main=com.smartqa.knowledge.KnowledgeWorkerApplication"
+      - -DLOG_DIR=/app/logs
+      - -Dloader.main=com.smartqa.knowledge.KnowledgeWorkerApplication
       - -Xmx320m
       - -cp
       - /app/knowledge.jar
       - org.springframework.boot.loader.launch.JarLauncher
     volumes:
       - ./jars/smartqa-knowledge-0.0.1-SNAPSHOT-exec.jar:/app/knowledge.jar:ro
+      - ./logs/knowledge-worker:/app/logs
+      # ⚠️ **必须和 knowledge(api) 挂同一个宿主机目录**:
+      #    worker 从本地磁盘读 api 传过来的文件(MdVectorizeService#readDocuments),
+      #    两边不通 = 永远读不到 = 向量化全失败。
+      - ./data:/app/data
     environment:
       <<: *common-env
       SERVER_PORT: "8087"
       KNOWLEDGE_ROLE: "worker"
+    healthcheck: *health
     networks: [services-network]
 
   media:
     image: eclipse-temurin:21-jre
     container_name: smartqa-media
     working_dir: /app
-    command: ["java", "-Xmx320m", "-jar", "/app/media.jar"]
+    command: ["java", "-DLOG_DIR=/app/logs", "-Xmx320m", "-jar", "/app/media.jar"]
     volumes:
       - ./jars/smartqa-media-0.0.1-SNAPSHOT-exec.jar:/app/media.jar:ro
+      - ./logs/media:/app/logs
+      # ⚠️ 生成物(图/音频/视频)落 ./data/media —— 厂商给的 OSS 链接只有 24 小时有效,
+      #    必须落盘;不挂卷 = 容器一重建,历史产物全 404。
+      - ./data:/app/data
     environment:
       <<: *common-env
       SERVER_PORT: "8089"
     ports:
       - "8089:8089"
+    healthcheck: *health
     networks: [services-network]
 
   gateway:
     image: eclipse-temurin:21-jre
     container_name: smartqa-gateway
     working_dir: /app
-    command: ["java", "-Xmx256m", "-jar", "/app/gateway.jar"]
+    command: ["java", "-DLOG_DIR=/app/logs", "-Xmx256m", "-jar", "/app/gateway.jar"]
     volumes:
       - ./jars/smartqa-gateway-0.0.1-SNAPSHOT-exec.jar:/app/gateway.jar:ro
+      - ./logs/gateway:/app/logs
     environment:
       <<: *common-env
       SERVER_PORT: "8080"
     ports:
       - "8080:8080"
+    # ⚠️ 网关路由表里**没有** retrieval(它是 /internal/retrieval/**,内部调用),
+    #    所以这里只等真正被路由到的 6 个。auth 必须第一个 —— 它没起时登录是 503。
     depends_on:
-      - auth
-      - chat
-      - retrieval
-      - knowledge
-      - memory
-      - catalog
+      auth:
+        condition: service_healthy
+      chat:
+        condition: service_healthy
+      catalog:
+        condition: service_healthy
+      knowledge:
+        condition: service_healthy
+      media:
+        condition: service_healthy
+      memory:
+        condition: service_healthy
+    healthcheck: *health
     networks: [services-network]
 
 networks:

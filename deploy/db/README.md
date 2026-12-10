@@ -5,18 +5,18 @@
 > （历史：早期 `.gitignore` 忽略过整个 `docs/`，DDL 因此落在仓库根 `db/`；
 > 2026-12-10 目录整理后整体迁到 `deploy/db/`。）
 
-## 命名规则（**一个能力一个文件**，6 个实现者互不撞车）
+## 命名规则（**一个能力一个文件**，按能力划分，互不撞车）
 
 | 文件 | 库 | 归属 | 内容 |
 |---|---|---|---|
-| `10_catalog_agent.sql` | pg_catalog | impl-agents | `t_ai_agent`、`t_user_favorite` |
-| `11_catalog_toolbox.sql` | pg_catalog | impl-toolbox | `t_toolbox_mcp_service`、`t_toolbox_skill_catalog`、`t_toolbox_skill_install`、`t_toolbox_engine_config`、`t_toolbox_credential` |
-| `20_chat_artifact.sql` | pg_chat | impl-artifacts | `t_ai_artifact` |
-| `21_chat_automation.sql` | pg_chat | impl-automation | `t_ai_automation`、`t_ai_automation_run`、`t_ai_automation_grant`、`t_ai_notification` |
-| `30_knowledge_folder.sql` | pg_knowledge | impl-kbfolder | `ALTER TABLE t_ai_customer_service_file_storage ADD COLUMN folder_path`（路径串模型，不新建文件夹表） |
-| `40_memory_org.sql` | pg_chat | impl-org | `t_organization`、`t_tenant`、`t_member`、`t_organization_member`、`t_org_join_request`、`t_org_agent_share`、`t_api_key`、`t_audit_log`、`t_user_setting` |
-| `50_auth_user.sql` | pg_chat | be-auth | `t_user`（登录用户表；id 是 varchar(64)，不是 bigserial） |
-| `60_user_id_unify.sql` | pg_chat | be-auth | 用户 ID 形状统一（bigint → varchar(64)）—— ⚠️ **本轮不执行**，见文件头的前置条件 |
+| `10_catalog_agent.sql` | pg_catalog | 智能体 | `t_ai_agent`、`t_user_favorite` |
+| `11_catalog_toolbox.sql` | pg_catalog | 工具箱 | `t_toolbox_mcp_service`、`t_toolbox_skill_catalog`、`t_toolbox_skill_install`、`t_toolbox_engine_config`、`t_toolbox_credential` |
+| `20_chat_artifact.sql` | pg_chat | 产物 | `t_ai_artifact` |
+| `21_chat_automation.sql` | pg_chat | 自动化 | `t_ai_automation`、`t_ai_automation_run`、`t_ai_automation_grant`、`t_ai_notification` |
+| `30_knowledge_folder.sql` | pg_knowledge | 知识库文件夹 | `ALTER TABLE t_ai_customer_service_file_storage ADD COLUMN folder_path`（路径串模型，不新建文件夹表） |
+| `40_memory_org.sql` | pg_chat | 组织 | `t_organization`、`t_tenant`、`t_member`、`t_organization_member`、`t_org_join_request`、`t_org_agent_share`、`t_api_key`、`t_audit_log`、`t_user_setting` |
+| `50_auth_user.sql` | pg_chat | auth | `t_user`（登录用户表；id 是 varchar(64)，不是 bigserial） |
+| `60_user_id_unify.sql` | pg_chat | auth | 用户 ID 形状统一（bigint → varchar(64)）—— ⚠️ **本轮不执行**，见文件头的前置条件 |
 
 ## 铁律
 
@@ -61,6 +61,6 @@ print([r[0] for r in cur.fetchall()])"
 
 ## 相关文档
 
-- 契约（接口 / 错误码 / 包名 / 表结构）：`docs/api/BACKFILL-CONTRACT.md`
-- 建表 SQL 模板：`docs/api/BACKFILL-DB-CONVENTIONS.md`
-- 代码风格：`docs/api/BACKFILL-CODE-RULES.md`
+- 契约（接口 / 错误码 / 包名 / 表结构）：[`docs/api/contract.md`](../../docs/api/contract.md)
+- 建表 SQL 模板：[`docs/development/database.md`](../../docs/development/database.md)
+- 代码风格：[`docs/development/code-style.md`](../../docs/development/code-style.md)

@@ -1,0 +1,40 @@
+# =============================================================================
+# Prometheus —— smartqa-service 的采集配置
+#
+# 放在虚拟机 /opt/docker-services/prometheus/prometheus.yml
+# (由 deploy/compose.middleware.yml 的 prometheus 服务挂载)
+#
+# ⚠️ **目标写容器名,不要写 IP**:
+#    8 个微服务容器和 Prometheus 在同一张网络(docker-services_services-network)上,
+#    用容器名最稳 —— 换机器、改 IP 都不用动这个文件。
+#    (全量编排里那份写的是别的项目的 job 名 xiaoha-services,targets 还是空的。)
+# =============================================================================
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  # 8 个微服务的 actuator 指标
+  # ⚠️ 网关是 WebFlux,路径同样是 /actuator/prometheus(见它的 management 配置)
+  - job_name: smartqa-services
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets:
+          - smartqa-gateway:8080
+          - smartqa-chat:8082
+          - smartqa-retrieval:8083
+          - smartqa-knowledge:8084
+          - smartqa-memory:8085
+          - smartqa-catalog:8086
+          - smartqa-auth:8088
+          - smartqa-media:8089
+        labels:
+          project: smartqa
+
+  # ⚠️ knowledge-worker(8087)不在这份清单里 —— 它**没有发布到宿主机**,
+  #    但容器名在网络里可用。要采它的话,给编排里那个服务加一段 ports 再补一行:
+  #      - smartqa-knowledge-worker:8087

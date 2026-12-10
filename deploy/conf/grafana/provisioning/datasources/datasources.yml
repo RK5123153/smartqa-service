@@ -1,0 +1,19 @@
+# =============================================================================
+# Grafana 数据源 —— smartqa-service
+#
+# 放在虚拟机 /opt/docker-services/grafana/provisioning/datasources/datasources.yml
+#
+# ⚠️ 用**服务名**而不是 IP:两个编排在同一个 Docker 网络里,容器名互访。
+# =============================================================================
+apiVersion: 1
+datasources:
+  - name: Prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+
+  - name: Zipkin
+    type: zipkin
+    access: proxy
+    url: http://zipkin:9411
