@@ -32,23 +32,35 @@
 **读表须知**
 
 - `smartqa-auth` 已纳入 `start-all.sh` 与 `docker-compose.services.yml`。
-- `smartqa-media`（8089）与 `smartqa-knowledge-worker`（8087）是**同一个 jar 的两个角色**，端口别搞混。
+- `smartqa-knowledge`（8084）与 `smartqa-knowledge-worker`（8087）是**同一个 jar 的两个角色**，端口别搞混。
 - 网关自己不对外暴露 domain（它是入口），knowledge-worker 也不对外。
 
 ### 三个容易踩的坑
 
 > 这三条都发生在**本机开发**这条路上（Windows + `start-all.sh` / `tools/qa/services.ps1`）。
 
-#### ① `smartqa-media` 和 `smartqa-knowledge-worker` 是同一个 jar 的两个角色
+#### ① `smartqa-knowledge` 和 `smartqa-knowledge-worker` 是同一个 jar 的两个角色
 
 | 角色 | 端口 | 干什么 |
 |---|---|---|
-| `smartqa-media` | 8089 | 多模态：看图 / 文生图 / 图生视频 / TTS |
+| `smartqa-knowledge`（api 角色） | 8084 | 接上传请求、落库、发 MQ 消息 |
 | `smartqa-knowledge-worker` | 8087 | 消费 RocketMQ 消息做向量化（不接 HTTP 请求） |
 
-⚠️ **两个角色的 application.yml 默认端口都必须是「自己那个」** ——
-media 的默认值曾经写成 8087，于是「按 yml 找端口」会连到 worker 上。
-现在两者与 `deploy/start-all.sh` 完全一致，看到 yml 就能对。
+⚠️ **yml 里只能有一个端口，所以那个端口必须是 api 角色的** ——
+`smartqa-knowledge/src/main/resources/application.yml` 里是 `port: ${SERVER_PORT:8084}`、
+`role: ${KNOWLEDGE_ROLE:api}`，默认值给的是 **api 角色**。
+worker 的值放在**另一个 profile 文件**里：`smartqa-knowledge/src/main/resources/application-worker.yml`
+（8087 / `role: worker` / 服务名 `smartqa-knowledge-worker`），
+由 `KnowledgeWorkerApplication` 主类 `setAdditionalProfiles("worker")` 激活。
+
+> 于是 **IDEA 里直接右键 Run `KnowledgeWorkerApplication` 就能起对**，不用手填启动参数；
+> `deploy/start-all.sh` 仍然显式传 `--server.port=8087 --app.knowledge.role=worker`（命令行优先级更高，一样生效）。
+>
+> ⚠️ 服务名必须区分开：worker 若也叫 `smartqa-knowledge`，Nacos 里会有两个同名实例，
+> 网关的负载均衡会把请求打到不接业务请求的 worker 上。
+>
+> ⚠️ 只给端口不给 role 更坑：worker 会变成「另一个 api」（有 producer 没 consumer），
+> 上传的文件永远排不上队，**向量化不会完成且不报错**。
 
 #### ② worker 必须写独立的日志文件
 

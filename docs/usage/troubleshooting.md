@@ -4,7 +4,7 @@
 |---|---|---|
 | 登录返回 **503**（不是 401） | `smartqa-auth` 没起 | 网关 `lb://smartqa-auth` 找不到实例；`deploy/logs/auth.log` 看它起没起 |
 | 启动报「没有可用的 embedding API key」 | `DASHSCOPE_EMBEDDING_API_KEY` 没配 | 缺了是启动失败，不是等到上传文件才报 |
-| 启动报 JWT 密钥相关的失败 | `SMARTQA_AUTH_JWT_SECRET` 没配或短于 32 字符 | 鉴权一律强制，没有降级开关 |
+| 启动报 JWT 密钥相关的失败 | 密钥没配或短于 32 字符 | 本机：写进 `smartqa-common/src/main/resources/application-auth-local.yml`（全项目只这一份）；容器：设 `SMARTQA_AUTH_JWT_SECRET`。鉴权一律强制，没有降级开关 |
 | 接口 500 + 日志说表不存在 | **DDL 没执行** | 见 `deploy/db/README.md` |
 | 知识库传了文件但检索不到 | worker 读不到文件 | api 与 worker 没共享数据卷；或 ES 没装 IK 插件 |
 | 建索引报 `analyzer [ik_max_word] not found` | ES 没装 IK 插件 | 跑 `es-plugin-init` 那个一次性容器 |

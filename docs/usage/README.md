@@ -7,12 +7,14 @@
 | [`getting-started.md`](getting-started.md) | 环境要求、密钥怎么配、打包、建库、起服务 |
 | [`calling-api.md`](calling-api.md) | 怎么调接口（登录 / SSE / 在线文档 / 工具开关） |
 | [`troubleshooting.md`](troubleshooting.md) | 常见问题速查 |
+| [`container-middleware.md`](container-middleware.md) | 中间件容器编排：逐服务说明、每个配置项为什么这么设、启动与验证 |
 
 ## 30 秒版
 
 ```bash
-# 1. 密钥（两个是启动必需）
-export SMARTQA_AUTH_JWT_SECRET='<至少 32 字符的随机串>'
+# 1. 密钥
+#    鉴权密钥 → 写进 smartqa-common/src/main/resources/application-auth-local.yml（全项目只这一份）
+#    模型密钥 → 环境变量
 export DASHSCOPE_EMBEDDING_API_KEY='<百炼的 key>'
 
 # 2. 打包 + 建库 + 起服务
