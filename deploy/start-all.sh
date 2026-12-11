@@ -38,8 +38,16 @@ export NACOS_DISCOVERY_IP="${NACOS_DISCOVERY_IP:-127.0.0.1}"
 
 # ⚠️ **auth 的密钥由调用方注入,本脚本绝不写值**:
 #   SMARTQA_AUTH_JWT_SECRET  JWT 签名密钥(HS256,≥32 字符)—— **写进脚本等于把密钥进版本库**
+#
+#   🔴 **全项目只配一次**:本机开发时密钥在
+#      `smartqa-common/src/main/resources/application-auth-local.yml`(gitignored,不进 jar),
+#      所有服务从 common 里读同一把。本脚本在没设环境变量时**运行时**从那个文件读出来注入
+#      (值只出现在子进程环境变量里,不进脚本、不进命令行、不进版本库)。
+#      生产/容器走环境变量 —— 此时不需要这个文件。
+#
 # 用法:
-#   export SMARTQA_AUTH_JWT_SECRET='<从密钥管理拿>'
+#   bash start-all.sh                          # 从 common 的本地文件读密钥
+#   export SMARTQA_AUTH_JWT_SECRET='<从密钥管理拿>'   # 显式指定(优先级更高)
 #   bash start-all.sh
 #
 # 🔴 2026-12-09 起鉴权**一律强制**(shadow/enforced 开关已删除,不留长期开关):
@@ -52,6 +60,19 @@ export NACOS_DISCOVERY_IP="${NACOS_DISCOVERY_IP:-127.0.0.1}"
 #    所以自检时 8088 必须是 ✅;其它 8 个全绿而 8088 ❌ = 登录整体不可用
 #    (网关 /v1/auth/** → lb://smartqa-auth 找不到实例,返回 **503 不是 401**)。
 #    回滚没有「降级成只解析不拦」这条路,只能换回上一个包。
+
+# 密钥:环境变量优先;没有就从 common 的**唯一那份**本地文件读(运行时读,不进脚本、不进命令行)。
+# ⚠️ jar 里没有这个文件(pom 把它排除在包外)→ jar 运行只能靠环境变量传进去。
+if [ -z "${SMARTQA_AUTH_JWT_SECRET:-}" ]; then
+  SECRET_FILE="$ROOT/smartqa-common/src/main/resources/application-auth-local.yml"
+  if [ -f "$SECRET_FILE" ]; then
+    SMARTQA_AUTH_JWT_SECRET="$(sed -n 's/^[[:space:]]*secret:[[:space:]]*\([^[:space:]]*\).*/\1/p' "$SECRET_FILE" | head -1)"
+    export SMARTQA_AUTH_JWT_SECRET
+    echo "  → 密钥来源: $SECRET_FILE"
+  else
+    echo "  ✗ 没有 $SECRET_FILE,且环境变量 SMARTQA_AUTH_JWT_SECRET 未设置 —— 服务会启动失败"
+  fi
+fi
 
 stop_all() {
   for p in 8080 8082 8083 8084 8085 8086 8087 8088 8089; do

@@ -28,6 +28,9 @@ logs/
 # 新机器:cp src/main/resources/application-example.yml src/main/resources/application-local.yml
 # ⚠️ 下面这条按文件名匹配,任意层级的 application-local.yml 都不进版本库
 application-local.yml
+# application-auth-local.yml:鉴权密钥的**唯一**一份(smartqa-common 里,全项目共享),
+# 由 application-common.yml 的 spring.config.import 引入 → 只配一次,各服务不用各写一份。
+application-auth-local.yml
 
 ### STS ###
 .apt_generated

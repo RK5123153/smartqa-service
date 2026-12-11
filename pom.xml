@@ -163,13 +163,17 @@
             </plugins>
         </pluginManagement>
         <plugins>
-            <!-- ⚠️ 把 application-local.yml 排除出 jar:它在本机覆盖里带着地址与密钥 -->
+            <!-- ⚠️ 把 application-local.yml / application-auth-local.yml 排除出 jar:
+                 它们在本机覆盖里带着地址与密钥,不能进包。
+                 ⚠️ 这段配置被所有模块继承(含 smartqa-common)——
+                    密钥那份在 common 里,common 的 jar 同样不能带。 -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-jar-plugin</artifactId>
                 <configuration>
                     <excludes>
                         <exclude>application-local.yml</exclude>
+                        <exclude>application-auth-local.yml</exclude>
                     </excludes>
                 </configuration>
             </plugin>

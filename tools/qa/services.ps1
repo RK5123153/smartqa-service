@@ -137,12 +137,21 @@ function Stop-All {
 
 function Start-All {
   if (-not (Test-Path $LogDir)) { New-Item -ItemType Directory -Path $LogDir -Force | Out-Null }
-  if (-not $JwtSecret) { throw "启动必须传 -JwtSecret（enforced 下 9 个服务要用同一把密钥）" }
+  # 密钥:显式传 -JwtSecret 优先;没传就从 common 的**唯一那份**本地文件读
+  # （全项目只配一次,见 smartqa-common/src/main/resources/application-auth-local.yml）。
+  if (-not $JwtSecret) {
+    $secretFile = "$ConfigRoot/smartqa-common/src/main/resources/application-auth-local.yml"
+    if (-not (Test-Path $secretFile)) { throw "找不到密钥来源: $secretFile（也可显式传 -JwtSecret）" }
+    $JwtSecret = (Select-String -Path $secretFile -Pattern 'secret:\s*(\S+)').Matches[0].Groups[1].Value
+    if (-not $JwtSecret) { throw "密钥文件里没读到 secret: $secretFile" }
+  }
 
   $startLines = @()
   foreach ($s in $Services) {
     $jar = "$JarRoot/$($s.Module)/target/$($s.Module)-0.0.1-SNAPSHOT-exec.jar"
     if (-not (Test-Path $jar)) { throw "jar not found: $jar" }
+    # ⚠️ 密钥文件被 pom 排除在 jar 外 → jar 运行靠环境变量注入(见上面的密钥来源),
+    #    这里只给模块自己的本机覆盖目录。
     $cfg = "file:$ConfigRoot/$($s.Module)/src/main/resources/"
 
     $jvm = @("-Xmx$($s.Xmx)", "-XX:MaxMetaspaceSize=160m")
@@ -195,14 +204,16 @@ function Start-AllSchtasks {
   if (-not (Test-Path $LogDir)) { New-Item -ItemType Directory -Path $LogDir -Force | Out-Null }
 
   # 🔴 密钥**绝不进任务定义**：`schtasks /query /xml` 会把 /tr 的命令行原样打出来，
-  #    写进去等于公开。所以 launcher 在**运行时**从 gitignored 的 application-local.yml 读，
+  #    写进去等于公开。所以 launcher 在**运行时**从 gitignored 的密钥文件读，
   #    任务定义里只有 launcher 的**路径**。
-  $yml = "$ConfigRoot/smartqa-auth/src/main/resources/application-local.yml"
+  # ⚠️ 密钥的全项目唯一一份在 smartqa-common 里(所有服务共用同一把)。
+  $yml = "$ConfigRoot/smartqa-common/src/main/resources/application-auth-local.yml"
   if (-not (Test-Path $yml)) { throw "找不到密钥来源: $yml" }
 
   foreach ($s in $Services) {
     $jar = "$JarRoot/$($s.Module)/target/$($s.Module)-0.0.1-SNAPSHOT-exec.jar"
     if (-not (Test-Path $jar)) { throw "jar not found: $jar" }
+    # ⚠️ 密钥文件被 pom 排除在 jar 外 → jar 运行靠环境变量注入(launcher 运行时从 $yml 读)。
     $cfg = "file:$ConfigRoot/$($s.Module)/src/main/resources/"
 
     $jvm = @("-Xmx$($s.Xmx)", "-XX:MaxMetaspaceSize=160m")

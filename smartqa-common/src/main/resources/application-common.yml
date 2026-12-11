@@ -10,6 +10,16 @@
 # ============================================================
 
 spring:
+  # ── 鉴权密钥的来源(全项目只配一次)──
+  # ⚠️ 密钥**不在本文件里定值**,它有两个来源:
+  #    ① 环境变量 SMARTQA_AUTH_JWT_SECRET(容器/生产走这条,靠 Spring 松散绑定落到 smartqa.auth.jwt.secret)
+  #    ② classpath:application-auth-local.yml(smartqa-common 里的那一份,本机开发走这条)
+  #    两个都没有 → JwtTokenProvider 启动校验失败,不静默降级。
+  # ⚠️ 本文件是**被导入的文档**,但它的 import 依然会被处理(导入是递归的)。
+  config:
+    import:
+      - optional:classpath:application-auth-local.yml
+
   ai:
     model:
       chat: ""
@@ -765,7 +775,10 @@ scalar:
 smartqa:
   auth:
     jwt:
-      secret: ${SMARTQA_AUTH_JWT_SECRET:}
+      # ⚠️ **密钥不在这里定值** —— 来源见文件头的 spring.config.import:
+      #    ① 环境变量 SMARTQA_AUTH_JWT_SECRET(容器/生产)
+      #    ② classpath:application-auth-local.yml(本机,全项目只配一次)
+      #    两个都没有 → AuthProperties.jwt.secret 留空 → 启动直接失败。
       ttl: ${SMARTQA_AUTH_JWT_TTL:12h}
       issuer: smartqa
     # 不需要登录的路径(Ant 风格)
