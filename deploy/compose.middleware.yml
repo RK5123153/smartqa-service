@@ -148,6 +148,10 @@ services:
       - services-network
 
   # 建 4 个业务库 —— 幂等,已存在就跳过
+  # ⚠️ **命令里的 shell 变量必须写成 $$ 变量**:Compose 在容器启动前就会做
+  #    变量插值,单个 $ 会被当成「引用编排里的变量」而替换成空串。
+  #    $db  -> 渲染成空 -> CREATE DATABASE 后面没名字 -> 建库失败。
+  #    $$  -> 渲染成字面的 $ -> shell 才拿得到真正的变量值。
   pg-init:
     image: pgvector/pgvector:pg17
     container_name: pg-init
@@ -164,11 +168,11 @@ services:
         set -e
         for db in pg_chat pg_catalog pg_knowledge pg_retrieval; do
           # ⚠️ 必须用 -h pgvector 走网络:这是**另一个容器**,unix socket 不共享
-          if [ "$(psql -h pgvector -U postgres -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname='$db'")" = "1" ]; then
-            echo "[pg-init] $db 已存在,跳过"
+          if [ "$(psql -h pgvector -U postgres -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname='$$db'")" = "1" ]; then
+            echo "[pg-init] $$db 已存在,跳过"
           else
-            echo "[pg-init] 创建 $db"
-            psql -h pgvector -U postgres -d postgres -c "CREATE DATABASE $db"
+            echo "[pg-init] 创建 $$db"
+            psql -h pgvector -U postgres -d postgres -c "CREATE DATABASE $$db"
           fi
         done
     networks:
@@ -393,7 +397,7 @@ services:
         # group(SMARTQA_GROUP)是动态的,不用预建
         resp=$(curl -s -X POST 'http://127.0.0.1:8848/nacos/v1/console/namespaces' \
           -d 'customNamespaceId=smartqa&namespaceName=smartqa&namespaceDesc=smartqa-service')
-        echo "[nacos-init] $resp"
+        echo "[nacos-init] $$resp"
         # 已存在时 Nacos 也会返回 200,内容是 "namespace already exist" —— 不算失败
     networks:
       - services-network
@@ -417,11 +421,11 @@ services:
       - |
         set -e
         CFG=/etc/searxng/settings.yml
-        if [ -f "$CFG" ]; then
+        if [ -f "$$CFG" ]; then
           echo "[searxng-init] 配置已存在,跳过"
           exit 0
         fi
-        cat > "$CFG" <<'EOF'
+        cat > "$$CFG" <<'EOF'
         use_default_settings: true
 
         server:
@@ -438,9 +442,9 @@ services:
         EOF
         # secret_key 每个部署一份随机(用占位符替换,别靠缩进匹配)
         secret=$(head -c 24 /dev/urandom | base64 | tr -dc 'a-zA-Z0-9')
-        sed -i "s|PLACEHOLDER_SECRET|$secret|" "$CFG"
+        sed -i "s|PLACEHOLDER_SECRET|$$secret|" "$$CFG"
         # 引擎部分:从镜像内的官方默认配置生成,只留可达的引擎
-        /usr/local/searxng/.venv/bin/python - >> "$CFG" <<'PY'
+        /usr/local/searxng/.venv/bin/python - >> "$$CFG" <<'PY'
         import yaml
         defaults = yaml.safe_load(open('/usr/local/searxng/searx/settings.yml'))
         usable = {'bing', '360search', 'sogou', 'bilibili', 'yandex', 'baidu kaifa', 'mwmbl', 'naver', 'wikibooks', 'fynd', 'bpb', 'boardreader', 'ayo', 'abcnyheter', 'bing images', 'sogou images', 'bing news', 'bing videos', 'sogou videos', '360search videos', 'openrepos'}
@@ -457,7 +461,7 @@ services:
         # ⚠️ searxng 容器以 uid 977 运行,配置要让它可读
         chown -R 977:977 /etc/searxng 2>/dev/null || true
         chmod 755 /etc/searxng
-        chmod 644 "$CFG"
+        chmod 644 "$$CFG"
         echo "[searxng-init] settings.yml 生成完成"
     volumes:
       - ./searxng/config:/etc/searxng
