@@ -12,6 +12,7 @@
 | [`conf/`](conf/) | **容器外的配置文件** —— nginx / prometheus / grafana(仓库里是源,虚拟机上要复制过去) |
 | [`db/`](db/README.md) | **DDL** —— 库结构的唯一真相 |
 | `start-all.sh` | 本机一键启停 9 个 JVM(开发用,虚拟机上不用) |
+| [`../tools/vm-compose.sh`](../tools/vm-compose.sh) | **远端操作入口** —— 从本机走 SSH 操作虚拟机上的中间件(本机不需要装 Docker) |
 | `logs/` | 本机运行日志(开发用) |
 
 ---
@@ -247,6 +248,33 @@ sudo docker compose exec -T pgvector psql -U postgres -d pg_knowledge < /path/to
 > `60_user_id_unify.sql` 有前置条件,**本轮不执行**(见文件头)。
 > `t_vector_store` 向量表不用手工建 —— Spring AI 的 PgVectorStore 会自己建(幂等)。
 
+### 3.7 日常运维入口:tools/vm-compose.sh
+
+上面几步都是「登录虚拟机再敲命令」。`tools/vm-compose.sh` 把它们封成一条命令,
+**从本机走 SSH 操作虚拟机,本机不需要装 Docker**:
+
+```bash
+bash tools/vm-compose.sh ps            # 容器状态
+bash tools/vm-compose.sh doctor        # 一键体检:状态 + 退出码 + 接口探活 + IK 插件
+bash tools/vm-compose.sh init-status   # 5 个一次性容器的退出码(0 = 成功)
+bash tools/vm-compose.sh config        # 校验编排(改完先跑这个)
+bash tools/vm-compose.sh up            # 拉起
+bash tools/vm-compose.sh up --profile observability
+bash tools/vm-compose.sh logs -f cassandra
+bash tools/vm-compose.sh exec pgvector psql -U postgres -d pg_catalog
+bash tools/vm-compose.sh deploy        # 把 deploy/ 的编排与配置拷到虚拟机并校验
+bash tools/vm-compose.sh shell         # 交互式登录
+```
+
+连接参数用环境变量覆盖:`SMARTQA_VM_HOST` / `SMARTQA_VM_USER` / `SMARTQA_VM_PORT` /
+`SMARTQA_VM_DIR` / `SMARTQA_VM_KEY`(默认走 `~/.ssh/id_ed25519_kepler_d152f246` 免密)。
+
+> 🔴 **别在 Windows 上直接 `docker compose -f deploy/compose.middleware.yml`**:
+> 本机没有 Docker 引擎;就算装上,compose 会把 `./elasticsearch/plugins` 这类相对路径
+> 解析成 **Windows 绝对路径**再发给远端 daemon —— 远端会新建一个空目录挂过去,
+> **把虚拟机上已装好的 IK 插件遮掉**,`ik_max_word` 直接 not found。
+> 编排文件永远只存在于虚拟机上,本机这份是**要拷过去的源文件**。
+
 ---
 
 ## 4. 本次优化了什么
@@ -271,6 +299,7 @@ sudo docker compose exec -T pgvector psql -U postgres -d pg_knowledge < /path/to
 | 14 | **Nacos 用 hostname 模式** | `PREFER_HOST_MODE: hostname` → 客户端要解析容器 hostname 才连得上 9848 | 改成 `ip`,同网络的容器直连容器内网 IP |
 | 15 | **RedisInsight 暴露在局域网** | `8001:8001` 且无登录认证 | 绑 `127.0.0.1`,别的机器走 SSH 端口转发 |
 | 16 | **联网搜索没有第二条路** | 模型不支持服务端搜索 → 直接 400;厂商欠费限流 → 整个请求报错 | 接上 SearXNG 降级通道:两条路都走不通时改用自建搜索,搜不到照样报错(见 §5.2) |
+| 17 | 🔴 **初始化容器的 shell 变量被吃空** | 新编排初版在 `command` 里直接写 `$db` / `$CFG` / `$secret` —— **Compose 在容器启动前就做变量插值**,单个 `$` 被当成「引用编排里的变量」,渲染成空串 | 全部改成 `$$db` / `$$CFG` / `$$secret`(Compose 渲染成字面的 `$`,shell 才拿得到)。不修的话 `pg-init` 建库语句变成 `CREATE DATABASE `(空名)、`searxng-init` 变成 `cat > ""` 直接失败 —— 而 SearXNG 依赖它 `service_completed_successfully`,**SearXNG 会永远起不来** |
 
 ---
 

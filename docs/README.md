@@ -20,6 +20,7 @@
 | [`usage/getting-started.md`](usage/getting-started.md) | 环境要求、密钥怎么配、打包、建库、起服务 |
 | [`usage/calling-api.md`](usage/calling-api.md) | 怎么调接口（登录 / SSE / 在线文档 / 工具开关） |
 | [`usage/troubleshooting.md`](usage/troubleshooting.md) | 常见问题速查 |
+| [`usage/container-middleware.md`](usage/container-middleware.md) | 中间件容器编排：逐服务说明、每个配置项为什么这么设、启动与验证 |
 | [`../deploy/README.md`](../deploy/README.md) | 虚拟机部署：中间件编排、建库、验证、故障排查 |
 
 ### 接口文档
