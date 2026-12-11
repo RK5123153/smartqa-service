@@ -21,6 +21,13 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 public class KnowledgeWorkerApplication {
 
     public static void main(String[] args) {
-        SpringApplication.run(KnowledgeWorkerApplication.class, args);
+        SpringApplication app = new SpringApplication(KnowledgeWorkerApplication.class);
+        // ⚠️ 激活 "worker" profile → 加载 application-worker.yml(端口 8087 / role=worker / 独立服务名)。
+        //    worker 和 api 共用同一份 application.yml(同一个 jar),yml 里只能放 api 那套值,
+        //    worker 的值必须单独一个 profile 文件 —— 于是 IDEA 里直接右键 Run 就能起对,
+        //    不用再手填 --server.port=8087 --app.knowledge.role=worker。
+        // ⚠️ 命令行参数 / 环境变量的优先级更高,仍然覆盖得了这里的值(deploy/start-all.sh 就是那么传的)。
+        app.setAdditionalProfiles("worker");
+        app.run(args);
     }
 }

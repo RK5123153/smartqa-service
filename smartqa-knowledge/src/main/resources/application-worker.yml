@@ -1,0 +1,27 @@
+# ══════════════════════════════════════════════════════════════════════
+# worker 角色的专属配置 —— 由 KnowledgeWorkerApplication 激活 "worker" profile
+# ══════════════════════════════════════════════════════════════════════
+#
+# ⚠️ 为什么需要单独一个文件:worker 和 api 是**同一个 jar**(同一份 application.yml),
+#    一份 yml 只能有一个端口、一个角色 —— api 的 8084 / api 留在 application.yml 里,
+#    worker 的值放这里。
+# ⚠️ 激活方式:KnowledgeWorkerApplication 主类调 `setAdditionalProfiles("worker")`。
+#    于是 **IDEA 里右键 Run 就能起对**,不用再手填启动参数。
+# ⚠️ 优先级:命令行参数 > 环境变量 > 本文件。
+#    `deploy/start-all.sh` 仍然显式传 --server.port / --app.knowledge.role
+#    (它的 worker 进程实际跑的是 api 主类,见该脚本注释),传了照样生效、值也一样。
+server:
+  port: ${SERVER_PORT:8087}
+
+spring:
+  application:
+    # ⚠️ 必须和 api 区分开:同名的话 Nacos 里会有两个 "smartqa-knowledge" 实例,
+    #    网关的负载均衡会把请求打到 worker 上(worker 不该接业务请求)。
+    name: smartqa-knowledge-worker
+
+app:
+  knowledge:
+    # ⚠️ worker 角色:有 MdReadyConsumer(消费 MQ 做切块向量化),没有 MdReadyProducer。
+    #    不设成 worker 的话,这个进程会变成「另一个 api」(有 producer 没 consumer),
+    #    上传的文件永远排不上队 —— 向量化不完成且不报错。
+    role: ${KNOWLEDGE_ROLE:worker}
